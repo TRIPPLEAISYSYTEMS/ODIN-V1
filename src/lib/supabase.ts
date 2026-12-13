@@ -72,6 +72,7 @@ function applySupabaseCredentials(pair: { url: string; anonKey: string } | null)
 
   supabase = createClient(pair.url, pair.anonKey, {
     auth: {
+      flowType: 'pkce',
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
@@ -171,4 +172,19 @@ export function getAuthCallbackUrl(overrideUrl?: string): string {
   const normalizedBase = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
   const finalBase = normalizedBase.endsWith('/') ? normalizedBase : `${normalizedBase}/`;
   return baseUrl ? `${baseUrl}${finalBase}` : finalBase;
+}
+
+export function getOAuthCallbackUrl(overrideUrl?: string): string {
+  const baseCallback = getAuthCallbackUrl(overrideUrl);
+  const normalized = baseCallback.endsWith('/') ? baseCallback : `${baseCallback}/`;
+  return `${normalized}auth-callback.html`;
+}
+
+export function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
 }

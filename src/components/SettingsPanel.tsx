@@ -887,27 +887,27 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               <div className="flex items-center justify-between">
                 <span className="font-bold text-emerald-300 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>PostgreSQL Cloud State</span>
+                  <span>Supabase Cloud Authentication &amp; Sync</span>
                 </span>
                 <span className="text-[11px] font-mono text-emerald-300">
-                  {user ? 'Authenticated (RLS Active)' : 'Local Mirror Only'}
+                  {user
+                    ? `${user?.app_metadata?.provider === 'google' ? 'Google OAuth' : 'Email Auth'} · RLS Active`
+                    : 'Local Mirror Only'}
                 </span>
               </div>
               <p className="text-slate-300 text-[11px]">
                 {user
-                  ? `Signed in as ${user.email}. Trades and settings sync via LWW merge.`
-                  : 'Connect your Supabase account to sync trades, accounts, and settings across devices.'}
+                  ? `Signed in as ${user.email}. Trades, accounts, and settings sync across devices.`
+                  : 'Sign in with Google or Email via Supabase to sync trades, accounts, and settings across devices.'}
               </p>
             </div>
-            {!user && (
-              <button
-                type="button"
-                onClick={openAuthModal}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs font-mono cursor-pointer"
-              >
-                Connect Supabase Database
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={openAuthModal}
+              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs font-mono cursor-pointer"
+            >
+              {user ? 'Manage Account & Cloud Sync' : 'Sign In with Google or Email'}
+            </button>
           </div>
         )}
 

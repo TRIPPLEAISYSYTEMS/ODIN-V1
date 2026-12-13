@@ -147,7 +147,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
   }
 
   const connectSrc = supabaseOrigin ? ["'self'", supabaseOrigin] : ["'self'"];
-  const imgSrc = supabaseOrigin ? ["'self'", 'data:', 'blob:', supabaseOrigin] : ["'self'", 'data:', 'blob:'];
+  const imgSrc = supabaseOrigin
+    ? ["'self'", 'data:', 'blob:', supabaseOrigin, 'https://*.googleusercontent.com']
+    : ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com'];
 
   const scriptSrc = options.isViteDev
     ? ["'self'", "'unsafe-inline'", 'https://s3.tradingview.com']

@@ -29,6 +29,7 @@ export const Header: React.FC = () => {
     openAddPairModal,
     metrics,
     user,
+    userProfile,
     isSupabaseActive,
     openAuthModal,
     settings,
@@ -145,23 +146,34 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={openAuthModal}
-            aria-label={user ? `Cloud Sync connected as ${user.email}` : 'Cloud Sync and Authentication'}
+            aria-label={user ? `Cloud Sync connected as ${user.email}` : 'Sign in with Google or Email'}
             title={
               user
-                ? `Connected to Supabase PostgreSQL (${user.email}).`
+                ? `Connected to Supabase (${user.email}).`
                 : isSupabaseActive
-                ? 'Supabase Cloud DB ready.'
-                : 'Local DB Mode.'
+                ? 'Sign in with Google or Email via Supabase.'
+                : 'Connect Supabase for Google & Email Sign-In.'
             }
             className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               user
                 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                : 'bg-white/[0.05] text-slate-400 hover:text-slate-200 border-white/10'
+                : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
             }`}
           >
-            <Database className={`w-3.5 h-3.5 shrink-0 ${user ? 'text-emerald-400' : 'text-slate-400'}`} />
-            <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap">
-              {user ? user.email?.split('@')[0] : 'Cloud Sync'}
+            {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
+              <img
+                src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
+                alt={userProfile?.display_name || user.email || 'Account'}
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 rounded-full object-cover shrink-0"
+              />
+            ) : (
+              <Database className={`w-3.5 h-3.5 shrink-0 ${user ? 'text-emerald-400' : 'text-amber-400'}`} />
+            )}
+            <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap max-w-[110px] truncate">
+              {user
+                ? userProfile?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0]
+                : 'Sign In'}
             </span>
           </button>
 

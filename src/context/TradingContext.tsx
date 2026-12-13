@@ -258,6 +258,10 @@ interface TradingContextType {
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
+  authErrorMessage: string | null;
+  clearAuthErrorMessage: () => void;
   syncLocalTradesToSupabase: () => Promise<number>;
 
   // Add Pair Modal
@@ -1020,6 +1024,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
+  const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
+  const clearPasswordRecovery = () => setIsPasswordRecovery(false);
+  const clearAuthErrorMessage = () => setAuthErrorMessage(null);
 
   // Vault metadata & migration state
   const [cloudSecretsMetadata, setCloudSecretsMetadata] = useState<Partial<Record<CloudSecretKind, CloudSecretMetadata>>>({});
@@ -1753,7 +1761,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   };
 
-  const fetchUserProfile = async (userId: string) => {
+  const fetchUserProfile = async (userId: string, authUser?: any) => {
+    const targetUser = authUser ?? userRef.current;
+    const meta = targetUser?.user_metadata || {};
+    const fallbackName =
+      (typeof meta.display_name === 'string' && meta.display_name.trim()) ||
+      (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+      (typeof meta.name === 'string' && meta.name.trim()) ||
+      (typeof targetUser?.email === 'string' ? targetUser.email.split('@')[0] : '');
+    const fallbackAvatar =
+      (typeof meta.avatar_url === 'string' && meta.avatar_url.trim()) ||
+      (typeof meta.picture === 'string' && meta.picture.trim()) ||
+      '';
+
     if (!supabase) return;
     try {
       const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
@@ -1763,14 +1783,57 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
       if (data) {
         setUserProfile(data);
-        if (data.display_name) {
-          setSettings((prev) => ({ ...prev, username: data.display_name }));
+        const resolvedName = data.display_name || fallbackName;
+        if (resolvedName) {
+          setSettings((prev) => ({
+            ...prev,
+            username:
+              !prev.username || prev.username === 'ODIN TRADER' || prev.username === 'TRADER'
+                ? resolvedName
+                : prev.username,
+          }));
+        }
+      } else if (targetUser) {
+        const syntheticProfile = {
+          id: userId,
+          email: targetUser.email || '',
+          display_name: fallbackName || 'Trader',
+          avatar_url: fallbackAvatar || null,
+        };
+        setUserProfile(syntheticProfile);
+        if (fallbackName) {
+          setSettings((prev) => ({
+            ...prev,
+            username:
+              !prev.username || prev.username === 'ODIN TRADER' || prev.username === 'TRADER'
+                ? fallbackName
+                : prev.username,
+          }));
         }
       }
     } catch (err) {
       reportCloudSyncError('Error fetching profile', err);
     }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+      const urlError =
+        searchParams.get('error_description') ||
+        searchParams.get('error') ||
+        hashParams.get('error_description') ||
+        hashParams.get('error');
+      if (urlError) {
+        setAuthErrorMessage(sanitizeClientErrorText(urlError));
+        setIsAuthModalOpen(true);
+        const cleanUrl = window.location.pathname + (window.location.hash?.includes('error') ? '' : window.location.hash);
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     const subscribeFn = getSupabaseOptionalFn<typeof supabaseMod.subscribeSupabaseConfig>(
@@ -1808,22 +1871,27 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       setUser(currentUser);
       if (currentUser) {
         fetchCloudTrades(currentUser.id);
-        fetchUserProfile(currentUser.id);
+        fetchUserProfile(currentUser.id, currentUser);
         void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
       }
     });
 
-    const { data: { subscription } } = activeClient.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = activeClient.auth.onAuthStateChange((event, session) => {
       const currentUser = session?.user ?? null;
       userRef.current = currentUser;
       setUser(currentUser);
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+        setIsAuthModalOpen(true);
+      }
       if (currentUser) {
         fetchCloudTrades(currentUser.id);
-        fetchUserProfile(currentUser.id);
+        fetchUserProfile(currentUser.id, currentUser);
         void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
       } else {
         setUserProfile(null);
         setCloudSecretsMetadata({});
+        setIsPasswordRecovery(false);
       }
     });
 
@@ -2820,6 +2888,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         isAuthModalOpen,
         openAuthModal,
         closeAuthModal,
+        isPasswordRecovery,
+        clearPasswordRecovery,
+        authErrorMessage,
+        clearAuthErrorMessage,
         syncLocalTradesToSupabase,
         // Data actions
         addTrade,

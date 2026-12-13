@@ -31,6 +31,8 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'auth-callback.html',
+          'auth-callback.js',
         ],
         manifest: {
           id: base,
@@ -68,7 +70,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/auth-callback\.html/],
           runtimeCaching: [
             {
               urlPattern: /^\/api\/.*/i,
