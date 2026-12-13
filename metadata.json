@@ -1,0 +1,6 @@
+{
+  "name": "ODIN TRADING SYSTEM",
+  "description": "ICT and Smart Money Concepts trades tracking, backtesting analytics, live TradingView charts, and rule compliance platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

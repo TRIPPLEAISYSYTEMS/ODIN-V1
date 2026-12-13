@@ -1,0 +1,431 @@
+import {
+  DEFAULT_AI_MODELS,
+  DEFAULT_PUBLIC_NEWS_FEEDS,
+  type AiProviderId,
+} from '../lib/config/defaults';
+
+export type DefaultPair = 
+  | 'EUR/USD' 
+  | 'GBP/USD' 
+  | 'USD/JPY' 
+  | 'USD/CAD' 
+  | 'AUD/USD' 
+  | 'XAU/USD' 
+  | 'XAG/USD';
+
+export type Pair = DefaultPair | (string & {});
+
+export type Direction = 'BUY' | 'SELL';
+
+export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1D';
+
+export type POIType = 
+  | 'FVG' 
+  | 'IFVG' 
+  | 'Order Block' 
+  | 'Flip Zone / Breaker' 
+  | 'Supply / Demand Zone' 
+  | 'Liquidity Pool';
+
+export type ZoneType = 'Discount' | 'Premium';
+
+export type HTFBias = 'Bullish' | 'Bearish';
+
+export type TradeStatus = 'WIN' | 'LOSS' | 'BREAKEVEN' | 'OPEN';
+
+export type MindsetState = 'Calm & Objective' | 'Focused' | 'Hesitant' | 'FOMO / Rushed' | 'Revenge Bias';
+
+export type VerificationStatus =
+  | 'VERIFIED_ORIGINAL_SOURCE'
+  | 'UNVERIFIED_AI_ANALYSIS'
+  | 'SOURCE_VERIFICATION_FAILED';
+
+export interface VerifiedSourceFact {
+  publisher: string; // Real publisher e.g. "Reuters", "Financial Times", or "AI Research Lab"
+  originalHeadline: string; // Exact headline reported
+  sourceUrl?: string; // Canonical URL to article
+  publishedAt: string; // Timestamp of original publication
+  retrievedAt: string; // Timestamp when ODIN ingested/verified
+  verificationStatus: VerificationStatus;
+  verificationFailureReason?: string;
+  sourceExcerpt?: string; // Verbatim snippet supporting the claim
+}
+
+export interface MarketPriceValidation {
+  asset: string; // e.g. "XAU/USD"
+  citedPrice?: number; // Price figure quoted in story
+  currentMarketPrice: number; // Validated current market quote
+  priceDifferencePct?: number; // Variance %
+  isPriceStale: boolean; // Flag if price is outdated or stale
+  quoteTimestamp: string; // Timestamp of market quote validation
+  marketContext?: string;
+}
+
+export interface LiveTradingNewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  impact: 'HIGH' | 'MEDIUM' | 'LOW';
+  affectedAssets: string[];
+  sentiment: 'Bullish' | 'Bearish' | 'Neutral' | 'High Volatility';
+  source: string;
+  timeAgo: string;
+  webLinks?: { uri: string; title: string }[];
+
+  // Rigorous verification & 4-tier separation
+  sourceFacts: VerifiedSourceFact;
+  marketValidation?: MarketPriceValidation;
+  aiInterpretation?: {
+    analysis: string;
+    macroImpact: 'HIGH' | 'MEDIUM' | 'LOW';
+    confidenceScore: number;
+  };
+  technicalAnalysis?: {
+    marketStructure: string;
+    poiType?: string;
+    liquidityPool?: string;
+    affectedPairs: string[];
+    relevantTimeframes: string[];
+  };
+  tradeSignal?: {
+    directionalBias: 'Bullish' | 'Bearish' | 'Neutral' | 'Range-Bound / Blackout';
+    supportingEvidence: string[];
+    timeframe: string;
+    confidenceScore: number;
+    limitationsAndRisks: string[];
+  };
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  groundingSources?: { uri: string; title: string }[];
+}
+
+export interface AiBacktestSimulation {
+  strategyTitle: string;
+  narrativeFeedback: string;
+  edgeAssessment: {
+    thesis: string;
+    recommendedTimeframes: string;
+    sessionTiming: string;
+    riskGuideline: string;
+  };
+  projectedStats: {
+    sampleSize: number;
+    winRate: number;
+    netR: number;
+    profitFactor: number;
+    maxDrawdownR: number;
+    expectancyR: number;
+  };
+  keyObservations: string[];
+  simulatedTrades: Omit<Trade, 'id' | 'createdAt' | 'updatedAt' | 'ruleComplianceScore'>[];
+}
+
+export interface ConfluenceChecklist {
+  notRangingAlignedHTF: boolean;       // Market is not ranging, and not in pullback against HTF bias
+  validPOI: boolean;                  // Entry POI is a valid FVG / IFVG / OB / Flip Zone (Breaker)
+  volumeAndZoneConfirmation: boolean; // POI confirmed by S.Z/D.Z confluence & volume
+  liquiditySweep: boolean;            // A liquidity sweep has occurred at/near POI
+  mssConfirmed: boolean;              // Market Structure Shift (MSS) confirmed on LTF
+  inKillZone: boolean;                // Setup falls within London Kill Zone (06:00-09:00 UTC)
+  noNewsBlackout: boolean;            // No red-impact news blackout active for either currency
+  minRRMet: boolean;                  // Resulting RR >= 1:2
+  fixedRiskSizing: boolean;           // Fixed 0.5% - 1.0% risk enforced
+  heldPerPlan: boolean;               // Held per original plan - no emotion-driven early exits
+}
+
+export interface TradeScreenshot {
+  id: string;
+  url: string;
+  label: 'HTF Bias (4H)' | 'MTF POI (1H/15m)' | 'LTF Entry / MSS (1m/5m)' | 'Outcome / Exit' | 'General';
+  caption?: string;
+  isPdf?: boolean;
+  fileName?: string;
+}
+
+export interface GateOverride {
+  rule: string;
+  reason: string;
+  timestamp: number;
+}
+
+export interface Trade {
+  id: string;
+  accountId?: string;                // Associated trading account ID (P1-2)
+  isBacktest: boolean;               // Backtest trade or Live trade
+  source?: 'MANUAL' | 'AI_HYPOTHETICAL' | 'BACKTEST_MANUAL' | string;
+  date: string;                      // YYYY-MM-DD
+  timeUTC: string;                   // HH:MM (e.g., 07:15)
+  session?: string;                  // e.g. London Kill Zone (06:00-09:00 UTC)
+  pair: Pair;
+  direction: Direction;
+  htfBias: HTFBias;
+  zone: ZoneType;                    // Discount (for buys) or Premium (for sells)
+  poiType: POIType;
+  timeframeLTF: '1m' | '5m';
+  timeframeMTF: '15m' | '1h';
+  timeframeHTF: '4h';
+  
+  entryPrice: number;
+  stopLossPrice: number;
+  takeProfitPrice: number;
+  exitPrice?: number;
+
+  riskPercentage: number;            // 0.5% - 1.0%
+  accountEquity: number;             // Account equity at trade time
+  riskAmountUSD: number;             // $ at risk
+  projectedRR: number;               // Planned Risk to Reward (e.g. 2.5)
+  realizedR?: number;                // Actual R achieved (e.g. +2.5R, -1.0R, 0.0R)
+  pnlUSD?: number;                   // Actual realized dollar profit / loss
+
+  status: TradeStatus;
+  strategyId?: string;               // Associated strategy playbook ID
+  customRules?: Record<string, boolean>; // Map of rule ID -> true/false
+  rules: ConfluenceChecklist;
+  ruleComplianceScore: number;       // 0 to 10 (count of rules followed)
+  gateOverrides?: GateOverride[];    // Audited risk gate override reasons
+  
+  screenshots: TradeScreenshot[];
+  mindset: MindsetState;
+  notes: string;
+  lessonsLearned?: string;
+  tags?: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type AccountType = 'DEMO' | 'LIVE' | 'PROP_FIRM';
+export type PropFirmStatus = 'ACTIVE' | 'PASSED' | 'BREACHED';
+
+export interface PropFirmConfig {
+  propFirmName: string;            // e.g. "FTMO 100K Challenge", "Apex Trader 50K"
+  targetEquity: number;             // Target balance e.g. $110,000 on $100,000
+  targetProfitPct: number;          // e.g. 10.0%
+  maxTotalDrawdownPct: number;      // e.g. 10.0% max loss limit
+  maxDailyLossPct: number;          // e.g. 5.0% max daily loss limit
+  trailingDrawdown: boolean;        // Trailing drawdown vs fixed peak drawdown
+  status: PropFirmStatus;
+  breachReason?: string;
+}
+
+export interface AccountTransaction {
+  id: string;
+  accountId: string;
+  type: 'DEPOSIT' | 'WITHDRAWAL' | 'ADJUSTMENT';
+  amount: number;
+  note?: string;
+  timestamp: number;
+}
+
+export interface TradingAccount {
+  id: string;
+  name: string;
+  type: AccountType;
+  initialBalance: number;
+  currentBalance: number;
+  currency: string;                 // e.g. 'USD'
+  strategyId?: string;              // Associated strategy playbook ID
+  propFirmConfig?: PropFirmConfig;
+  transactions: AccountTransaction[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StrategyRule {
+  id: string;
+  label: string;
+  description?: string;
+  isRequired: boolean;
+}
+
+export interface StrategyAttachment {
+  id: string;
+  name: string;
+  type: 'pdf' | 'image';
+  url: string;                     // Data URL or object URL
+  size?: string;
+  uploadedAt: number;
+}
+
+export interface CustomStrategy {
+  id: string;
+  name: string;
+  category: 'ICT / SMC' | 'Trend Following' | 'Breakout / Momentum' | 'Mean Reversion' | 'Price Action' | 'Custom Playbook' | string;
+  description: string;
+  preferredTimeframes: string[];
+  minTargetRR: number;
+  rules: StrategyRule[];
+  attachments?: StrategyAttachment[];
+  isDefault?: boolean;
+  createdAt: number;
+}
+
+export interface EconomicNewsEvent {
+  id: string;
+  date?: string;                     // YYYY-MM-DD (required for dated live/backtest blackouts)
+  currency: 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CAD' | 'AUD' | 'XAU' | 'XAG' | string;
+  title: string;
+  impact: 'HIGH';
+  timeUTC: string;                   // ISO or HH:MM
+  isMajor: boolean;                  // NFP, CPI, FOMC (60m window instead of 15m)
+  forecast?: string;
+  previous?: string;
+  actual?: string;
+  source?: 'PROVIDER' | 'MANUAL' | 'CSV';
+}
+
+export interface StrategyPerformanceMetrics {
+  totalTrades: number;
+  winCount: number;
+  lossCount: number;
+  beCount: number;
+  openCount: number;
+  winRate: number;                   // percentage
+  netR: number;                      // total net R (e.g. +42.5R)
+  netPnLUSD: number;                 // total net $ (e.g. +$8,500)
+  profitFactor: number;
+  avgWinR: number;
+  avgLossR: number;
+  expectancyR: number;               // expected R per trade
+  maxDrawdownR: number;              // max peak to trough drawdown in R
+  maxDrawdownPercent: number;
+  ruleComplianceRate: number;        // avg % of rules followed across trades
+  
+  todayTradesCount: number;
+  todayLossCount: number;
+  todayPnLUSD: number;
+  isDailyLossCapTripped: boolean;    // >= 3 losses today
+  isDailyTradeCapReached: boolean;   // >= 5 trades today
+}
+
+export type ThemeId = 'infinity-gold' | 'obsidian-amber' | 'cyber-gold' | 'titanium-slate';
+export type LayoutDensity = 'default' | 'compact' | 'expanded';
+
+export type AiProvider = AiProviderId;
+
+export interface AiProviderConfig {
+  provider: AiProvider;
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+}
+
+export type MarketDataProviderId = 'NONE' | 'TWELVEDATA' | 'OANDA';
+
+export interface MarketDataConfig {
+  provider: MarketDataProviderId;
+  apiKey: string;
+  oandaAccountId?: string;
+  oandaEnv?: 'practice' | 'live';
+}
+
+export interface CalendarFeedConfig {
+  providerName: string;
+  feedUrl: string;
+  apiKey?: string;
+}
+
+export interface WebhookSettingsConfig {
+  defaultWebhookUrl: string;
+  secretToken?: string;
+  retryCount: number;
+  isEnabled: boolean;
+}
+
+export interface SupabaseOverrideConfig {
+  url: string;
+  anonKey?: string;
+}
+
+export interface NewsFeedConfigItem {
+  name: string;
+  url: string;
+}
+
+export interface UserSettings {
+  username: string;
+  avatar: string; // URL or preset id
+  title: string;
+  theme: ThemeId;
+  layoutDensity: LayoutDensity;
+  glowBloom: boolean;
+  showConstellations: boolean;
+  activePairs: string[];
+  sessionName: string;
+  sessionStartUTC: string;
+  sessionEndUTC: string;
+  enableNYSession: boolean;
+  nySessionStartUTC: string;
+  nySessionEndUTC: string;
+  defaultRiskPercent: number;
+  maxDailyLosses: number;
+  maxDailyTrades: number;
+  minConfluenceRequired: number;
+  primaryTimeframe: '1m' | '5m' | '15m' | '1h' | '4h' | '1D';
+  timezone?: string;
+  rolloverHourUTC?: number;
+  aiConfig: AiProviderConfig;
+  marketDataConfig?: MarketDataConfig;
+  calendarConfig?: CalendarFeedConfig;
+  webhookConfig?: WebhookSettingsConfig;
+  supabaseOverride?: SupabaseOverrideConfig;
+  newsFeeds?: NewsFeedConfigItem[];
+  allowedAiHosts?: string[];
+}
+
+export const DEFAULT_NEWS_FEEDS: NewsFeedConfigItem[] = DEFAULT_PUBLIC_NEWS_FEEDS;
+
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  username: 'TRIPPLE TRADER',
+  avatar: '/assets/aistudio/96dfd8f2-3885-4392-a394-fca76cb48ee1_35814364.png',
+  title: 'Institutional Execution Specialist',
+  theme: 'infinity-gold',
+  layoutDensity: 'default',
+  glowBloom: true,
+  showConstellations: true,
+  activePairs: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CAD', 'AUD/USD', 'XAU/USD', 'XAG/USD'],
+  sessionName: 'London Kill Zone',
+  sessionStartUTC: '06:00',
+  sessionEndUTC: '09:00',
+  enableNYSession: false,
+  nySessionStartUTC: '12:00',
+  nySessionEndUTC: '15:00',
+  defaultRiskPercent: 1.0,
+  maxDailyLosses: 3,
+  maxDailyTrades: 5,
+  minConfluenceRequired: 7,
+  primaryTimeframe: '15m',
+  aiConfig: {
+    provider: 'GEMINI',
+    apiKey: '',
+    model: DEFAULT_AI_MODELS.GEMINI,
+    baseUrl: '',
+  },
+  marketDataConfig: {
+    provider: 'NONE',
+    apiKey: '',
+    oandaAccountId: '',
+    oandaEnv: 'practice',
+  },
+  calendarConfig: {
+    providerName: '',
+    feedUrl: '',
+    apiKey: '',
+  },
+  webhookConfig: {
+    defaultWebhookUrl: '',
+    secretToken: '',
+    retryCount: 3,
+    isEnabled: true,
+  },
+  supabaseOverride: {
+    url: '',
+    anonKey: '',
+  },
+  newsFeeds: DEFAULT_NEWS_FEEDS,
+  allowedAiHosts: [],
+};

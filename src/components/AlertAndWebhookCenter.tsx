@@ -1,0 +1,677 @@
+import React, { useState, useEffect } from 'react';
+import { PriceAlert, WebhookExecutionLog } from '../types/charting';
+import { useTrading } from '../context/TradingContext';
+import { getAuthHeadersAsync, getMarketHeadersAsync } from '../lib/aiClient';
+import { maskSecretValue } from '../lib/localVault';
+import {
+  Bell,
+  Webhook,
+  Plus,
+  Trash2,
+  Send,
+  Clock,
+  RefreshCw,
+  X,
+  Layers,
+  ShieldAlert,
+  Settings as SettingsIcon,
+  KeyRound,
+  AlertCircle,
+} from 'lucide-react';
+
+interface AlertAndWebhookCenterProps {
+  isOpen: boolean;
+  onClose: () => void;
+  currentSymbol?: string;
+  currentPrice?: number;
+  livePriceFeedAvailable?: boolean;
+}
+
+const STORAGE_KEY_ALERTS = 'odin_price_alerts_v1';
+const STORAGE_KEY_WEBHOOK_LOGS = 'odin_webhook_logs_v1';
+
+export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
+  isOpen,
+  onClose,
+  currentSymbol = 'EUR/USD',
+  currentPrice = 1.0845,
+  livePriceFeedAvailable,
+}) => {
+  const {
+    availablePairs,
+    settings,
+    secretsMetadata,
+    isCloudVaultMode,
+    setActiveTab,
+  } = useTrading();
+  const [activeSubTab, setActiveSubTab] = useState<'ALERTS' | 'WEBHOOKS' | 'LOGS'>('ALERTS');
+
+  const [alerts, setAlerts] = useState<PriceAlert[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_ALERTS);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const [webhookHistory, setWebhookHistory] = useState<WebhookExecutionLog[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_WEBHOOK_LOGS);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const webhookUrl = settings.webhookConfig?.defaultWebhookUrl || '';
+  const webhookRetries = Math.min(3, Math.max(0, Number(settings.webhookConfig?.retryCount ?? 3)));
+  const webhookEnabled = Boolean(settings.webhookConfig?.isEnabled ?? true);
+  const webhookLocalMask = maskSecretValue(settings.webhookConfig?.secretToken);
+  const webhookMeta = secretsMetadata.webhook;
+  const webhookSecretConfigured = webhookMeta ? webhookMeta.configured : webhookLocalMask.configured;
+  const webhookSecretLast4 = webhookMeta ? webhookMeta.last4 : webhookLocalMask.last4;
+
+  const [hasLiveFeed, setHasLiveFeed] = useState<boolean>(Boolean(livePriceFeedAvailable));
+  const [isProbingFeed, setIsProbingFeed] = useState<boolean>(livePriceFeedAvailable === undefined);
+  const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
+
+  const [targetSymbol, setTargetSymbol] = useState(currentSymbol);
+  const [targetPriceVal, setTargetPriceVal] = useState<string>(String(currentPrice));
+  const [condition, setCondition] = useState<PriceAlert['condition']>('ABOVE');
+  const [message, setMessage] = useState('');
+  const [alertNotice, setAlertNotice] = useState<string | null>(null);
+  const [testWebhookStatus, setTestWebhookStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (livePriceFeedAvailable !== undefined) {
+      setHasLiveFeed(livePriceFeedAvailable);
+      setIsProbingFeed(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsProbingFeed(true);
+    getMarketHeadersAsync(settings)
+      .then((headers) => fetch(`/api/market/quotes?symbols=${encodeURIComponent(targetSymbol)}`, { headers }))
+      .then((res) => {
+        if (!cancelled) {
+          setHasLiveFeed(res.ok);
+          setIsProbingFeed(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHasLiveFeed(false);
+          setIsProbingFeed(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, targetSymbol, livePriceFeedAvailable]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(alerts));
+    } catch {}
+  }, [alerts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_WEBHOOK_LOGS, JSON.stringify(webhookHistory));
+    } catch {}
+  }, [webhookHistory]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const handleCreateAlert = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasLiveFeed) {
+      setAlertNotice('No live market price feed configured — cannot create live price alert.');
+      return;
+    }
+    const priceNum = parseFloat(targetPriceVal);
+    if (!priceNum || priceNum <= 0) return;
+
+    const newAlert: PriceAlert = {
+      id: `alt-${Date.now()}`,
+      symbol: targetSymbol,
+      targetPrice: priceNum,
+      condition,
+      message: message.trim() || `${targetSymbol} ${condition} ${priceNum}`,
+      createdAt: Date.now(),
+      isTriggered: false,
+      webhookUrl: webhookUrl || undefined,
+      isPersistent: true,
+    };
+
+    setAlerts((prev) => [newAlert, ...prev]);
+    setMessage('');
+    setAlertNotice(`Created alert for ${targetSymbol} ${condition} ${priceNum}.`);
+  };
+
+  const handleCreateWatchlistBulkAlert = () => {
+    if (!hasLiveFeed) {
+      setAlertNotice('No live market price feed configured — bulk alert creation disabled.');
+      return;
+    }
+    const priceNum = parseFloat(targetPriceVal);
+    if (!priceNum || priceNum <= 0) return;
+
+    const bulkAlerts: PriceAlert[] = availablePairs.map((pair, idx) => ({
+      id: `alt-bulk-${Date.now()}-${idx}`,
+      symbol: pair,
+      targetPrice: priceNum,
+      condition,
+      message: `Watchlist Bulk Alert: ${pair} ${condition} ${priceNum}`,
+      createdAt: Date.now() + idx,
+      isTriggered: false,
+      webhookUrl: webhookUrl || undefined,
+      isPersistent: true,
+    }));
+
+    setAlerts((prev) => [...bulkAlerts, ...prev]);
+    setAlertNotice(`Created ${bulkAlerts.length} watchlist alerts.`);
+  };
+
+  const handleDeleteAlert = (id: string) => {
+    setAlerts((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const handleEvaluateAlertsNow = async () => {
+    if (!hasLiveFeed || alerts.length === 0) return;
+    setIsEvaluating(true);
+    setAlertNotice(null);
+    try {
+      const [authHeaders, marketHeaders] = await Promise.all([
+        getAuthHeadersAsync(),
+        getMarketHeadersAsync(settings),
+      ]);
+      const res = await fetch('/api/alerts/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders, ...marketHeaders },
+        body: JSON.stringify({
+          alerts,
+          webhookConfig: {
+            defaultWebhookUrl: webhookUrl,
+            isEnabled: webhookEnabled,
+            ...(isCloudVaultMode ? {} : { secretToken: settings.webhookConfig?.secretToken || '' }),
+            retryCount: webhookRetries,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAlertNotice(data?.error || `Evaluation error: HTTP ${res.status}`);
+        return;
+      }
+      if (Array.isArray(data.alerts)) {
+        setAlerts(data.alerts);
+      }
+      if (Array.isArray(data.logs) && data.logs.length > 0) {
+        setWebhookHistory((prev) => [...data.logs, ...prev]);
+      }
+      setAlertNotice(`Evaluated ${alerts.length} alerts — ${data.triggeredCount ?? 0} triggered.`);
+    } catch (err: any) {
+      setAlertNotice(err?.message || 'Alert evaluation request failed.');
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
+  const handleTestWebhook = async () => {
+    if (!webhookUrl.trim()) {
+      setTestWebhookStatus('Error: Configure a Destination Webhook HTTPS URL in Settings → Integrations & Secrets first.');
+      return;
+    }
+
+    setTestWebhookStatus('Sending signed webhook payload via server...');
+
+    try {
+      const authHeaders = await getAuthHeadersAsync();
+      const response = await fetch('/api/alerts/webhook-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          webhookUrl: webhookUrl.trim(),
+          ...(isCloudVaultMode ? {} : { secretToken: settings.webhookConfig?.secretToken || '' }),
+          retryCount: webhookRetries,
+          symbol: currentSymbol,
+          price: currentPrice,
+        }),
+      });
+
+      const data = await response.json();
+      const logEntry: WebhookExecutionLog = data.log || {
+        id: `log-${Date.now()}`,
+        alertId: 'test-alert',
+        symbol: currentSymbol,
+        price: currentPrice,
+        timestamp: Date.now(),
+        url: webhookUrl.trim(),
+        payload: { event: 'TEST_ALERT_TRIGGER', symbol: currentSymbol, price: currentPrice },
+        status: response.ok ? 'SUCCESS' : 'FAILED',
+        statusCode: response.status,
+        responseSnippet: data?.error || `HTTP ${response.status}`,
+      };
+
+      setWebhookHistory((prev) => [logEntry, ...prev]);
+
+      if (response.ok && logEntry.status === 'SUCCESS') {
+        setTestWebhookStatus(
+          `Webhook delivered (HTTP ${logEntry.statusCode}) in ${logEntry.attempts ?? 1} attempt(s).`
+        );
+      } else {
+        setTestWebhookStatus(
+          `Delivery failed: ${logEntry.statusCode ? `HTTP ${logEntry.statusCode}` : logEntry.responseSnippet || data?.error || 'Request failed'}`
+        );
+      }
+    } catch (err: any) {
+      setTestWebhookStatus(`Webhook request error: ${err?.message || 'Network failure'}`);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Alert and Webhook Command Center"
+      className="fixed inset-0 z-[999999] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md"
+    >
+      <div className="relative w-full max-w-4xl glass-tile rounded-3xl p-4 sm:p-6 shadow-2xl border border-white/15 max-h-[94vh] sm:max-h-[90vh] flex flex-col">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-amber-500/15 text-amber-400 border border-amber-500/30">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white tracking-wide">
+                Alert & Webhook Command Center
+              </h2>
+              <p className="text-xs text-slate-400">
+                Server-evaluated price alerts and HMAC-signed webhook delivery
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Close Alert and Webhook Center"
+            onClick={onClose}
+            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 transition-all cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tab Selector */}
+        <div className="flex items-center justify-between py-3 sm:py-4 border-b border-white/10 flex-wrap gap-2">
+          <div className="flex gap-2 overflow-x-auto scroll-strip max-w-full pb-1 sm:pb-0">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('ALERTS')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                activeSubTab === 'ALERTS'
+                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                  : 'bg-white/5 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+              <span>Active Alerts ({alerts.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('WEBHOOKS')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                activeSubTab === 'WEBHOOKS'
+                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                  : 'bg-white/5 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Webhook className="w-4 h-4" />
+              <span>Webhook Settings</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('LOGS')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                activeSubTab === 'LOGS'
+                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                  : 'bg-white/5 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Clock className="w-4 h-4" />
+              <span>Trigger History Logs ({webhookHistory.length})</span>
+            </button>
+          </div>
+
+          {hasLiveFeed && alerts.length > 0 && (
+            <button
+              type="button"
+              onClick={handleEvaluateAlertsNow}
+              disabled={isEvaluating}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isEvaluating ? 'animate-spin' : ''}`} />
+              <span>{isEvaluating ? 'Evaluating...' : 'Evaluate Alerts Now'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Content Body */}
+        <div className="flex-1 overflow-y-auto py-4 space-y-4">
+          {activeSubTab === 'ALERTS' && (
+            <div className="space-y-4">
+              {!isProbingFeed && !hasLiveFeed && (
+                <div
+                  role="status"
+                  className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-2.5"
+                >
+                  <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="text-amber-300 block">
+                      No live market price feed configured
+                    </strong>
+                    <span className="text-[11px] text-amber-200/80">
+                      Alert creation and bulk monitoring are disabled because `/api/market/quotes` has no active live price feed. Configure a Market Data API key in App Settings (Integrations & Secrets) to enable price alerts.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {alertNotice && (
+                <div className="p-3 rounded-xl bg-white/5 border border-white/15 text-xs text-slate-200 flex items-center justify-between">
+                  <span>{alertNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAlertNotice(null)}
+                    className="text-slate-400 hover:text-white ml-2"
+                    aria-label="Dismiss notice"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {/* Create Alert Box */}
+              <form onSubmit={handleCreateAlert} className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create New Alert</span>
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={!hasLiveFeed}
+                    onClick={handleCreateWatchlistBulkAlert}
+                    className="px-3 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-amber-300 border border-amber-500/40 text-xs font-semibold cursor-pointer transition-all flex items-center gap-1.5"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Watchlist Bulk Alert All</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Asset Pair</label>
+                    <select
+                      value={targetSymbol}
+                      onChange={(e) => setTargetSymbol(e.target.value)}
+                      className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 focus:outline-none"
+                    >
+                      {availablePairs.map((p) => (
+                        <option key={p} value={p} className="bg-slate-900 text-slate-200">
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Condition</label>
+                    <select
+                      value={condition}
+                      onChange={(e) => setCondition(e.target.value as PriceAlert['condition'])}
+                      className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 focus:outline-none"
+                    >
+                      <option value="ABOVE">Price Above (&gt;)</option>
+                      <option value="BELOW">Price Below (&lt;)</option>
+                      <option value="TOUCHES">Touches Level (=)</option>
+                      <option value="CROSS_UP">Crosses Upward</option>
+                      <option value="CROSS_DOWN">Crosses Downward</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Target Price Level</label>
+                    <input
+                      type="number"
+                      step="0.00001"
+                      required
+                      value={targetPriceVal}
+                      onChange={(e) => setTargetPriceVal(e.target.value)}
+                      className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 focus:outline-none font-mono"
+                    />
+                  </div>
+
+                  <div className="flex flex-col justify-end">
+                    <button
+                      type="submit"
+                      disabled={!hasLiveFeed}
+                      className="w-full py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold rounded-xl text-xs transition-all cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.3)]"
+                    >
+                      Set Alert
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <input
+                    type="text"
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Alert notification message / webhook note (optional)..."
+                    className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-xs text-slate-200 focus:outline-none"
+                  />
+                </div>
+              </form>
+
+              {/* Active Alerts Table */}
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Configured Price Alerts
+                  </h3>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    Count: {alerts.length}
+                  </span>
+                </div>
+
+                {alerts.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-6">
+                    No price alerts configured yet.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-white/10 text-slate-400 text-[11px] uppercase">
+                          <th className="py-2 px-3">Symbol</th>
+                          <th className="py-2 px-3">Condition</th>
+                          <th className="py-2 px-3">Target Price</th>
+                          <th className="py-2 px-3">Message</th>
+                          <th className="py-2 px-3">Status</th>
+                          <th className="py-2 px-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5 font-mono">
+                        {alerts.map((alt) => (
+                          <tr key={alt.id} className="hover:bg-white/[0.04]">
+                            <td className="py-2.5 px-3 font-semibold text-white">{alt.symbol}</td>
+                            <td className="py-2.5 px-3">
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold">
+                                {alt.condition}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-amber-400 font-bold">{alt.targetPrice}</td>
+                            <td className="py-2.5 px-3 text-slate-300 font-sans">{alt.message}</td>
+                            <td className="py-2.5 px-3 font-sans">
+                              {alt.isTriggered ? (
+                                <span className="text-emerald-400 font-semibold">Triggered</span>
+                              ) : (
+                                <span className="text-slate-400">Armed</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                aria-label={`Delete alert for ${alt.symbol}`}
+                                onClick={() => handleDeleteAlert(alt.id)}
+                                className="p-1 text-rose-400 hover:text-rose-300 hover:bg-rose-500/20 rounded cursor-pointer transition-all"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeSubTab === 'WEBHOOKS' && (
+            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <Webhook className="w-4 h-4" />
+                  <span>Server-Side Webhook & HMAC Status</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('settings');
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <SettingsIcon className="w-3.5 h-3.5" />
+                  <span>Open Settings → Integrations & Secrets</span>
+                </button>
+              </div>
+
+              <div className="divide-y divide-white/10 text-xs">
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-400">Destination Webhook HTTPS URL</span>
+                  <span className="font-mono text-slate-200 truncate max-w-md">
+                    {webhookUrl || 'Not configured'}
+                  </span>
+                </div>
+
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-400">HMAC Signing Secret (X-ODIN-Signature)</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-slate-200">
+                    {webhookSecretConfigured ? (
+                      <>
+                        <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-300">
+                          {webhookSecretLast4 ? `Configured ••••${webhookSecretLast4}` : 'Configured ••••'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="w-3.5 h-3.5 text-slate-500" />
+                        <span className="text-slate-400">Not set</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-400">Delivery Policy</span>
+                  <span className="font-mono tabular-nums text-slate-200">
+                    {webhookEnabled ? 'Enabled' : 'Paused'} · {webhookRetries} max retries
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleTestWebhook}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Fire Signed Webhook Test</span>
+                </button>
+
+                {testWebhookStatus && (
+                  <span className="text-xs font-mono text-slate-200">{testWebhookStatus}</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeSubTab === 'LOGS' && (
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Webhook Delivery Logs
+              </h3>
+
+              {webhookHistory.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">No webhook deliveries recorded yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {webhookHistory.map((log) => (
+                    <div key={log.id} className="p-3 rounded-xl bg-black/40 border border-white/10 text-xs font-mono space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-amber-400">{log.symbol}</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] ${log.status === 'SUCCESS' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                          {log.status} {log.statusCode ? `(HTTP ${log.statusCode})` : ''} · {log.attempts ?? 1} attempt(s)
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">{log.url}</div>
+                      {log.signature && (
+                        <div className="text-[10px] text-cyan-300/80 truncate">Sig: {log.signature}</div>
+                      )}
+                      {log.responseSnippet && (
+                        <div className="text-[10px] text-slate-400 truncate">{log.responseSnippet}</div>
+                      )}
+                      <div className="text-[10px] text-slate-500">
+                        {new Date(log.timestamp).toLocaleTimeString()} · Price: {log.price}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

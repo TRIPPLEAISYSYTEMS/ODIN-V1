@@ -1,0 +1,307 @@
+import { Request } from 'express';
+import { z } from 'zod';
+import { isPrivateIp, validateSafeUrl } from './safeFetch.js';
+import { BUILTIN_ALLOWED_AI_HOSTS } from '../config/defaults.js';
+
+export { isPrivateIp };
+
+const ALLOWED_AI_HOSTS = new Set(BUILTIN_ALLOWED_AI_HOSTS.map((h) => h.toLowerCase()));
+
+export interface ValidateAiBaseUrlOptions {
+  userAllowedHosts?: string[];
+  isCloudMode?: boolean;
+}
+
+const HOSTNAME_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * Parses user-supplied `x-ai-allowed-hosts` header (comma-separated or JSON array),
+ * returning normalized bare hostnames while dropping protocols/paths and private/loopback IPs.
+ */
+export function parseAllowedAiHostsHeader(raw: unknown): string[] {
+  if (!raw) return [];
+  const rawStr = Array.isArray(raw) ? raw.join(',') : String(raw);
+  const trimmed = rawStr.trim();
+  if (!trimmed) return [];
+
+  let items: string[] = [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        items = parsed.map((v) => String(v ?? ''));
+      }
+    } catch {
+      return [];
+    }
+  } else {
+    items = trimmed.split(',');
+  }
+
+  const out: string[] = [];
+  for (const entry of items) {
+    const host = entry.trim().toLowerCase().replace(/\.+$/, '');
+    if (!host || out.includes(host)) continue;
+    if (host.includes('/') || host.includes(':') || host.includes('@')) continue;
+    if (!HOSTNAME_PATTERN.test(host)) continue;
+    if (isPrivateIp(host)) continue;
+    out.push(host);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export async function validateCalendarFeedUrl(
+  rawUrl: string,
+  lookupFn?: (hostname: string) => Promise<string[]>
+): Promise<string> {
+  const urlObj = await validateSafeUrl(rawUrl, {
+    lookupFn,
+    allowedPorts: [443],
+    allowHttpLoopback: false,
+  });
+  return urlObj.toString();
+}
+
+export function validateAiBaseUrl(
+  suppliedUrl: string | undefined,
+  provider: string,
+  options: ValidateAiBaseUrlOptions = {}
+): string | null {
+  if (!suppliedUrl || !suppliedUrl.trim()) {
+    return null; // No custom base URL supplied
+  }
+
+  let urlObj: URL;
+  try {
+    urlObj = new URL(suppliedUrl.trim());
+  } catch {
+    throw new Error(`Invalid base URL format: "${suppliedUrl}"`);
+  }
+
+  if (urlObj.username || urlObj.password) {
+    throw new Error('Base URL must not contain embedded credentials.');
+  }
+
+  const normalizedProvider = provider.toString().toUpperCase();
+  const hostname = urlObj.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+
+  // Local Ollama / LM Studio loopback is ONLY allowed for CUSTOM provider when NOT in cloud mode
+  if (isLoopback) {
+    if (normalizedProvider !== 'CUSTOM' || options.isCloudMode) {
+      throw new Error(
+        options.isCloudMode
+          ? `Loopback AI base URL "${hostname}" is forbidden in cloud mode.`
+          : `Loopback AI base URL "${hostname}" is only permitted for the CUSTOM local provider.`
+      );
+    }
+    if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
+      throw new Error(`Insecure protocol "${urlObj.protocol}" for local CUSTOM AI endpoint.`);
+    }
+    return urlObj.toString().replace(/\/+$/, '');
+  }
+
+  // Block all other private / link-local / CGNAT / metadata IPs unconditionally
+  if (isPrivateIp(hostname)) {
+    throw new Error(`Access to private IP or internal address "${hostname}" is blocked.`);
+  }
+
+  // Enforce https:// for all non-loopback AI endpoints
+  if (urlObj.protocol !== 'https:') {
+    throw new Error(`Insecure protocol "${urlObj.protocol}". Base URL must use https://`);
+  }
+
+  // Check built-in AI hosts OR user Settings allowedAiHosts
+  const userAllowedSet = new Set((options.userAllowedHosts || []).map((h) => h.trim().toLowerCase()));
+  if (!ALLOWED_AI_HOSTS.has(hostname) && !userAllowedSet.has(hostname)) {
+    throw new Error(
+      `Host "${hostname}" is not in the allowed AI host list. Add it in Settings → Integrations & Secrets.`
+    );
+  }
+
+  return urlObj.toString().replace(/\/+$/, '');
+}
+
+export function getAiConfigFromReq(req: Request, options: { isCloudMode?: boolean } = {}) {
+  const provider = (req.headers['x-ai-provider'] || req.body?.aiConfig?.provider || 'GEMINI').toString().toUpperCase();
+  const rawKey = (req.headers['x-ai-api-key'] || req.body?.aiConfig?.apiKey || '').toString().trim();
+  const rawModel = (req.headers['x-ai-model'] || req.body?.aiConfig?.model || '').toString().trim();
+  const rawBaseUrl = (req.headers['x-ai-base-url'] || req.body?.aiConfig?.baseUrl || '').toString().trim();
+  const userAllowedHosts = parseAllowedAiHostsHeader(req.headers['x-ai-allowed-hosts']);
+
+  // Validate base URL if supplied (no environment API key or host-flag fallbacks)
+  const validatedBaseUrl = rawBaseUrl
+    ? validateAiBaseUrl(rawBaseUrl, provider, {
+        userAllowedHosts,
+        isCloudMode: options.isCloudMode,
+      })
+    : '';
+
+  return {
+    provider,
+    apiKey: rawKey,
+    model: rawModel,
+    baseUrl: validatedBaseUrl || '',
+  };
+}
+
+/**
+ * Local-mode BYO AI configuration extractor.
+ * Environment API key and base-URL feature flags are permanently removed.
+ */
+export function resolveLocalByoAiConfig(req: Request, options: { isCloudMode?: boolean } = {}) {
+  return getAiConfigFromReq(req, options);
+}
+
+// Zod schemas for endpoint inputs
+export const ChatInputSchema = z.object({
+  userMessage: z.string().optional(),
+  messages: z.array(z.object({
+    role: z.string(),
+    content: z.string().optional(),
+    text: z.string().optional(),
+  })).optional(),
+  aiConfig: z.object({
+    provider: z.string().optional(),
+    apiKey: z.string().optional(),
+    model: z.string().optional(),
+    baseUrl: z.string().optional(),
+  }).optional(),
+});
+
+export const BacktestAiInputSchema = z.object({
+  strategyPrompt: z.string().min(1, 'Strategy prompt is required'),
+  markets: z.union([z.array(z.string()), z.string()]).optional(),
+  timeframe: z.string().optional(),
+  accountEquity: z.number().optional(),
+  riskPercent: z.number().optional(),
+  messages: z.array(z.any()).optional(),
+  aiConfig: z.any().optional(),
+});
+
+export const VerifySourceInputSchema = z.object({
+  url: z.string().optional(),
+  headline: z.string().optional(),
+  publisher: z.string().optional(),
+  asset: z.string().optional(),
+  citedPrice: z.number().optional(),
+});
+
+export const ParseDocumentInputSchema = z.object({
+  fileDataUrl: z.string().min(1, 'fileDataUrl is required'),
+  fileName: z.string().optional(),
+  mimeType: z.string().optional(),
+});
+
+export const ALLOWED_MARKET_INTERVALS = ['1m', '5m', '15m', '30m', '1h', '4h', '1D'] as const;
+export const MAX_MARKET_RANGE_DAYS = 1100;
+const MAX_MARKET_RANGE_MS = MAX_MARKET_RANGE_DAYS * 86_400_000;
+const SYMBOL_REGEX = /^[A-Za-z0-9]{2,10}(?:[/_-][A-Za-z0-9]{2,10})?$/;
+
+export const MarketCandlesQuerySchema = z.object({
+  symbol: z.string({ error: 'symbol query parameter is required' }).trim().regex(
+    SYMBOL_REGEX,
+    'symbol must match format like EUR/USD, XAU/USD, or EURUSD'
+  ),
+  interval: z.enum(ALLOWED_MARKET_INTERVALS, {
+    error: `interval must be one of: ${ALLOWED_MARKET_INTERVALS.join(', ')}`,
+  }),
+  start: z.string().trim().min(1, 'start cannot be empty').optional(),
+  end: z.string().trim().min(1, 'end cannot be empty').optional(),
+}).strict().superRefine((val, ctx) => {
+  const startMs = val.start ? Date.parse(val.start) : NaN;
+  const endMs = val.end ? Date.parse(val.end) : NaN;
+
+  if (val.start && !Number.isFinite(startMs)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['start'],
+      message: 'start must be a valid ISO-8601 date or timestamp',
+    });
+  }
+  if (val.end && !Number.isFinite(endMs)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['end'],
+      message: 'end must be a valid ISO-8601 date or timestamp',
+    });
+  }
+  if (val.start && val.end && Number.isFinite(startMs) && Number.isFinite(endMs)) {
+    if (startMs >= endMs) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['start'],
+        message: 'start must be strictly before end',
+      });
+    }
+    if (endMs - startMs > MAX_MARKET_RANGE_MS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['end'],
+        message: `Requested range exceeds maximum allowed window of ${MAX_MARKET_RANGE_DAYS} days per request`,
+      });
+    }
+  }
+});
+
+export const MarketSymbolsQuerySchema = z.object({}).strict();
+
+export const MarketQuotesQuerySchema = z.object({
+  symbols: z.string().trim().min(1).optional(),
+}).strict().superRefine((val, ctx) => {
+  if (!val.symbols) return;
+  const parts = val.symbols.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0 || parts.length > 20) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['symbols'],
+      message: 'symbols must list between 1 and 20 comma-separated pairs',
+    });
+    return;
+  }
+  for (const sym of parts) {
+    if (!SYMBOL_REGEX.test(sym)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['symbols'],
+        message: `Invalid symbol format "${sym}"`,
+      });
+      break;
+    }
+  }
+});
+
+// Phase 3 Vault secret schemas (strict server-side input validation)
+export const VaultAiSecretSchema = z.object({
+  provider: z.enum(['GEMINI', 'ANTHROPIC', 'OPENAI', 'OPENROUTER', 'DEEPSEEK', 'NVIDIA', 'CUSTOM']),
+  apiKey: z.string().trim().max(512).optional().default(''),
+  model: z.string().trim().min(1, 'AI model is required').max(128),
+  baseUrl: z.string().trim().max(512).optional().default(''),
+}).strict();
+
+export const VaultMarketDataSecretSchema = z.object({
+  provider: z.enum(['TWELVEDATA', 'OANDA']),
+  apiKey: z.string().trim().min(1, 'Market data API key is required').max(512),
+  accountId: z.string().trim().max(128).optional().default(''),
+  oandaEnvironment: z.enum(['practice', 'live']).optional().default('practice'),
+}).strict();
+
+export const VaultCalendarSecretSchema = z.object({
+  provider: z.string().trim().min(1, 'Calendar provider name is required').max(120),
+  url: z.string().trim().url('Calendar URL must be valid HTTPS URL').max(1024),
+  apiKey: z.string().trim().max(512).optional().default(''),
+}).strict();
+
+export const VaultWebhookSecretSchema = z.object({
+  defaultWebhookUrl: z.string().trim().url('Webhook URL must be valid HTTPS URL').max(1024),
+  secretToken: z.string().trim().max(512).optional(),
+  generateSecret: z.boolean().optional(),
+  retryCount: z.number().int().min(0).max(3).optional().default(3),
+  isEnabled: z.boolean().optional().default(true),
+}).strict();
+
+export const VaultSupabaseOverrideSchema = z.object({
+  url: z.string().trim().url('Supabase URL must be valid HTTPS URL').max(512),
+  anonKey: z.string().trim().min(1, 'Supabase anon key is required').max(1024),
+}).strict();

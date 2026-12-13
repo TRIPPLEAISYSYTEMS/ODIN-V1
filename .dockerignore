@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.git
+.gitignore
+.env
+.env.local
+.env.*.local
+bun.lock
+reports
+.aistudio
+.odin-cache
+*.log
+.DS_Store

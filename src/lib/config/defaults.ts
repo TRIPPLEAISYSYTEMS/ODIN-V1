@@ -1,0 +1,124 @@
+export type AiProviderId =
+  | 'GEMINI'
+  | 'OPENAI'
+  | 'ANTHROPIC'
+  | 'OPENROUTER'
+  | 'DEEPSEEK'
+  | 'NVIDIA'
+  | 'CUSTOM';
+
+export interface AiProviderPreset {
+  id: AiProviderId;
+  name: string;
+  desc: string;
+  defaultModel: string;
+  defaultBaseUrl?: string;
+  recommendedModels: string[];
+}
+
+export interface PublicNewsFeedDefault {
+  name: string;
+  url: string;
+}
+
+export const BUILTIN_ALLOWED_AI_HOSTS: readonly string[] = [
+  'api.openai.com',
+  'openrouter.ai',
+  'api.deepseek.com',
+  'integrate.api.nvidia.com',
+  'api.anthropic.com',
+] as const;
+
+export const PROVIDER_BASE_URL_DEFAULTS: Record<string, string> = {
+  OPENAI: 'https://api.openai.com/v1',
+  OPENROUTER: 'https://openrouter.ai/api/v1',
+  DEEPSEEK: 'https://api.deepseek.com/v1',
+  NVIDIA: 'https://integrate.api.nvidia.com/v1',
+  CUSTOM: 'http://localhost:11434/v1',
+};
+
+export const DEFAULT_AI_MODELS: Record<AiProviderId, string> = {
+  GEMINI: 'gemini-4-hydrogen',
+  OPENAI: 'gpt-6.2-sol',
+  ANTHROPIC: 'claude-sonnet-5-5',
+  DEEPSEEK: 'deepseek-chat',
+  NVIDIA: 'deepseek-ai/deepseek-r1',
+  OPENROUTER: 'deepseek/deepseek-chat',
+  CUSTOM: 'llama3',
+};
+
+export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
+  {
+    id: 'GEMINI',
+    name: 'Google Gemini',
+    desc: 'Native Google GenAI with ground search support',
+    defaultModel: DEFAULT_AI_MODELS.GEMINI,
+    recommendedModels: ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
+  },
+  {
+    id: 'OPENAI',
+    name: 'OpenAI',
+    desc: 'Direct OpenAI Chat Completions (GPT-6.2 Sol & Astra)',
+    defaultModel: DEFAULT_AI_MODELS.OPENAI,
+    recommendedModels: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+  },
+  {
+    id: 'ANTHROPIC',
+    name: 'Anthropic Claude',
+    desc: 'Claude Sonnet 5.5, Opus 5.5 & Haiku 5.5',
+    defaultModel: DEFAULT_AI_MODELS.ANTHROPIC,
+    recommendedModels: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
+  },
+  {
+    id: 'DEEPSEEK',
+    name: 'DeepSeek AI',
+    desc: 'DeepSeek Chat & DeepSeek-R1 Reasoner',
+    defaultModel: DEFAULT_AI_MODELS.DEEPSEEK,
+    recommendedModels: ['deepseek-chat', 'deepseek-reasoner'],
+  },
+  {
+    id: 'NVIDIA',
+    name: 'NVIDIA NIM',
+    desc: 'NVIDIA Hosted DeepSeek & Llama models',
+    defaultModel: DEFAULT_AI_MODELS.NVIDIA,
+    recommendedModels: [
+      'deepseek-ai/deepseek-r1',
+      'deepseek-ai/deepseek-v4-pro',
+      'meta/llama-3.3-70b-instruct',
+    ],
+  },
+  {
+    id: 'OPENROUTER',
+    name: 'OpenRouter',
+    desc: 'Unified gateway to hosted AI models',
+    defaultModel: DEFAULT_AI_MODELS.OPENROUTER,
+    recommendedModels: [
+      'deepseek/deepseek-chat',
+      'deepseek/deepseek-r1',
+      'anthropic/claude-sonnet-5-5',
+    ],
+  },
+  {
+    id: 'CUSTOM',
+    name: 'Custom / Local OpenAI API',
+    desc: 'Local vLLM, Ollama, LM Studio or self-hosted endpoint',
+    defaultModel: DEFAULT_AI_MODELS.CUSTOM,
+    defaultBaseUrl: PROVIDER_BASE_URL_DEFAULTS.CUSTOM,
+    recommendedModels: ['llama3', 'qwen2.5', 'mistral'],
+  },
+];
+
+export const DEFAULT_PUBLIC_NEWS_FEEDS: PublicNewsFeedDefault[] = [
+  {
+    name: 'Google Finance & FX Wire',
+    url: 'https://news.google.com/rss/search?q=forex+OR+gold+XAU+OR+%22central+bank%22+OR+inflation+OR+%22interest+rates%22&hl=en-US&gl=US&ceid=US:en',
+  },
+  {
+    name: 'MarketWatch Top Stories',
+    url: 'https://feeds.marketwatch.com/marketwatch/topstories/',
+  },
+  {
+    name: 'BBC Business Macro',
+    url: 'https://feeds.bbci.co.uk/news/business/rss.xml',
+  },
+];

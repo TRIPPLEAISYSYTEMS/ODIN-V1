@@ -1,0 +1,2558 @@
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
+import {
+  Trade,
+  StrategyPerformanceMetrics,
+  Pair,
+  TradeScreenshot,
+  UserSettings,
+  DEFAULT_USER_SETTINGS,
+  TradingAccount,
+  AccountTransaction,
+  CustomStrategy,
+  PropFirmStatus,
+  GateOverride,
+  EconomicNewsEvent,
+} from '../types/trade';
+import { ALL_SEEDED_TRADES } from '../data/initialTrades';
+import { INITIAL_ACCOUNTS } from '../data/initialAccounts';
+import { INITIAL_STRATEGIES } from '../data/initialStrategies';
+import * as supabaseMod from '../lib/supabase';
+import { DEFAULT_AI_MODELS } from '../lib/config/defaults';
+
+function getSupabaseOptionalFn<T extends (...args: any[]) => any>(name: string): T | undefined {
+  if (!Object.prototype.hasOwnProperty.call(supabaseMod, name)) return undefined;
+  const val = (supabaseMod as Record<string, any>)[name];
+  return typeof val === 'function' ? (val as T) : undefined;
+}
+import {
+  tradeToDbRecord,
+  dbRecordToTrade,
+  accountToDbRecord,
+  dbRecordToAccount,
+  settingsToDbRecord,
+  dbRecordToSettings,
+  stripSecretsFromSettings,
+  mergeByUpdatedAt,
+} from '../lib/tradeMappers';
+import { calculateMetrics } from '../lib/metrics';
+import { getAccountCurrentBalance } from '../lib/ledger';
+import { evaluateGates, setNewsBlackoutHook } from '../lib/riskGate';
+import {
+  getManualCalendarEvents,
+  addManualCalendarEvent,
+  removeManualCalendarEvent,
+  fetchProviderCalendar,
+  mergeCalendarEvents,
+  createCalendarNewsBlackoutHook,
+} from '../lib/calendar/economicCalendar';
+import {
+  getAllTradesFromIDB,
+  saveTradeToIDB,
+  saveTradesBatchToIDB,
+  deleteTradeFromIDB,
+  clearAllTradesFromIDB,
+  getAllAccountsFromIDB,
+  saveAccountsBatchToIDB,
+  getAllStrategiesFromIDB,
+  saveStrategyToIDB,
+} from '../lib/db';
+import {
+  validateAndParseImportData,
+  previewImportData,
+  applyImportPlan,
+  buildSafeExportPayload,
+  exportToCSV as exportToCSVUtil,
+  ImportMode,
+  ImportPreview,
+} from '../lib/importExport';
+import {
+  sanitizeTradesForLocalStorage,
+  sanitizeStrategiesForLocalStorage,
+  offloadLegacyTradeMediaToIDB,
+} from '../lib/mediaStorage';
+import { getAuthHeadersAsync, getAiHeadersAsync, getMarketHeadersAsync, getCalendarHeadersAsync } from '../lib/aiClient';
+import {
+  getLocalSecrets,
+  setLocalSecretsInMemory,
+  saveLocalSecrets,
+  enableEncryptedLocalVault,
+  unlockLocalVault,
+  lockLocalVault,
+  clearLocalVault,
+  hasEncryptedLocalVault,
+  isLocalVaultUnlocked,
+  isLocalVaultRememberEnabled,
+  maskSecretValue,
+  generateClientWebhookSecret,
+} from '../lib/localVault';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+
+export type CloudSecretKind = 'ai' | 'marketdata' | 'calendar' | 'webhook' | 'supabase_override';
+
+export interface CloudSecretMetadata {
+  kind: CloudSecretKind;
+  configured: boolean;
+  last4: string | null;
+  meta: Record<string, any>;
+  updatedAt: string;
+  lastTestedAt: string | null;
+  lastTestStatus: 'PASSED' | 'FAILED' | null;
+  lastTestMessage: string | null;
+}
+
+export interface SecretSaveResult {
+  ok: boolean;
+  error?: string;
+  generatedSecret?: string;
+  secret?: CloudSecretMetadata;
+}
+
+export interface SecretTestResult {
+  ok: boolean;
+  status: 'PASSED' | 'FAILED';
+  message: string;
+}
+
+export interface CashFlowResult {
+  success: boolean;
+  error?: string;
+  balance?: number;
+  transaction?: AccountTransaction;
+}
+
+export interface ImportResult {
+  success: boolean;
+  message: string;
+  counts?: ImportPreview['counts'];
+  errors?: { row: number; error: string }[];
+}
+
+export interface PropFirmEvaluationMetrics {
+  targetEquity: number;
+  targetProfitUSD: number;
+  targetProfitPct: number;
+  currentProfitPct: number;
+  profitTargetProgressPct: number;
+  maxDailyLossUSD: number;
+  dailyLossUsedUSD: number;
+  dailyLossRemainingUSD: number;
+  isDailyLossBreached: boolean;
+  maxTotalDrawdownUSD: number;
+  totalDrawdownUsedUSD: number;
+  totalDrawdownRemainingUSD: number;
+  isTotalDrawdownBreached: boolean;
+  status: PropFirmStatus;
+  breachReason: string | null;
+}
+
+interface TradingContextType {
+  trades: Trade[];
+  accountEquity: number;
+  setAccountEquity: (val: number) => void;
+  defaultRiskPercent: number;
+  setDefaultRiskPercent: (val: number) => void;
+  
+  metrics: StrategyPerformanceMetrics;
+
+  // Multi-Account & Cash Flow Engine
+  accounts: TradingAccount[];
+  activeAccountId: string;
+  activeAccount: TradingAccount;
+  switchAccount: (id: string) => void;
+  createAccount: (accountData: Omit<TradingAccount, 'id' | 'createdAt' | 'updatedAt' | 'transactions'>) => TradingAccount;
+  updateAccount: (id: string, updates: Partial<TradingAccount>) => void;
+  deleteAccount: (id: string) => void;
+  isCashFlowModalOpen: boolean;
+  openCashFlowModal: () => void;
+  closeCashFlowModal: () => void;
+  depositCash: (amount: number, note?: string) => CashFlowResult;
+  withdrawCash: (amount: number, note?: string) => CashFlowResult;
+  propFirmMetrics: PropFirmEvaluationMetrics | null;
+
+  // Customizable Strategy Builder & Playbooks
+  strategies: CustomStrategy[];
+  activeStrategyId: string;
+  activeStrategy: CustomStrategy;
+  setActiveStrategyId: (id: string) => void;
+  createStrategy: (stratData: Omit<CustomStrategy, 'id' | 'createdAt'>) => CustomStrategy;
+  updateStrategy: (id: string, updates: Partial<CustomStrategy>) => void;
+  deleteStrategy: (id: string) => void;
+  isStrategyBuilderOpen: boolean;
+  openStrategyBuilder: () => void;
+  closeStrategyBuilder: () => void;
+
+  // Settings & Preferences
+  settings: UserSettings;
+  updateSettings: (updates: Partial<UserSettings>) => void;
+  isSettingsModalOpen: boolean;
+  openSettingsModal: () => void;
+  closeSettingsModal: () => void;
+
+  // Credentials Vault & Integrations (Cloud Server Vault + Local WebCrypto Vault)
+  isCloudVaultMode: boolean;
+  secretsMetadata: Partial<Record<CloudSecretKind, CloudSecretMetadata>>;
+  hasMarketDataConfigured: boolean;
+  refreshSecretsMetadata: () => Promise<void>;
+  saveIntegrationSecret: (kind: CloudSecretKind, payload: Record<string, any>) => Promise<SecretSaveResult>;
+  deleteIntegrationSecret: (kind: CloudSecretKind) => Promise<{ ok: boolean; error?: string }>;
+  testIntegrationSecret: (
+    kind: Exclude<CloudSecretKind, 'supabase_override'>,
+    overrideDraft?: Partial<UserSettings>
+  ) => Promise<SecretTestResult>;
+  migrationNotice: string | null;
+  dismissMigrationNotice: () => void;
+  localVaultRemembered: boolean;
+  localVaultUnlocked: boolean;
+  unlockLocalVaultWithPassphrase: (passphrase: string) => Promise<void>;
+  enableLocalVaultEncryption: (passphrase: string) => Promise<void>;
+  lockLocalVaultNow: () => void;
+  clearLocalVaultNow: () => void;
+
+  // Economic Calendar (Dated Provider & Manual Events)
+  calendarEvents: EconomicNewsEvent[];
+  calendarConfigured: boolean;
+  calendarProviderName?: string;
+  addManualNewsEvent: (event: Omit<EconomicNewsEvent, 'id' | 'source'> & { date: string }) => EconomicNewsEvent;
+  removeManualNewsEvent: (id: string) => void;
+  refreshCalendar: () => Promise<void>;
+  
+  // Navigation & UI state
+  activeTab: 'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
+  setActiveTab: (tab: 'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings') => void;
+  selectedPair: Pair;
+  setSelectedPair: (pair: Pair) => void;
+  availablePairs: string[];
+  addCustomPair: (pair: string) => boolean;
+  removeCustomPair: (pair: string) => void;
+
+  // Supabase Cloud Auth & Synchronization
+  user: any | null;
+  userProfile: any | null;
+  isSupabaseActive: boolean;
+  isCloudSyncing: boolean;
+  cloudSyncError: string | null;
+  clearCloudSyncError: () => void;
+  isAuthModalOpen: boolean;
+  openAuthModal: () => void;
+  closeAuthModal: () => void;
+  syncLocalTradesToSupabase: () => Promise<number>;
+
+  // Add Pair Modal
+  isAddPairModalOpen: boolean;
+  openAddPairModal: () => void;
+  closeAddPairModal: () => void;
+
+  // Modals
+  isTradeModalOpen: boolean;
+  openCreateTradeModal: (prefill?: Partial<Trade>) => void;
+  openEditTradeModal: (trade: Trade) => void;
+  closeTradeModal: () => void;
+  editingTrade: Trade | null;
+  tradeModalPrefill: Partial<Trade> | null;
+
+  activeScreenshotModal: { isOpen: boolean; screenshot: TradeScreenshot | null };
+  openScreenshotModal: (screenshot: TradeScreenshot) => void;
+  closeScreenshotModal: () => void;
+
+  // CRUD actions
+  addTrade: (
+    tradeData: Omit<Trade, 'id' | 'createdAt' | 'updatedAt' | 'ruleComplianceScore'>,
+    options?: { overrideReason?: string }
+  ) => Trade;
+  batchAddTrades: (tradesData: Omit<Trade, 'id' | 'createdAt' | 'updatedAt' | 'ruleComplianceScore'>[]) => Trade[];
+  updateTrade: (id: string, updates: Partial<Trade>) => Trade | null;
+  deleteTrade: (id: string) => void;
+  clearBacktestTrades: (skipConfirm?: boolean) => void;
+  autoLogTradeOutcome: (
+    tradeId: string,
+    outcome: 'WIN' | 'LOSS' | 'BREAKEVEN',
+    customExitPrice?: number,
+    customNote?: string
+  ) => Trade | null;
+
+  // Data management
+  loadSampleTrades: () => void;
+  resetToDefaultData: (skipConfirm?: boolean) => void;
+  clearAllTrades: (skipConfirm?: boolean) => void;
+  exportJSON: () => void;
+  exportCSV: () => void;
+  previewImportJSON: (file: File) => Promise<ImportPreview>;
+  importJSON: (
+    file: File,
+    options?: { mode?: ImportMode; confirmReplace?: boolean }
+  ) => Promise<ImportResult>;
+}
+
+const TradingContext = createContext<TradingContextType | undefined>(undefined);
+
+const STORAGE_KEY_TRADES = 'odin_trading_system_trades_v10';
+const STORAGE_KEY_EQUITY = 'odin_trading_system_equity_v1';
+const STORAGE_KEY_RISK = 'odin_trading_system_risk_v1';
+const STORAGE_KEY_PAIRS = 'odin_trading_pairs_v1';
+const STORAGE_KEY_SETTINGS = 'odin_trading_settings_v1';
+const STORAGE_KEY_ACCOUNTS = 'odin_trading_accounts_v2';
+const STORAGE_KEY_ACTIVE_ACC_ID = 'odin_trading_active_account_id_v2';
+const STORAGE_KEY_STRATEGIES = 'odin_trading_strategies_v2';
+const STORAGE_KEY_ACTIVE_STRAT_ID = 'odin_trading_active_strategy_id_v2';
+const LEGACY_WEBHOOK_STORAGE_KEY = 'odin_webhook_config_v1';
+const WEBHOOK_LOGS_STORAGE_KEY = 'odin_webhook_logs_v1';
+
+interface LegacyExtractedSecrets {
+  ai?: { provider: string; apiKey: string; model: string; baseUrl?: string };
+  marketdata?: { provider: string; apiKey: string; accountId?: string; oandaEnvironment?: 'practice' | 'live' };
+  calendar?: { provider: string; url: string; apiKey?: string };
+  webhook?: { defaultWebhookUrl: string; secretToken: string; retryCount: number; isEnabled: boolean };
+  supabase_override?: { url: string; anonKey: string };
+}
+
+export function readLegacyPlaintextData(): {
+  sanitizedSettings: UserSettings;
+  legacySecrets: LegacyExtractedSecrets;
+  hasAnyLegacySecrets: boolean;
+  hadLegacyWebhookKey: boolean;
+} {
+  let parsedSettings: any = {};
+  let hasSettingsPlaintext = false;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
+    if (raw) parsedSettings = JSON.parse(raw) || {};
+  } catch {}
+
+  let parsedWebhook: any = null;
+  let hadLegacyWebhookKey = false;
+  try {
+    const rawWh = localStorage.getItem(LEGACY_WEBHOOK_STORAGE_KEY);
+    if (rawWh) {
+      hadLegacyWebhookKey = true;
+      parsedWebhook = JSON.parse(rawWh);
+    }
+  } catch {}
+
+  const mergedRaw: UserSettings = {
+    ...DEFAULT_USER_SETTINGS,
+    ...parsedSettings,
+    aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, ...(parsedSettings?.aiConfig || {}) },
+    marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, ...(parsedSettings?.marketDataConfig || {}) },
+    calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, ...(parsedSettings?.calendarConfig || {}) },
+    webhookConfig: {
+      ...DEFAULT_USER_SETTINGS.webhookConfig!,
+      ...(parsedSettings?.webhookConfig || {}),
+      ...(parsedWebhook && typeof parsedWebhook === 'object'
+        ? {
+            defaultWebhookUrl: parsedWebhook.defaultWebhookUrl || parsedSettings?.webhookConfig?.defaultWebhookUrl || '',
+            secretToken: parsedWebhook.secretToken || parsedSettings?.webhookConfig?.secretToken || '',
+            retryCount:
+              typeof parsedWebhook.retryCount === 'number'
+                ? parsedWebhook.retryCount
+                : (parsedSettings?.webhookConfig?.retryCount ?? 3),
+            isEnabled:
+              parsedWebhook.isEnabled !== undefined
+                ? Boolean(parsedWebhook.isEnabled)
+                : Boolean(parsedSettings?.webhookConfig?.isEnabled ?? true),
+          }
+        : {}),
+    },
+    supabaseOverride: { ...DEFAULT_USER_SETTINGS.supabaseOverride!, ...(parsedSettings?.supabaseOverride || {}) },
+  };
+
+  // Preserve non-secret webhook logs if migrating from odin_webhook_config_v1
+  if (parsedWebhook && Array.isArray(parsedWebhook.history) && parsedWebhook.history.length > 0) {
+    try {
+      const existingLogsRaw = localStorage.getItem(WEBHOOK_LOGS_STORAGE_KEY);
+      if (!existingLogsRaw) {
+        localStorage.setItem(WEBHOOK_LOGS_STORAGE_KEY, JSON.stringify(parsedWebhook.history));
+      }
+    } catch {}
+  }
+
+  const legacySecrets: LegacyExtractedSecrets = {};
+
+  if (mergedRaw.aiConfig?.apiKey?.trim()) {
+    hasSettingsPlaintext = true;
+    legacySecrets.ai = {
+      provider: mergedRaw.aiConfig.provider || 'GEMINI',
+      apiKey: mergedRaw.aiConfig.apiKey.trim(),
+      model: mergedRaw.aiConfig.model || DEFAULT_AI_MODELS.GEMINI,
+      baseUrl: mergedRaw.aiConfig.baseUrl || '',
+    };
+  }
+
+  if (mergedRaw.marketDataConfig?.apiKey?.trim() && mergedRaw.marketDataConfig.provider !== 'NONE') {
+    hasSettingsPlaintext = true;
+    legacySecrets.marketdata = {
+      provider: mergedRaw.marketDataConfig.provider,
+      apiKey: mergedRaw.marketDataConfig.apiKey.trim(),
+      accountId: mergedRaw.marketDataConfig.oandaAccountId || '',
+      oandaEnvironment: mergedRaw.marketDataConfig.oandaEnv || 'practice',
+    };
+  }
+
+  if (mergedRaw.calendarConfig?.apiKey?.trim()) {
+    hasSettingsPlaintext = true;
+    if (mergedRaw.calendarConfig.feedUrl?.trim()) {
+      legacySecrets.calendar = {
+        provider: mergedRaw.calendarConfig.providerName || 'Custom Calendar Feed',
+        url: mergedRaw.calendarConfig.feedUrl.trim(),
+        apiKey: mergedRaw.calendarConfig.apiKey.trim(),
+      };
+    }
+  }
+
+  if (mergedRaw.webhookConfig?.secretToken?.trim()) {
+    hasSettingsPlaintext = true;
+    if (mergedRaw.webhookConfig.defaultWebhookUrl?.trim()) {
+      legacySecrets.webhook = {
+        defaultWebhookUrl: mergedRaw.webhookConfig.defaultWebhookUrl.trim(),
+        secretToken: mergedRaw.webhookConfig.secretToken.trim(),
+        retryCount: Math.min(3, Math.max(0, Number(mergedRaw.webhookConfig.retryCount ?? 3))),
+        isEnabled: Boolean(mergedRaw.webhookConfig.isEnabled ?? true),
+      };
+    }
+  }
+
+  if (mergedRaw.supabaseOverride?.anonKey?.trim()) {
+    hasSettingsPlaintext = true;
+    if (mergedRaw.supabaseOverride.url?.trim()) {
+      legacySecrets.supabase_override = {
+        url: mergedRaw.supabaseOverride.url.trim(),
+        anonKey: mergedRaw.supabaseOverride.anonKey.trim(),
+      };
+    }
+  }
+
+  const sanitizedSettings = stripSecretsFromSettings(mergedRaw);
+  const hasAnyLegacySecrets = hasSettingsPlaintext || hadLegacyWebhookKey;
+
+  return { sanitizedSettings, legacySecrets, hasAnyLegacySecrets, hadLegacyWebhookKey };
+}
+
+export const DEFAULT_PAIRS: string[] = [
+  'EUR/USD',
+  'GBP/USD',
+  'USD/JPY',
+  'USD/CAD',
+  'AUD/USD',
+  'XAU/USD', // Gold
+  'XAG/USD', // Silver
+];
+
+export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  // Purge any legacy localStorage keys that previously cached test data
+  useEffect(() => {
+    const legacyKeys = [
+      'odin_trading_system_trades_v1',
+      'odin_trading_system_trades_v2',
+      'odin_trading_system_trades_v3',
+      'odin_trading_system_trades',
+      'odin_trading_trades',
+      'odin_trading_system_trades_v4',
+    ];
+    legacyKeys.forEach((key) => {
+      try {
+        localStorage.removeItem(key);
+      } catch {}
+    });
+  }, []);
+
+  const initialLegacyRef = useRef<ReturnType<typeof readLegacyPlaintextData> | null>(null);
+  if (!initialLegacyRef.current) {
+    initialLegacyRef.current = readLegacyPlaintextData();
+  }
+
+  const [supabaseReadyRev, setSupabaseReadyRev] = useState<number>(0);
+  const isSupabaseConfigured = Boolean(supabaseMod.isSupabaseConfigured);
+  const supabase = supabaseMod.supabase;
+
+  // Load sanitized settings; in local mode hydrate volatile in-memory secrets if legacy keys existed
+  const [settings, setSettings] = useState<UserSettings>(() => {
+    const { sanitizedSettings, legacySecrets, hasAnyLegacySecrets } = initialLegacyRef.current!;
+    const currentMem = getLocalSecrets();
+    if (hasAnyLegacySecrets && !supabaseMod.isSupabaseConfigured) {
+      setLocalSecretsInMemory({
+        ...(legacySecrets.ai?.apiKey ? { aiApiKey: legacySecrets.ai.apiKey } : {}),
+        ...(legacySecrets.marketdata?.apiKey ? { marketApiKey: legacySecrets.marketdata.apiKey } : {}),
+        ...(legacySecrets.calendar?.apiKey ? { calendarApiKey: legacySecrets.calendar.apiKey } : {}),
+        ...(legacySecrets.webhook?.secretToken ? { webhookSecretToken: legacySecrets.webhook.secretToken } : {}),
+        ...(legacySecrets.supabase_override?.anonKey ? { supabaseAnonKey: legacySecrets.supabase_override.anonKey } : {}),
+      });
+      try {
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(sanitizedSettings));
+        localStorage.removeItem(LEGACY_WEBHOOK_STORAGE_KEY);
+      } catch {}
+    }
+
+    const memAfter = getLocalSecrets();
+    return {
+      ...sanitizedSettings,
+      aiConfig: {
+        ...sanitizedSettings.aiConfig,
+        apiKey: memAfter.aiApiKey || '',
+      },
+      marketDataConfig: sanitizedSettings.marketDataConfig
+        ? {
+            ...sanitizedSettings.marketDataConfig,
+            apiKey: memAfter.marketApiKey || '',
+          }
+        : DEFAULT_USER_SETTINGS.marketDataConfig,
+      calendarConfig: sanitizedSettings.calendarConfig
+        ? {
+            ...sanitizedSettings.calendarConfig,
+            apiKey: memAfter.calendarApiKey || '',
+          }
+        : DEFAULT_USER_SETTINGS.calendarConfig,
+      webhookConfig: sanitizedSettings.webhookConfig
+        ? {
+            ...sanitizedSettings.webhookConfig,
+            secretToken: memAfter.webhookSecretToken || '',
+          }
+        : DEFAULT_USER_SETTINGS.webhookConfig,
+      supabaseOverride: sanitizedSettings.supabaseOverride
+        ? {
+            ...sanitizedSettings.supabaseOverride,
+            anonKey: memAfter.supabaseAnonKey || '',
+          }
+        : DEFAULT_USER_SETTINGS.supabaseOverride,
+    };
+  });
+
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const openSettingsModal = () => setIsSettingsModalOpen(true);
+  const closeSettingsModal = () => setIsSettingsModalOpen(false);
+
+  // Dated Economic Calendar state & Phase 1 news blackout hook
+  const [providerCalendarEvents, setProviderCalendarEvents] = useState<EconomicNewsEvent[]>([]);
+  const [manualCalendarEvents, setManualCalendarEvents] = useState<EconomicNewsEvent[]>(() => getManualCalendarEvents());
+  const [calendarConfigured, setCalendarConfigured] = useState<boolean>(false);
+  const [calendarProviderName, setCalendarProviderName] = useState<string | undefined>(undefined);
+
+  const calendarEvents = useMemo(
+    () => mergeCalendarEvents(providerCalendarEvents, manualCalendarEvents),
+    [providerCalendarEvents, manualCalendarEvents]
+  );
+  const calendarEventsRef = useRef<EconomicNewsEvent[]>(calendarEvents);
+  calendarEventsRef.current = calendarEvents;
+
+  const refreshCalendar = async (settingsOverride?: UserSettings) => {
+    const res = await fetchProviderCalendar(settingsOverride ?? settingsRef.current);
+    setCalendarConfigured(res.configured);
+    setCalendarProviderName(res.provider);
+    setProviderCalendarEvents(res.events);
+  };
+
+  useEffect(() => {
+    refreshCalendar(settingsRef.current);
+    setNewsBlackoutHook(createCalendarNewsBlackoutHook(() => calendarEventsRef.current));
+    return () => {
+      setNewsBlackoutHook(null);
+    };
+  }, []);
+
+  const addManualNewsEvent = (event: Omit<EconomicNewsEvent, 'id' | 'source'> & { date: string }) => {
+    const created = addManualCalendarEvent(event);
+    setManualCalendarEvents(getManualCalendarEvents());
+    return created;
+  };
+
+  const removeManualNewsEvent = (id: string) => {
+    const remaining = removeManualCalendarEvent(id);
+    setManualCalendarEvents(remaining);
+  };
+
+  // Load trades with local storage fallback (PRISTINE EMPTY INITIAL STATE)
+  const [trades, setTrades] = useState<Trade[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_TRADES);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          // Keep only user-created trades
+          const realTrades = parsed.filter(
+            (t: any) =>
+              t &&
+              t.id &&
+              !t.isBacktest &&
+              t.source !== 'AI_HYPOTHETICAL' &&
+              (t.id.startsWith('tr-user-') || t.id.startsWith('tr-live-'))
+          );
+          return realTrades;
+        }
+      }
+    } catch {}
+    return [];
+  });
+
+  // Multi-Account State
+  const [rawAccounts, setAccounts] = useState<TradingAccount[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_ACCOUNTS);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return INITIAL_ACCOUNTS;
+  });
+
+  const accounts = useMemo(() => {
+    return rawAccounts.map((acc) => ({
+      ...acc,
+      currentBalance: getAccountCurrentBalance(acc, trades),
+    }));
+  }, [rawAccounts, trades]);
+
+  const [activeAccountId, setActiveAccountId] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_ACTIVE_ACC_ID);
+      if (stored && rawAccounts.some((a) => a.id === stored)) return stored;
+    } catch {}
+    return rawAccounts[0]?.id || 'acc-demo-primary';
+  });
+
+  const activeAccount = useMemo(() => {
+    return accounts.find((a) => a.id === activeAccountId) || accounts[0] || INITIAL_ACCOUNTS[0];
+  }, [accounts, activeAccountId]);
+
+  // Persistence & synchronous refs so single-tick calls always see latest state
+  const tradesRef = useRef<Trade[]>(trades);
+  const rawAccountsRef = useRef<TradingAccount[]>(rawAccounts);
+  const activeAccountIdRef = useRef<string>(activeAccountId);
+  const settingsRef = useRef<UserSettings>(settings);
+
+  tradesRef.current = trades;
+  rawAccountsRef.current = rawAccounts;
+  activeAccountIdRef.current = activeAccountId;
+  settingsRef.current = settings;
+
+  const commitTrades = (nextTrades: Trade[]) => {
+    tradesRef.current = nextTrades;
+    setTrades(nextTrades);
+  };
+
+  const commitAccounts = (nextAccounts: TradingAccount[]) => {
+    rawAccountsRef.current = nextAccounts;
+    setAccounts(nextAccounts);
+  };
+
+  const getDerivedAccountById = (accId: string, tradesList: Trade[] = tradesRef.current): TradingAccount => {
+    const raw =
+      rawAccountsRef.current.find((a) => a.id === accId) ||
+      rawAccountsRef.current[0] ||
+      INITIAL_ACCOUNTS[0];
+    return {
+      ...raw,
+      currentBalance: getAccountCurrentBalance(raw, tradesList),
+    };
+  };
+
+  // Persist accounts
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(rawAccounts));
+    } catch {}
+  }, [rawAccounts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_ACTIVE_ACC_ID, activeAccountId);
+    } catch {}
+  }, [activeAccountId]);
+
+  // Custom Strategy Engine State
+  const [strategies, setStrategies] = useState<CustomStrategy[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_STRATEGIES);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return INITIAL_STRATEGIES;
+  });
+
+  const [activeStrategyId, setActiveStrategyId] = useState<string>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_ACTIVE_STRAT_ID);
+      if (stored && strategies.some((s) => s.id === stored)) return stored;
+    } catch {}
+    return strategies[0]?.id || 'strat-ict-smc';
+  });
+
+  const activeStrategy = useMemo(() => {
+    return strategies.find((s) => s.id === activeStrategyId) || strategies[0] || INITIAL_STRATEGIES[0];
+  }, [strategies, activeStrategyId]);
+
+  const strategiesRef = useRef<CustomStrategy[]>(strategies);
+  const activeStrategyIdRef = useRef<string>(activeStrategyId);
+  strategiesRef.current = strategies;
+  activeStrategyIdRef.current = activeStrategyId;
+
+  // Persist strategies (strip oversized inline media data URLs before writing localStorage index)
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_STRATEGIES, JSON.stringify(sanitizeStrategiesForLocalStorage(strategies)));
+    } catch {}
+  }, [strategies]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_ACTIVE_STRAT_ID, activeStrategyId);
+    } catch {}
+  }, [activeStrategyId]);
+
+  // Modals state
+  const [isCashFlowModalOpen, setIsCashFlowModalOpen] = useState(false);
+  const openCashFlowModal = () => setIsCashFlowModalOpen(true);
+  const closeCashFlowModal = () => setIsCashFlowModalOpen(false);
+
+  const [isStrategyBuilderOpen, setIsStrategyBuilderOpen] = useState(false);
+  const openStrategyBuilder = () => setIsStrategyBuilderOpen(true);
+  const closeStrategyBuilder = () => setIsStrategyBuilderOpen(false);
+
+  // Derived Account Equity via single source of truth ledger
+  const accountEquity = useMemo(() => {
+    return getAccountCurrentBalance(activeAccount, trades);
+  }, [activeAccount, trades]);
+
+  const setAccountEquity = (val: number) => {
+    setAccounts((prev) =>
+      prev.map((acc) => {
+        if (acc.id !== activeAccountId) return acc;
+        return {
+          ...acc,
+          initialBalance: val,
+          updatedAt: Date.now(),
+        };
+      })
+    );
+  };
+
+  const [defaultRiskPercent, setDefaultRiskPercentState] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_RISK);
+      if (stored) return Number(stored) || 1.0;
+    } catch {}
+    return 1.0;
+  });
+
+  // UI state
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings'>('dashboard');
+  const [selectedPair, setSelectedPair] = useState<Pair>('EUR/USD');
+  const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
+  const [isAddPairModalOpen, setIsAddPairModalOpen] = useState(false);
+  const [editingTrade, setEditingTrade] = useState<Trade | null>(null);
+  const [tradeModalPrefill, setTradeModalPrefill] = useState<Partial<Trade> | null>(null);
+  const [activeScreenshotModal, setActiveScreenshotModal] = useState<{ isOpen: boolean; screenshot: TradeScreenshot | null }>({
+    isOpen: false,
+    screenshot: null,
+  });
+
+  // Available & Custom Pairs
+  const [availablePairs, setAvailablePairs] = useState<string[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_PAIRS);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const set = new Set([...DEFAULT_PAIRS, ...parsed]);
+          return Array.from(set);
+        }
+      }
+    } catch {}
+    return DEFAULT_PAIRS;
+  });
+
+  const addCustomPair = (rawPair: string): boolean => {
+    const trimmed = rawPair.trim().toUpperCase();
+    if (!trimmed) return false;
+    let formatted = trimmed;
+    if (!formatted.includes('/') && formatted.length === 6) {
+      formatted = `${formatted.slice(0, 3)}/${formatted.slice(3)}`;
+    }
+    if (availablePairs.includes(formatted)) return false;
+    const updated = [...availablePairs, formatted];
+    setAvailablePairs(updated);
+    try {
+      localStorage.setItem(STORAGE_KEY_PAIRS, JSON.stringify(updated));
+    } catch {}
+    return true;
+  };
+
+  const removeCustomPair = (pairToRemove: string) => {
+    if (DEFAULT_PAIRS.includes(pairToRemove)) return;
+    const updated = availablePairs.filter((p) => p !== pairToRemove);
+    setAvailablePairs(updated);
+    try {
+      localStorage.setItem(STORAGE_KEY_PAIRS, JSON.stringify(updated));
+    } catch {}
+    if (selectedPair === pairToRemove) {
+      setSelectedPair('EUR/USD');
+    }
+  };
+
+  const openAddPairModal = () => setIsAddPairModalOpen(true);
+  const closeAddPairModal = () => setIsAddPairModalOpen(false);
+
+  // Multi-Account Operations
+  const switchAccount = (id: string) => {
+    if (rawAccountsRef.current.some((a) => a.id === id)) {
+      activeAccountIdRef.current = id;
+      setActiveAccountId(id);
+    }
+  };
+
+  const createAccount = (data: Omit<TradingAccount, 'id' | 'createdAt' | 'updatedAt' | 'transactions'>): TradingAccount => {
+    const now = Date.now();
+    const newAccount: TradingAccount = {
+      ...data,
+      id: `acc-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      transactions: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const nextAccounts = [...rawAccountsRef.current, newAccount];
+    commitAccounts(nextAccounts);
+    activeAccountIdRef.current = newAccount.id;
+    setActiveAccountId(newAccount.id);
+    return newAccount;
+  };
+
+  const updateAccount = (id: string, updates: Partial<TradingAccount>) => {
+    const now = Date.now();
+    const nextAccounts = rawAccountsRef.current.map((a) => {
+      if (a.id !== id) return a;
+      const baseUpdated: TradingAccount = { ...a, ...updates, updatedAt: now };
+
+      if (updates.currentBalance !== undefined && Number.isFinite(updates.currentBalance)) {
+        const derivedBeforeAdj = getAccountCurrentBalance(baseUpdated, tradesRef.current);
+        const delta = Math.round((updates.currentBalance - derivedBeforeAdj) * 100) / 100;
+        if (Math.abs(delta) > 0) {
+          const adjTx: AccountTransaction = {
+            id: `tx-adj-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+            accountId: id,
+            type: 'ADJUSTMENT',
+            amount: delta,
+            note: 'manual adjustment',
+            timestamp: now,
+          };
+          baseUpdated.transactions = [adjTx, ...(baseUpdated.transactions || [])];
+        }
+        baseUpdated.currentBalance = getAccountCurrentBalance(baseUpdated, tradesRef.current);
+      } else {
+        baseUpdated.currentBalance = getAccountCurrentBalance(baseUpdated, tradesRef.current);
+      }
+
+      return baseUpdated;
+    });
+    commitAccounts(nextAccounts);
+  };
+
+  const deleteAccount = (id: string) => {
+    if (rawAccountsRef.current.length <= 1) return; // Keep at least one account
+    const remaining = rawAccountsRef.current.filter((a) => a.id !== id);
+    commitAccounts(remaining);
+    if (activeAccountIdRef.current === id) {
+      activeAccountIdRef.current = remaining[0].id;
+      setActiveAccountId(remaining[0].id);
+    }
+  };
+
+  const depositCash = (amount: number, note?: string): CashFlowResult => {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { success: false, error: 'Deposit amount must be a finite number greater than 0.' };
+    }
+    const targetAcc = rawAccountsRef.current.find((a) => a.id === activeAccountIdRef.current);
+    if (!targetAcc) {
+      return { success: false, error: 'Active account not found.' };
+    }
+
+    const now = Date.now();
+    const tx: AccountTransaction = {
+      id: `tx-dep-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      accountId: targetAcc.id,
+      type: 'DEPOSIT',
+      amount,
+      note: note || 'Cash Deposit',
+      timestamp: now,
+    };
+
+    const nextAccounts = rawAccountsRef.current.map((acc) => {
+      if (acc.id !== targetAcc.id) return acc;
+      const updatedAcc: TradingAccount = {
+        ...acc,
+        transactions: [tx, ...(acc.transactions || [])],
+        updatedAt: now,
+      };
+      updatedAcc.currentBalance = getAccountCurrentBalance(updatedAcc, tradesRef.current);
+      return updatedAcc;
+    });
+
+    commitAccounts(nextAccounts);
+    const updatedAcc = nextAccounts.find((a) => a.id === targetAcc.id)!;
+    return { success: true, balance: updatedAcc.currentBalance, transaction: tx };
+  };
+
+  const withdrawCash = (amount: number, note?: string): CashFlowResult => {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { success: false, error: 'Withdrawal amount must be a finite number greater than 0.' };
+    }
+    const targetAcc = rawAccountsRef.current.find((a) => a.id === activeAccountIdRef.current);
+    if (!targetAcc) {
+      return { success: false, error: 'Active account not found.' };
+    }
+
+    const derivedBalance = getAccountCurrentBalance(targetAcc, tradesRef.current);
+    if (amount > derivedBalance) {
+      return {
+        success: false,
+        error: `Insufficient funds: cannot withdraw $${amount.toLocaleString()} from derived balance of $${derivedBalance.toLocaleString()}.`,
+      };
+    }
+
+    const now = Date.now();
+    const tx: AccountTransaction = {
+      id: `tx-wd-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      accountId: targetAcc.id,
+      type: 'WITHDRAWAL',
+      amount,
+      note: note || 'Cash Withdrawal',
+      timestamp: now,
+    };
+
+    const nextAccounts = rawAccountsRef.current.map((acc) => {
+      if (acc.id !== targetAcc.id) return acc;
+      const updatedAcc: TradingAccount = {
+        ...acc,
+        transactions: [tx, ...(acc.transactions || [])],
+        updatedAt: now,
+      };
+      updatedAcc.currentBalance = getAccountCurrentBalance(updatedAcc, tradesRef.current);
+      return updatedAcc;
+    });
+
+    commitAccounts(nextAccounts);
+    const updatedAcc = nextAccounts.find((a) => a.id === targetAcc.id)!;
+    return { success: true, balance: updatedAcc.currentBalance, transaction: tx };
+  };
+
+  // Strategy Operations
+  const createStrategy = (stratData: Omit<CustomStrategy, 'id' | 'createdAt'>): CustomStrategy => {
+    const now = Date.now();
+    const newStrategy: CustomStrategy = {
+      ...stratData,
+      id: `strat-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      createdAt: now,
+    };
+    setStrategies((prev) => [...prev, newStrategy]);
+    setActiveStrategyId(newStrategy.id);
+    return newStrategy;
+  };
+
+  const updateStrategy = (id: string, updates: Partial<CustomStrategy>) => {
+    setStrategies((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, ...updates } : s))
+    );
+  };
+
+  const deleteStrategy = (id: string) => {
+    if (strategies.length <= 1) return;
+    const remaining = strategies.filter((s) => s.id !== id);
+    setStrategies(remaining);
+    if (activeStrategyId === id) {
+      setActiveStrategyId(remaining[0].id);
+    }
+  };
+
+  // Update Settings
+  const settingsUpdatedAtRef = useRef<number>((() => {
+    try {
+      const ts = Number(localStorage.getItem('odin_trading_settings_updated_at_v1') || '0');
+      return Number.isFinite(ts) ? ts : 0;
+    } catch {
+      return 0;
+    }
+  })());
+
+  // Supabase Auth & Cloud Sync State
+  const [user, setUser] = useState<any | null>(null);
+  const userRef = useRef<any | null>(user);
+  userRef.current = user;
+  const [userProfile, setUserProfile] = useState<any | null>(null);
+  const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+
+  // Vault metadata & migration state
+  const [cloudSecretsMetadata, setCloudSecretsMetadata] = useState<Partial<Record<CloudSecretKind, CloudSecretMetadata>>>({});
+  const [localTestStatusMap, setLocalTestStatusMap] = useState<
+    Partial<Record<CloudSecretKind, { status: 'PASSED' | 'FAILED'; message: string; testedAt: string }>>
+  >({});
+  const [localVaultRev, setLocalVaultRev] = useState<number>(0);
+  const [migrationNotice, setMigrationNotice] = useState<string | null>(() => {
+    if (initialLegacyRef.current?.hasAnyLegacySecrets && !isSupabaseConfigured) {
+      return 'Legacy plaintext API keys in browser storage were moved into session memory. Open Settings → Integrations & Secrets to save them encrypted with a passphrase if needed.';
+    }
+    return null;
+  });
+
+  const dismissMigrationNotice = () => setMigrationNotice(null);
+
+  const isCloudVaultMode = Boolean(user && isSupabaseConfigured && supabase);
+
+  const clearCloudSyncError = () => setCloudSyncError(null);
+  const sanitizeClientErrorText = (raw: any): string =>
+    String(raw || 'Unknown error')
+      .replace(/\bAIza[0-9A-Za-z\-_]{8,}\b/g, '[REDACTED_KEY]')
+      .replace(/\bsk-(?:ant-|proj-|live-|test-)?[0-9A-Za-z\-_]{8,}\b/gi, '[REDACTED_KEY]')
+      .replace(/\bnvapi-[0-9A-Za-z\-_]{8,}\b/gi, '[REDACTED_KEY]')
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
+      .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]{6,}/gi, '$1 [REDACTED]');
+
+  const reportCloudSyncError = (contextMsg: string, err: any) => {
+    const rawDetail = err?.message || (typeof err === 'string' ? err : 'Unknown cloud sync error');
+    const detail = sanitizeClientErrorText(rawDetail);
+    const fullMsg = `${contextMsg}: ${detail}`;
+    console.error(fullMsg);
+    setCloudSyncError(fullMsg);
+  };
+
+  const updateSettings = (updates: Partial<UserSettings>) => {
+    const now = Date.now();
+    const activeUser = userRef.current;
+    const merged: UserSettings = { ...settingsRef.current, ...updates };
+
+    // Keep volatile local vault in sync when NOT in Cloud Vault mode
+    if (!activeUser || !supabaseMod.isSupabaseConfigured) {
+      const nextMem = setLocalSecretsInMemory({
+        ...(updates.aiConfig !== undefined ? { aiApiKey: merged.aiConfig?.apiKey || '' } : {}),
+        ...(updates.marketDataConfig !== undefined ? { marketApiKey: merged.marketDataConfig?.apiKey || '' } : {}),
+        ...(updates.calendarConfig !== undefined ? { calendarApiKey: merged.calendarConfig?.apiKey || '' } : {}),
+        ...(updates.webhookConfig !== undefined ? { webhookSecretToken: merged.webhookConfig?.secretToken || '' } : {}),
+        ...(updates.supabaseOverride !== undefined ? { supabaseAnonKey: merged.supabaseOverride?.anonKey || '' } : {}),
+      });
+      setLocalVaultRev((r) => r + 1);
+      merged.aiConfig = { ...merged.aiConfig, apiKey: nextMem.aiApiKey || '' };
+      if (merged.marketDataConfig) merged.marketDataConfig = { ...merged.marketDataConfig, apiKey: nextMem.marketApiKey || '' };
+      if (merged.calendarConfig) merged.calendarConfig = { ...merged.calendarConfig, apiKey: nextMem.calendarApiKey || '' };
+      if (merged.webhookConfig) merged.webhookConfig = { ...merged.webhookConfig, secretToken: nextMem.webhookSecretToken || '' };
+      if (merged.supabaseOverride) merged.supabaseOverride = { ...merged.supabaseOverride, anonKey: nextMem.supabaseAnonKey || '' };
+    }
+
+    settingsRef.current = merged;
+    settingsUpdatedAtRef.current = now;
+    setSettings(merged);
+
+    // NEVER write plaintext secrets into localStorage odin_trading_settings_v1
+    const storageSafeSettings = stripSecretsFromSettings(merged);
+    try {
+      localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(storageSafeSettings));
+      localStorage.setItem('odin_trading_settings_updated_at_v1', String(now));
+    } catch {}
+
+    if (updates.defaultRiskPercent !== undefined) {
+      setDefaultRiskPercentState(updates.defaultRiskPercent);
+    }
+
+    if (updates.calendarConfig !== undefined) {
+      void refreshCalendar(merged);
+    }
+
+    if (updates.supabaseOverride !== undefined) {
+      void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.(
+        merged.supabaseOverride
+      );
+    }
+
+    if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
+      Promise.resolve(
+        supabaseMod.supabase
+          .from('user_settings')
+          .upsert(settingsToDbRecord(storageSafeSettings, activeUser.id, now))
+      )
+        .then((res: any) => {
+          if (res?.error) {
+            reportCloudSyncError('Error syncing settings to Supabase', res.error);
+          }
+        })
+        .catch((err) => reportCloudSyncError('Error syncing settings to Supabase', err));
+    }
+  };
+
+  const refreshSecretsMetadata = async () => {
+    if (!userRef.current || !isSupabaseConfigured || !supabase) return;
+    try {
+      const authHeaders = await getAuthHeadersAsync();
+      if (!authHeaders.Authorization) return;
+      const res = await fetch('/api/secrets', { headers: authHeaders });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (Array.isArray(data?.secrets)) {
+        const nextMap: Partial<Record<CloudSecretKind, CloudSecretMetadata>> = {};
+        for (const item of data.secrets) {
+          if (item && item.kind) {
+            nextMap[item.kind as CloudSecretKind] = item;
+          }
+        }
+        setCloudSecretsMetadata(nextMap);
+
+        // Sync non-secret mirror fields into settings without any plaintext keys
+        const current = settingsRef.current;
+        const patch: Partial<UserSettings> = {};
+        if (nextMap.ai?.configured && nextMap.ai.meta) {
+          patch.aiConfig = {
+            provider: nextMap.ai.meta.provider || current.aiConfig.provider,
+            apiKey: '',
+            model: nextMap.ai.meta.model ?? current.aiConfig.model,
+            baseUrl: nextMap.ai.meta.baseUrl ?? '',
+          };
+        }
+        if (nextMap.marketdata?.configured && nextMap.marketdata.meta) {
+          patch.marketDataConfig = {
+            provider: nextMap.marketdata.meta.provider || 'NONE',
+            apiKey: '',
+            oandaAccountId: nextMap.marketdata.meta.accountId || '',
+            oandaEnv: nextMap.marketdata.meta.oandaEnvironment === 'live' ? 'live' : 'practice',
+          };
+        }
+        if (nextMap.calendar?.configured && nextMap.calendar.meta) {
+          patch.calendarConfig = {
+            providerName: nextMap.calendar.meta.provider || '',
+            feedUrl: nextMap.calendar.meta.url || '',
+            apiKey: '',
+          };
+        }
+        if (nextMap.webhook?.configured && nextMap.webhook.meta) {
+          patch.webhookConfig = {
+            defaultWebhookUrl: nextMap.webhook.meta.defaultWebhookUrl || '',
+            secretToken: '',
+            retryCount: typeof nextMap.webhook.meta.retryCount === 'number' ? nextMap.webhook.meta.retryCount : 3,
+            isEnabled: Boolean(nextMap.webhook.meta.isEnabled ?? true),
+          };
+        }
+        if (nextMap.supabase_override?.configured && nextMap.supabase_override.meta) {
+          patch.supabaseOverride = {
+            url: nextMap.supabase_override.meta.url || '',
+            anonKey: '',
+          };
+        }
+        if (Object.keys(patch).length > 0) {
+          const nextSettings = stripSecretsFromSettings({ ...current, ...patch });
+          settingsRef.current = nextSettings;
+          setSettings(nextSettings);
+          try {
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(nextSettings));
+          } catch {}
+          if (patch.calendarConfig) {
+            void refreshCalendar(nextSettings);
+          }
+        }
+      }
+    } catch {
+      // ignore transient metadata refresh failures
+    }
+  };
+
+  const migrateLegacyPlaintextToCloud = async () => {
+    const legacy = initialLegacyRef.current;
+    if (!legacy || !legacy.hasAnyLegacySecrets) return;
+
+    const authHeaders = await getAuthHeadersAsync();
+    if (!authHeaders.Authorization) return;
+
+    const entries: Array<[CloudSecretKind, Record<string, any>]> = [];
+    if (legacy.legacySecrets.ai) entries.push(['ai', legacy.legacySecrets.ai]);
+    if (legacy.legacySecrets.marketdata) entries.push(['marketdata', legacy.legacySecrets.marketdata]);
+    if (legacy.legacySecrets.calendar) entries.push(['calendar', legacy.legacySecrets.calendar]);
+    if (legacy.legacySecrets.webhook) entries.push(['webhook', legacy.legacySecrets.webhook]);
+    if (legacy.legacySecrets.supabase_override) entries.push(['supabase_override', legacy.legacySecrets.supabase_override]);
+
+    if (entries.length === 0) {
+      // Only legacy metadata/empty wrapper existed; safe to clean up immediately
+      try {
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(legacy.sanitizedSettings));
+        localStorage.removeItem(LEGACY_WEBHOOK_STORAGE_KEY);
+      } catch {}
+      initialLegacyRef.current = { ...legacy, hasAnyLegacySecrets: false };
+      return;
+    }
+
+    let allSucceeded = true;
+    for (const [kind, payload] of entries) {
+      try {
+        const res = await fetch(`/api/secrets/${kind}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          allSucceeded = false;
+        }
+      } catch {
+        allSucceeded = false;
+      }
+    }
+
+    if (allSucceeded) {
+      try {
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(legacy.sanitizedSettings));
+        localStorage.removeItem(LEGACY_WEBHOOK_STORAGE_KEY);
+      } catch {}
+      clearLocalVault();
+      initialLegacyRef.current = { ...legacy, hasAnyLegacySecrets: false };
+      setMigrationNotice(
+        'Legacy browser API keys were encrypted in your server vault and removed from browser storage.'
+      );
+      await refreshSecretsMetadata();
+    } else {
+      setMigrationNotice(
+        'Some legacy browser API keys could not be uploaded to the server vault yet. Local copies were retained until migration completes.'
+      );
+    }
+  };
+
+  const saveIntegrationSecret = async (
+    kind: CloudSecretKind,
+    payload: Record<string, any>
+  ): Promise<SecretSaveResult> => {
+    if (isCloudVaultMode) {
+      const authHeaders = await getAuthHeadersAsync();
+      if (!authHeaders.Authorization) {
+        return { ok: false, error: 'Authentication session missing.' };
+      }
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
+        if (kind === 'ai' && Array.isArray(settingsRef.current.allowedAiHosts) && settingsRef.current.allowedAiHosts.length > 0) {
+          headers['x-ai-allowed-hosts'] = settingsRef.current.allowedAiHosts.join(',');
+        }
+        const res = await fetch(`/api/secrets/${kind}`, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data?.error || `Failed to save ${kind} (HTTP ${res.status})` };
+        }
+        await refreshSecretsMetadata();
+        if (kind === 'supabase_override') {
+          void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.({
+            url: typeof payload.url === 'string' ? payload.url : '',
+            anonKey: typeof payload.anonKey === 'string' ? payload.anonKey : '',
+          });
+        }
+        return {
+          ok: true,
+          generatedSecret: data?.generatedSecret,
+          secret: data?.secret,
+        };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Network failure saving secret.' };
+      }
+    }
+
+    // Local mode: update volatile/encrypted localVault + non-secret settings mirror
+    if (kind === 'ai') {
+      const existing = getLocalSecrets().aiApiKey || settingsRef.current.aiConfig.apiKey || '';
+      const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
+        ? payload.apiKey.trim()
+        : existing;
+      updateSettings({
+        aiConfig: {
+          provider: payload.provider || settingsRef.current.aiConfig.provider,
+          apiKey: nextKey,
+          model: payload.model ?? settingsRef.current.aiConfig.model,
+          baseUrl: payload.baseUrl ?? '',
+        },
+      });
+      return { ok: true };
+    }
+
+    if (kind === 'marketdata') {
+      const existing = getLocalSecrets().marketApiKey || settingsRef.current.marketDataConfig?.apiKey || '';
+      const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
+        ? payload.apiKey.trim()
+        : existing;
+      updateSettings({
+        marketDataConfig: {
+          provider: payload.provider || 'NONE',
+          apiKey: nextKey,
+          oandaAccountId: payload.accountId || '',
+          oandaEnv: payload.oandaEnvironment === 'live' ? 'live' : 'practice',
+        },
+      });
+      return { ok: true };
+    }
+
+    if (kind === 'calendar') {
+      const existing = getLocalSecrets().calendarApiKey || settingsRef.current.calendarConfig?.apiKey || '';
+      const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
+        ? payload.apiKey.trim()
+        : existing;
+      updateSettings({
+        calendarConfig: {
+          providerName: payload.provider || '',
+          feedUrl: payload.url || '',
+          apiKey: nextKey,
+        },
+      });
+      return { ok: true };
+    }
+
+    if (kind === 'webhook') {
+      const existing = getLocalSecrets().webhookSecretToken || settingsRef.current.webhookConfig?.secretToken || '';
+      let generatedSecret: string | undefined;
+      let secretToken = typeof payload.secretToken === 'string' ? payload.secretToken.trim() : '';
+      if (payload.generateSecret || (!secretToken && !existing)) {
+        generatedSecret = generateClientWebhookSecret();
+        secretToken = generatedSecret;
+      } else if (!secretToken) {
+        secretToken = existing;
+      }
+      updateSettings({
+        webhookConfig: {
+          defaultWebhookUrl: payload.defaultWebhookUrl || '',
+          secretToken,
+          retryCount: Math.min(3, Math.max(0, Number(payload.retryCount ?? 3))),
+          isEnabled: Boolean(payload.isEnabled ?? true),
+        },
+      });
+      return { ok: true, ...(generatedSecret ? { generatedSecret } : {}) };
+    }
+
+    // supabase_override
+    const existingAnon = getLocalSecrets().supabaseAnonKey || settingsRef.current.supabaseOverride?.anonKey || '';
+    const nextAnon = typeof payload.anonKey === 'string' && payload.anonKey.trim()
+      ? payload.anonKey.trim()
+      : existingAnon;
+    updateSettings({
+      supabaseOverride: {
+        url: payload.url || '',
+        anonKey: nextAnon,
+      },
+    });
+    return { ok: true };
+  };
+
+  const deleteIntegrationSecret = async (kind: CloudSecretKind): Promise<{ ok: boolean; error?: string }> => {
+    if (isCloudVaultMode) {
+      const authHeaders = await getAuthHeadersAsync();
+      if (!authHeaders.Authorization) {
+        return { ok: false, error: 'Authentication session missing.' };
+      }
+      try {
+        const res = await fetch(`/api/secrets/${kind}`, {
+          method: 'DELETE',
+          headers: authHeaders,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: data?.error || `Failed to clear ${kind}` };
+        }
+        setCloudSecretsMetadata((prev) => {
+          const next = { ...prev };
+          delete next[kind];
+          return next;
+        });
+        if (kind === 'ai') updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
+        if (kind === 'marketdata') updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
+        if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
+        if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
+        if (kind === 'supabase_override') {
+          updateSettings({ supabaseOverride: { url: '', anonKey: '' } });
+          void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.(undefined);
+        }
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Network failure clearing secret.' };
+      }
+    }
+
+    setLocalTestStatusMap((prev) => {
+      const next = { ...prev };
+      delete next[kind];
+      return next;
+    });
+    if (kind === 'ai') updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
+    if (kind === 'marketdata') updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
+    if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
+    if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
+    if (kind === 'supabase_override') updateSettings({ supabaseOverride: { url: '', anonKey: '' } });
+    return { ok: true };
+  };
+
+  const testIntegrationSecret = async (
+    kind: Exclude<CloudSecretKind, 'supabase_override'>,
+    overrideDraft?: Partial<UserSettings>
+  ): Promise<SecretTestResult> => {
+    if (isCloudVaultMode) {
+      const authHeaders = await getAuthHeadersAsync();
+      try {
+        const headers: Record<string, string> = { ...authHeaders };
+        if (kind === 'ai' && Array.isArray(settingsRef.current.allowedAiHosts) && settingsRef.current.allowedAiHosts.length > 0) {
+          headers['x-ai-allowed-hosts'] = settingsRef.current.allowedAiHosts.join(',');
+        }
+        const res = await fetch(`/api/secrets/${kind}/test`, {
+          method: 'POST',
+          headers,
+        });
+        const data = await res.json().catch(() => ({}));
+        await refreshSecretsMetadata();
+        return {
+          ok: Boolean(res.ok && data?.ok),
+          status: res.ok && data?.ok ? 'PASSED' : 'FAILED',
+          message: data?.message || data?.error || `HTTP ${res.status}`,
+        };
+      } catch (err: any) {
+        return { ok: false, status: 'FAILED', message: err?.message || 'Connection test failed.' };
+      }
+    }
+
+    const recordLocalResult = (ok: boolean, message: string): SecretTestResult => {
+      const status = ok ? 'PASSED' : 'FAILED';
+      setLocalTestStatusMap((prev) => ({
+        ...prev,
+        [kind]: { status, message, testedAt: new Date().toISOString() },
+      }));
+      return { ok, status, message };
+    };
+
+    try {
+      const effSettings: UserSettings = overrideDraft
+        ? { ...settingsRef.current, ...overrideDraft }
+        : settingsRef.current;
+
+      if (kind === 'ai') {
+        const headers = await getAiHeadersAsync(effSettings);
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ userMessage: 'ODIN connection test ping' }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.reply) {
+          return recordLocalResult(
+            true,
+            `Connection successful (${effSettings.aiConfig.provider})! Reply: "${String(data.reply).slice(0, 70)}..."`
+          );
+        }
+        return recordLocalResult(false, data?.error || 'Connection failed. Check API Key and model.');
+      }
+
+      if (kind === 'marketdata') {
+        const headers = await getMarketHeadersAsync(effSettings);
+        const res = await fetch('/api/market/quotes?symbols=EUR/USD', { headers });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && Array.isArray(data?.quotes) && data.quotes.length > 0) {
+          return recordLocalResult(
+            true,
+            `Market feed active (${effSettings.marketDataConfig?.provider}): EUR/USD = ${data.quotes[0].price}`
+          );
+        }
+        return recordLocalResult(false, data?.error || `Market feed check failed (HTTP ${res.status}).`);
+      }
+
+      if (kind === 'calendar') {
+        const headers = await getCalendarHeadersAsync(effSettings);
+        const res = await fetch('/api/calendar/events', { headers });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.configured) {
+          const count = Array.isArray(data.events) ? data.events.length : 0;
+          return recordLocalResult(
+            true,
+            `Calendar feed connected (${data.provider || 'Configured'}): ${count} event(s) loaded.`
+          );
+        }
+        return recordLocalResult(false, data?.error || 'Calendar feed URL missing or unreachable.');
+      }
+
+      // webhook
+      const wh = effSettings.webhookConfig;
+      const res = await fetch('/api/alerts/webhook-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webhookUrl: wh?.defaultWebhookUrl || '',
+          secretToken: wh?.secretToken || getLocalSecrets().webhookSecretToken || '',
+          retryCount: wh?.retryCount ?? 3,
+          symbol: 'EUR/USD',
+          price: 1.0,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
+        return recordLocalResult(true, `Webhook delivered (HTTP ${data.log?.statusCode ?? 200}).`);
+      }
+      return recordLocalResult(false, data?.error || data?.log?.responseSnippet || `HTTP ${res.status}`);
+    } catch (err: any) {
+      return recordLocalResult(false, err?.message || 'Connection test failed.');
+    }
+  };
+
+  const unlockLocalVaultWithPassphrase = async (passphrase: string) => {
+    const bundle = await unlockLocalVault(passphrase);
+    setLocalVaultRev((r) => r + 1);
+    const current = settingsRef.current;
+    const hydrated: UserSettings = {
+      ...current,
+      aiConfig: { ...current.aiConfig, apiKey: bundle.aiApiKey || '' },
+      marketDataConfig: current.marketDataConfig
+        ? { ...current.marketDataConfig, apiKey: bundle.marketApiKey || '' }
+        : DEFAULT_USER_SETTINGS.marketDataConfig,
+      calendarConfig: current.calendarConfig
+        ? { ...current.calendarConfig, apiKey: bundle.calendarApiKey || '' }
+        : DEFAULT_USER_SETTINGS.calendarConfig,
+      webhookConfig: current.webhookConfig
+        ? { ...current.webhookConfig, secretToken: bundle.webhookSecretToken || '' }
+        : DEFAULT_USER_SETTINGS.webhookConfig,
+      supabaseOverride: current.supabaseOverride
+        ? { ...current.supabaseOverride, anonKey: bundle.supabaseAnonKey || '' }
+        : DEFAULT_USER_SETTINGS.supabaseOverride,
+    };
+    settingsRef.current = hydrated;
+    setSettings(hydrated);
+    void refreshCalendar(hydrated);
+  };
+
+  const enableLocalVaultEncryption = async (passphrase: string) => {
+    const current = settingsRef.current;
+    await enableEncryptedLocalVault(passphrase, {
+      aiApiKey: current.aiConfig?.apiKey || getLocalSecrets().aiApiKey,
+      marketApiKey: current.marketDataConfig?.apiKey || getLocalSecrets().marketApiKey,
+      calendarApiKey: current.calendarConfig?.apiKey || getLocalSecrets().calendarApiKey,
+      webhookSecretToken: current.webhookConfig?.secretToken || getLocalSecrets().webhookSecretToken,
+      supabaseAnonKey: current.supabaseOverride?.anonKey || getLocalSecrets().supabaseAnonKey,
+    });
+    setLocalVaultRev((r) => r + 1);
+  };
+
+  const lockLocalVaultNow = () => {
+    lockLocalVault();
+    setLocalVaultRev((r) => r + 1);
+    const stripped = stripSecretsFromSettings(settingsRef.current);
+    settingsRef.current = stripped;
+    setSettings(stripped);
+  };
+
+  const clearLocalVaultNow = () => {
+    clearLocalVault();
+    setLocalTestStatusMap({});
+    setLocalVaultRev((r) => r + 1);
+    const stripped = stripSecretsFromSettings(settingsRef.current);
+    settingsRef.current = stripped;
+    setSettings(stripped);
+  };
+
+  const secretsMetadata = useMemo<Partial<Record<CloudSecretKind, CloudSecretMetadata>>>(() => {
+    if (isCloudVaultMode) {
+      return cloudSecretsMetadata;
+    }
+    const local = getLocalSecrets();
+    const s = settings;
+    const nowIso = new Date().toISOString();
+    const buildLocal = (
+      kind: CloudSecretKind,
+      secretVal: string | undefined,
+      meta: Record<string, any>
+    ): CloudSecretMetadata => {
+      const masked = maskSecretValue(secretVal);
+      const testInfo = localTestStatusMap[kind];
+      return {
+        kind,
+        configured: masked.configured,
+        last4: masked.last4,
+        meta,
+        updatedAt: local.updatedAt ? new Date(local.updatedAt).toISOString() : nowIso,
+        lastTestedAt: testInfo?.testedAt ?? null,
+        lastTestStatus: testInfo?.status ?? null,
+        lastTestMessage: testInfo?.message ?? null,
+      };
+    };
+
+    return {
+      ai: buildLocal('ai', s.aiConfig?.apiKey || local.aiApiKey, {
+        provider: s.aiConfig?.provider || 'GEMINI',
+        model: s.aiConfig?.model || '',
+        baseUrl: s.aiConfig?.baseUrl || '',
+      }),
+      marketdata: buildLocal('marketdata', s.marketDataConfig?.apiKey || local.marketApiKey, {
+        provider: s.marketDataConfig?.provider || 'NONE',
+        accountId: s.marketDataConfig?.oandaAccountId || '',
+        oandaEnvironment: s.marketDataConfig?.oandaEnv || 'practice',
+      }),
+      calendar: buildLocal('calendar', s.calendarConfig?.apiKey || local.calendarApiKey, {
+        provider: s.calendarConfig?.providerName || '',
+        url: s.calendarConfig?.feedUrl || '',
+        hasApiKey: Boolean((s.calendarConfig?.apiKey || local.calendarApiKey || '').trim()),
+      }),
+      webhook: buildLocal('webhook', s.webhookConfig?.secretToken || local.webhookSecretToken, {
+        defaultWebhookUrl: s.webhookConfig?.defaultWebhookUrl || '',
+        retryCount: s.webhookConfig?.retryCount ?? 3,
+        isEnabled: Boolean(s.webhookConfig?.isEnabled ?? true),
+      }),
+      supabase_override: buildLocal('supabase_override', s.supabaseOverride?.anonKey || local.supabaseAnonKey, {
+        url: s.supabaseOverride?.url || '',
+      }),
+    };
+  }, [isCloudVaultMode, cloudSecretsMetadata, settings, localTestStatusMap, localVaultRev]);
+
+  const hasMarketDataConfigured = useMemo(() => {
+    if (isCloudVaultMode) {
+      return Boolean(cloudSecretsMetadata.marketdata?.configured);
+    }
+    return Boolean(
+      settings.marketDataConfig?.provider &&
+        settings.marketDataConfig.provider !== 'NONE' &&
+        (settings.marketDataConfig.apiKey?.trim() || getLocalSecrets().marketApiKey)
+    );
+  }, [isCloudVaultMode, cloudSecretsMetadata, settings, localVaultRev]);
+
+  const openAuthModal = () => setIsAuthModalOpen(true);
+  const closeAuthModal = () => setIsAuthModalOpen(false);
+
+  const fetchCloudTrades = async (userId: string) => {
+    if (!supabase) return;
+    setIsCloudSyncing(true);
+    try {
+      const { data, error } = await supabase
+        .from('trades')
+        .select('*')
+        .eq('user_id', userId)
+        .order('date', { ascending: false });
+
+      if (error) {
+        reportCloudSyncError('Error fetching trades from Supabase', error);
+        return;
+      }
+
+      if (Array.isArray(data) && data.length > 0) {
+        const converted = data.map(dbRecordToTrade);
+        const merged = mergeByUpdatedAt(tradesRef.current, converted);
+        commitTrades(merged);
+        saveTradesBatchToIDB(merged);
+        try {
+          localStorage.setItem(STORAGE_KEY_TRADES, JSON.stringify(merged));
+        } catch {}
+      }
+
+      // Sync trading accounts with LWW merge
+      const accRes = await supabase
+        .from('trading_accounts')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true });
+      if (accRes?.error) {
+        reportCloudSyncError('Error fetching accounts from Supabase', accRes.error);
+      } else if (Array.isArray(accRes?.data) && accRes.data.length > 0) {
+        const convertedAccounts = accRes.data.map(dbRecordToAccount);
+        const mergedAccounts = mergeByUpdatedAt(rawAccountsRef.current, convertedAccounts);
+        commitAccounts(mergedAccounts);
+      }
+
+      // Sync user settings with LWW merge by updated_at
+      const settingsRes = await supabase
+        .from('user_settings')
+        .select('*')
+        .eq('user_id', userId)
+        .single();
+      if (settingsRes?.error && settingsRes.error.code !== 'PGRST116') {
+        reportCloudSyncError('Error fetching settings from Supabase', settingsRes.error);
+      } else if (settingsRes?.data) {
+        const cloudSettingsTs = settingsRes.data.updated_at
+          ? new Date(settingsRes.data.updated_at).getTime()
+          : 0;
+        if (cloudSettingsTs > settingsUpdatedAtRef.current) {
+          const restoredSettings = stripSecretsFromSettings({
+            ...dbRecordToSettings(settingsRes.data),
+            marketDataConfig: settingsRef.current.marketDataConfig ?? DEFAULT_USER_SETTINGS.marketDataConfig,
+            calendarConfig: settingsRef.current.calendarConfig ?? DEFAULT_USER_SETTINGS.calendarConfig,
+            webhookConfig: settingsRef.current.webhookConfig ?? DEFAULT_USER_SETTINGS.webhookConfig,
+            supabaseOverride: settingsRef.current.supabaseOverride ?? DEFAULT_USER_SETTINGS.supabaseOverride,
+            newsFeeds: settingsRef.current.newsFeeds ?? DEFAULT_USER_SETTINGS.newsFeeds,
+            allowedAiHosts: settingsRef.current.allowedAiHosts ?? DEFAULT_USER_SETTINGS.allowedAiHosts,
+          });
+          settingsRef.current = restoredSettings;
+          settingsUpdatedAtRef.current = cloudSettingsTs;
+          setSettings(restoredSettings);
+          try {
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(restoredSettings));
+            localStorage.setItem('odin_trading_settings_updated_at_v1', String(cloudSettingsTs));
+          } catch {}
+        }
+      }
+    } catch (err) {
+      reportCloudSyncError('Failed to load cloud data', err);
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  };
+
+  const syncLocalTradesToSupabase = async (): Promise<number> => {
+    if (!supabase || !user) return 0;
+    setIsCloudSyncing(true);
+    try {
+      const dbRecords = tradesRef.current.map((t) => tradeToDbRecord(t, user.id));
+      const { error } = await supabase.from('trades').upsert(dbRecords, { onConflict: 'id' });
+      if (error) throw error;
+
+      if (rawAccountsRef.current.length > 0) {
+        const accRecords = rawAccountsRef.current.map((a) => accountToDbRecord(a, user.id));
+        const accUpsert = await supabase.from('trading_accounts').upsert(accRecords, { onConflict: 'id' });
+        if (accUpsert?.error) throw accUpsert.error;
+      }
+
+      const settingsUpsert = await supabase
+        .from('user_settings')
+        .upsert(settingsToDbRecord(stripSecretsFromSettings(settingsRef.current), user.id, settingsUpdatedAtRef.current || Date.now()));
+      if (settingsUpsert?.error) throw settingsUpsert.error;
+
+      return dbRecords.length;
+    } catch (err) {
+      reportCloudSyncError('Error syncing local data to Supabase', err);
+      return 0;
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  };
+
+  const fetchUserProfile = async (userId: string) => {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
+      if (error && error.code !== 'PGRST116') {
+        reportCloudSyncError('Error fetching user profile', error);
+        return;
+      }
+      if (data) {
+        setUserProfile(data);
+        if (data.display_name) {
+          setSettings((prev) => ({ ...prev, username: data.display_name }));
+        }
+      }
+    } catch (err) {
+      reportCloudSyncError('Error fetching profile', err);
+    }
+  };
+
+  useEffect(() => {
+    const subscribeFn = getSupabaseOptionalFn<typeof supabaseMod.subscribeSupabaseConfig>(
+      'subscribeSupabaseConfig'
+    );
+    const initFn = getSupabaseOptionalFn<typeof supabaseMod.initSupabaseRuntime>('initSupabaseRuntime');
+
+    const unsubscribe = subscribeFn
+      ? subscribeFn(() => {
+          setSupabaseReadyRev((r) => r + 1);
+        })
+      : () => {};
+
+    if (initFn) {
+      void initFn(settingsRef.current.supabaseOverride).then((res) => {
+        if (res?.configured) {
+          setSupabaseReadyRev((r) => r + 1);
+        }
+      });
+    }
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeConfigured = Boolean(supabaseMod.isSupabaseConfigured);
+    const activeClient = supabaseMod.supabase;
+    if (!activeConfigured || !activeClient) return;
+
+    activeClient.auth.getSession().then(({ data: { session } }) => {
+      const currentUser = session?.user ?? null;
+      userRef.current = currentUser;
+      setUser(currentUser);
+      if (currentUser) {
+        fetchCloudTrades(currentUser.id);
+        fetchUserProfile(currentUser.id);
+        void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
+      }
+    });
+
+    const { data: { subscription } } = activeClient.auth.onAuthStateChange((_event, session) => {
+      const currentUser = session?.user ?? null;
+      userRef.current = currentUser;
+      setUser(currentUser);
+      if (currentUser) {
+        fetchCloudTrades(currentUser.id);
+        fetchUserProfile(currentUser.id);
+        void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
+      } else {
+        setUserProfile(null);
+        setCloudSecretsMetadata({});
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [supabaseReadyRev]);
+
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+
+  // Offload any legacy inline data: screenshots into IndexedDB once and sanitize localStorage index
+  useEffect(() => {
+    if (trades.length === 0) return;
+    let cancelled = false;
+    offloadLegacyTradeMediaToIDB(trades)
+      .then(({ updated, migratedCount }) => {
+        if (cancelled || migratedCount === 0) return;
+        commitTrades(updated);
+        saveTradesBatchToIDB(updated).catch(() => {});
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist trades to localStorage (media binaries live in IndexedDB/Supabase Storage, never localStorage)
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_TRADES, JSON.stringify(sanitizeTradesForLocalStorage(trades)));
+    } catch (e) {
+      console.error('Failed to sync trades to localStorage', e);
+    }
+  }, [trades]);
+
+  const setDefaultRiskPercent = (val: number) => {
+    const clamped = Math.min(Math.max(val, 0.25), 2.0);
+    setDefaultRiskPercentState(clamped);
+    try {
+      localStorage.setItem(STORAGE_KEY_RISK, String(clamped));
+    } catch {}
+  };
+
+  // Single source of truth metrics computation via calculateMetrics
+  const metrics = useMemo<StrategyPerformanceMetrics>(() => {
+    const accountTrades = trades.filter((t) => !t.accountId || t.accountId === activeAccountId);
+    const initialBalance = activeAccount ? activeAccount.initialBalance : 50000;
+    const cashFlowTxs = (activeAccount?.transactions || []).filter(
+      (tx): tx is { id: string; accountId: string; amount: number; type: 'DEPOSIT' | 'WITHDRAWAL'; timestamp: number } =>
+        tx.type === 'DEPOSIT' || tx.type === 'WITHDRAWAL'
+    );
+    const calc = calculateMetrics(accountTrades, initialBalance, {
+      minConfluenceRequired: settings.minConfluenceRequired,
+      maxDailyLosses: settings.maxDailyLosses,
+      maxDailyTrades: settings.maxDailyTrades,
+      timezone: settings.timezone,
+      rolloverHourUTC: settings.rolloverHourUTC,
+      transactions: cashFlowTxs,
+    });
+
+    return {
+      totalTrades: calc.totalTrades,
+      winCount: calc.winCount,
+      lossCount: calc.lossCount,
+      beCount: calc.beCount,
+      openCount: calc.openTradesCount,
+      winRate: calc.winRate,
+      netR: calc.netR,
+      netPnLUSD: calc.netPnLUSD,
+      profitFactor: calc.profitFactor,
+      avgWinR: calc.avgWinR,
+      avgLossR: calc.avgLossR,
+      expectancyR: calc.expectancyR,
+      maxDrawdownR: calc.maxDrawdownR,
+      maxDrawdownPercent: calc.maxDrawdownPercent,
+      ruleComplianceRate: calc.ruleComplianceRate,
+      todayTradesCount: calc.todayTradesCount,
+      todayLossCount: calc.todayLossCount,
+      todayPnLUSD: calc.todayPnLUSD,
+      isDailyLossCapTripped: calc.isDailyLossCapTripped,
+      isDailyTradeCapReached: calc.isDailyTradeCapReached,
+    };
+  }, [trades, activeAccountId, activeAccount, settings]);
+
+  // Compute Prop Firm Compliance Metrics for active account
+  const propFirmMetrics = useMemo<PropFirmEvaluationMetrics | null>(() => {
+    if (!activeAccount || activeAccount.type !== 'PROP_FIRM' || !activeAccount.propFirmConfig) {
+      return null;
+    }
+
+    const config = activeAccount.propFirmConfig;
+    const initial = activeAccount.initialBalance || 100000;
+    const current = activeAccount.currentBalance;
+    const netPnL = current - initial;
+
+    const targetProfitPct = config.targetProfitPct || 10.0;
+    const targetProfitUSD = (initial * targetProfitPct) / 100;
+    const targetEquity = config.targetEquity || initial + targetProfitUSD;
+    const currentProfitPct = Number(((netPnL / initial) * 100).toFixed(2));
+    const profitTargetProgressPct = Math.min(
+      100,
+      Math.max(0, Number(((netPnL / targetProfitUSD) * 100).toFixed(1)))
+    );
+
+    const maxDailyLossPct = config.maxDailyLossPct || 5.0;
+    const maxDailyLossUSD = (initial * maxDailyLossPct) / 100;
+    const todayLossUSD = Math.abs(Math.min(0, metrics.todayPnLUSD));
+    const dailyLossRemainingUSD = Math.max(0, maxDailyLossUSD - todayLossUSD);
+    const isDailyLossBreached = todayLossUSD >= maxDailyLossUSD;
+
+    const maxTotalDrawdownPct = config.maxTotalDrawdownPct || 10.0;
+    const maxTotalDrawdownUSD = (initial * maxTotalDrawdownPct) / 100;
+    const maxLossUSD = Math.abs(Math.min(0, netPnL));
+    const totalDrawdownRemainingUSD = Math.max(0, maxTotalDrawdownUSD - maxLossUSD);
+    const isTotalDrawdownBreached = maxLossUSD >= maxTotalDrawdownUSD;
+
+    let status: PropFirmStatus = config.status || 'ACTIVE';
+    let breachReason: string | null = null;
+
+    if (isDailyLossBreached) {
+      status = 'BREACHED';
+      breachReason = `Daily loss limit of $${maxDailyLossUSD.toLocaleString()} breached (Today: -$${todayLossUSD.toLocaleString()})`;
+    } else if (isTotalDrawdownBreached) {
+      status = 'BREACHED';
+      breachReason = `Max total drawdown limit of $${maxTotalDrawdownUSD.toLocaleString()} breached (Current loss: -$${maxLossUSD.toLocaleString()})`;
+    } else if (current >= targetEquity) {
+      status = 'PASSED';
+    }
+
+    return {
+      targetEquity,
+      targetProfitUSD,
+      targetProfitPct,
+      currentProfitPct,
+      profitTargetProgressPct,
+      maxDailyLossUSD,
+      dailyLossUsedUSD: todayLossUSD,
+      dailyLossRemainingUSD,
+      isDailyLossBreached,
+      maxTotalDrawdownUSD,
+      totalDrawdownUsedUSD: maxLossUSD,
+      totalDrawdownRemainingUSD,
+      isTotalDrawdownBreached,
+      status,
+      breachReason,
+    };
+  }, [activeAccount, metrics.todayPnLUSD]);
+
+  // Modal controls
+  const openCreateTradeModal = (prefill?: Partial<Trade>) => {
+    setEditingTrade(null);
+    setTradeModalPrefill(prefill || null);
+    setIsTradeModalOpen(true);
+  };
+
+  const openEditTradeModal = (trade: Trade) => {
+    setEditingTrade(trade);
+    setTradeModalPrefill(null);
+    setIsTradeModalOpen(true);
+  };
+
+  const closeTradeModal = () => {
+    setIsTradeModalOpen(false);
+    setEditingTrade(null);
+    setTradeModalPrefill(null);
+  };
+
+  const openScreenshotModal = (screenshot: TradeScreenshot) => {
+    setActiveScreenshotModal({ isOpen: true, screenshot });
+  };
+
+  const closeScreenshotModal = () => {
+    setActiveScreenshotModal({ isOpen: false, screenshot: null });
+  };
+
+  // Hydrate state from IndexedDB on startup
+  useEffect(() => {
+    async function hydrateFromIDB() {
+      try {
+        const idbTrades = await getAllTradesFromIDB();
+        if (idbTrades && idbTrades.length > 0) {
+          commitTrades(idbTrades);
+        }
+        const idbAccounts = await getAllAccountsFromIDB();
+        if (idbAccounts && idbAccounts.length > 0) {
+          commitAccounts(idbAccounts);
+        }
+        const idbStrategies = await getAllStrategiesFromIDB();
+        if (idbStrategies && idbStrategies.length > 0) {
+          setStrategies(idbStrategies);
+        }
+      } catch (err) {
+        console.error('Failed to hydrate from IndexedDB:', err);
+      }
+    }
+    hydrateFromIDB();
+  }, []);
+
+  // Sync accounts and strategies to IndexedDB when modified
+  useEffect(() => {
+    if (accounts.length > 0) {
+      saveAccountsBatchToIDB(accounts);
+    }
+  }, [accounts]);
+
+  useEffect(() => {
+    if (strategies.length > 0) {
+      strategies.forEach((s) => saveStrategyToIDB(s));
+    }
+  }, [strategies]);
+
+  // CRUD actions
+  const addTrade = (
+    tradeData: Omit<Trade, 'id' | 'createdAt' | 'updatedAt' | 'ruleComplianceScore'>,
+    options?: { overrideReason?: string }
+  ) => {
+    const targetAccId = tradeData.accountId || activeAccountIdRef.current;
+    const currentAccount = getDerivedAccountById(targetAccId, tradesRef.current);
+    const currentStrategy =
+      strategiesRef.current.find((s) => s.id === (tradeData.strategyId || activeStrategyIdRef.current)) ||
+      activeStrategy;
+
+    const gateEval = evaluateGates(tradeData, {
+      account: currentAccount,
+      strategy: currentStrategy,
+      settings: settingsRef.current,
+      existingTrades: tradesRef.current,
+      overrideReason: options?.overrideReason,
+    });
+
+    if (!gateEval.allowed) {
+      const errMessage = `Risk Gate Block: ${gateEval.violations.join('; ')}`;
+      throw new Error(errMessage);
+    }
+
+    const complianceScore = Object.values(tradeData.rules || {}).filter(Boolean).length;
+    const now = Date.now();
+    const resolvedOverrides: GateOverride[] | undefined =
+      gateEval.resolvedOverrides && gateEval.resolvedOverrides.length > 0
+        ? gateEval.resolvedOverrides
+        : tradeData.gateOverrides;
+
+    const newTrade: Trade = {
+      ...tradeData,
+      accountId: targetAccId,
+      id: `tr-user-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      ruleComplianceScore: complianceScore,
+      ...(resolvedOverrides && resolvedOverrides.length > 0 ? { gateOverrides: resolvedOverrides } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const nextTrades = [newTrade, ...tradesRef.current];
+    commitTrades(nextTrades);
+    saveTradeToIDB(newTrade);
+
+    if (user && isSupabaseConfigured && supabase) {
+      const record = tradeToDbRecord(newTrade, user.id);
+      supabase.from('trades').insert(record).then(({ error }) => {
+        if (error) reportCloudSyncError('Supabase addTrade sync error', error);
+      });
+    }
+
+    return newTrade;
+  };
+
+  const batchAddTrades = (tradesData: Omit<Trade, 'id' | 'createdAt' | 'updatedAt' | 'ruleComplianceScore'>[]): Trade[] => {
+    const now = Date.now();
+    const createdTrades: Trade[] = tradesData.map((tradeData, idx) => {
+      const complianceScore = Object.values(tradeData.rules || {}).filter(Boolean).length;
+      return {
+        ...tradeData,
+        accountId: tradeData.accountId || activeAccountIdRef.current,
+        id: `bt-ai-${now.toString(36)}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+        ruleComplianceScore: complianceScore,
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      };
+    });
+
+    const nextTrades = [...createdTrades, ...tradesRef.current];
+    commitTrades(nextTrades);
+    saveTradesBatchToIDB(createdTrades);
+
+    if (user && isSupabaseConfigured && supabase) {
+      const realRecords = createdTrades
+        .filter((t) => t.source !== 'AI_HYPOTHETICAL')
+        .map((t) => tradeToDbRecord(t, user.id));
+      if (realRecords.length > 0) {
+        supabase.from('trades').insert(realRecords).then(({ error }) => {
+          if (error) reportCloudSyncError('Supabase batchAddTrades sync error', error);
+        });
+      }
+    }
+
+    return createdTrades;
+  };
+
+  const updateTrade = (id: string, updates: Partial<Trade>): Trade | null => {
+    const target = tradesRef.current.find((t) => t.id === id);
+    if (!target) return null;
+
+    const merged: Trade = { ...target, ...updates, updatedAt: Date.now() };
+    if (updates.rules) {
+      merged.ruleComplianceScore = Object.values(updates.rules || {}).filter(Boolean).length;
+    }
+
+    const nextTrades = tradesRef.current.map((t) => (t.id === id ? merged : t));
+    commitTrades(nextTrades);
+    saveTradeToIDB(merged);
+
+    if (user && isSupabaseConfigured && supabase) {
+      const record = tradeToDbRecord(merged, user.id);
+      supabase.from('trades').update(record).eq('id', id).eq('user_id', user.id).then(({ error }) => {
+        if (error) reportCloudSyncError('Supabase updateTrade sync error', error);
+      });
+    }
+
+    return merged;
+  };
+
+  const deleteTrade = (id: string) => {
+    const nextTrades = tradesRef.current.filter((t) => t.id !== id);
+    commitTrades(nextTrades);
+    deleteTradeFromIDB(id);
+
+    if (user && isSupabaseConfigured && supabase) {
+      supabase.from('trades').delete().eq('id', id).eq('user_id', user.id).then(({ error }) => {
+        if (error) reportCloudSyncError('Supabase deleteTrade sync error', error);
+      });
+    }
+  };
+
+  const executeClearBacktestTrades = () => {
+    const removed = tradesRef.current.filter((t) => t.isBacktest);
+    const nextTrades = tradesRef.current.filter((t) => !t.isBacktest);
+    commitTrades(nextTrades);
+    removed.forEach((t) => deleteTradeFromIDB(t.id));
+
+    if (user && isSupabaseConfigured && supabase) {
+      supabase.from('trades').delete().eq('user_id', user.id).eq('is_backtest', true).then(({ error }) => {
+        if (error) reportCloudSyncError('Supabase clearBacktestTrades sync error', error);
+      });
+    }
+  };
+
+  const clearBacktestTrades = (skipConfirm: boolean = false) => {
+    if (skipConfirm) {
+      executeClearBacktestTrades();
+      return;
+    }
+    setPendingConfirm({
+      title: 'Remove Simulated & Backtest Trades',
+      message: 'Remove all simulated & backtest trades from the dataset? (Live journal entries will be preserved)',
+      confirmLabel: 'Remove Simulated Trades',
+      onConfirm: executeClearBacktestTrades,
+    });
+  };
+
+  const autoLogTradeOutcome = (
+    tradeId: string,
+    outcome: 'WIN' | 'LOSS' | 'BREAKEVEN',
+    customExitPrice?: number,
+    customNote?: string
+  ): Trade | null => {
+    const currentTrades = tradesRef.current;
+    const target = currentTrades.find((t) => t.id === tradeId);
+    if (!target) return null;
+
+    const nowISO = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    const exitPrice =
+      customExitPrice ??
+      (outcome === 'WIN'
+        ? target.takeProfitPrice
+        : outcome === 'LOSS'
+        ? target.stopLossPrice
+        : target.entryPrice);
+
+    let realizedR = 0;
+    if (outcome === 'WIN') realizedR = target.projectedRR;
+    else if (outcome === 'LOSS') realizedR = -1.0;
+    else realizedR = 0.0;
+
+    const currentAccount = getDerivedAccountById(target.accountId || activeAccountIdRef.current, currentTrades);
+    const currentBalance = getAccountCurrentBalance(currentAccount, currentTrades);
+    const riskUsd = target.riskAmountUSD || (currentBalance * (target.riskPercentage || 1.0)) / 100;
+    const pnlUSD = realizedR * riskUsd;
+
+    const logEntry = customNote
+      ? `\n\n[AUTO-LOGGED ${nowISO} UTC]: ${customNote}`
+      : `\n\n[AUTO-LOGGED ${nowISO} UTC]: Resolved as ${outcome} @ ${exitPrice} (${realizedR > 0 ? '+' : ''}${realizedR}R).`;
+
+    const resolvedTrade: Trade = {
+      ...target,
+      status: outcome,
+      exitPrice,
+      realizedR,
+      pnlUSD,
+      notes: (target.notes ? `${target.notes}${logEntry}` : logEntry).trim(),
+      updatedAt: Date.now(),
+    };
+
+    const nextTrades = currentTrades.map((t) => (t.id === tradeId ? resolvedTrade : t));
+    commitTrades(nextTrades);
+    saveTradeToIDB(resolvedTrade);
+
+    if (user && isSupabaseConfigured && supabase) {
+      const record = tradeToDbRecord(resolvedTrade, user.id);
+      supabase.from('trades').update(record).eq('id', tradeId).eq('user_id', user.id).then(({ error }) => {
+        if (error) reportCloudSyncError('Supabase autoLog outcome sync error', error);
+      });
+    }
+
+    return resolvedTrade;
+  };
+
+  const loadSampleTrades = () => {
+    const now = Date.now();
+    const day = 86400000;
+    const accId = activeAccountIdRef.current;
+    const currentAccount = getDerivedAccountById(accId, tradesRef.current);
+    const balance = currentAccount ? currentAccount.initialBalance : 50000;
+    const riskUsd = balance * 0.01;
+
+    const sampleData: Omit<Trade, 'id' | 'createdAt' | 'updatedAt' | 'ruleComplianceScore'>[] = [
+      {
+        accountId: accId,
+        isBacktest: false,
+        date: new Date(now - day * 1).toISOString().split('T')[0],
+        timeUTC: '07:30',
+        pair: 'XAU/USD',
+        direction: 'BUY',
+        htfBias: 'Bullish',
+        zone: 'Discount',
+        poiType: 'Order Block',
+        timeframeLTF: '5m',
+        timeframeMTF: '15m',
+        timeframeHTF: '4h',
+        entryPrice: 2742.50,
+        stopLossPrice: 2736.00,
+        takeProfitPrice: 2762.00,
+        exitPrice: 2762.00,
+        riskPercentage: 1.0,
+        accountEquity: balance,
+        riskAmountUSD: riskUsd,
+        projectedRR: 3.0,
+        realizedR: 3.0,
+        pnlUSD: Math.round(riskUsd * 3.0),
+        status: 'WIN',
+        rules: {
+          notRangingAlignedHTF: true, validPOI: true, volumeAndZoneConfirmation: true,
+          liquiditySweep: true, mssConfirmed: true, inKillZone: true, noNewsBlackout: true,
+          minRRMet: true, fixedRiskSizing: true, heldPerPlan: true,
+        },
+        screenshots: [],
+        mindset: 'Calm & Objective',
+        notes: 'Asian liquidity sweep into 15m OB during London Open Kill Zone.',
+        lessonsLearned: 'Strict 1:3 target expansion hit without drawdown.',
+        tags: ['Order Block', 'Discount', 'London Open'],
+      },
+    ];
+
+    const generatedTrades: Trade[] = sampleData.map((t, idx) => ({
+      ...t,
+      id: `tr-user-sample-${now.toString(36)}-${idx}`,
+      ruleComplianceScore: Object.values(t.rules || {}).filter(Boolean).length,
+      createdAt: now - day * (idx + 1),
+      updatedAt: now - day * (idx + 1),
+    }));
+
+    const nextTrades = [...generatedTrades, ...tradesRef.current];
+    commitTrades(nextTrades);
+    saveTradesBatchToIDB(generatedTrades);
+  };
+
+  const executeClearAllTrades = async () => {
+    commitTrades([]);
+    await clearAllTradesFromIDB();
+    try {
+      localStorage.removeItem(STORAGE_KEY_TRADES);
+    } catch {}
+  };
+
+  const resetToDefaultData = async (skipConfirm: boolean = false) => {
+    if (skipConfirm) {
+      await executeClearAllTrades();
+      return;
+    }
+    setPendingConfirm({
+      title: 'Reset Journal Data',
+      message: 'Reset all trades to an empty state?',
+      confirmLabel: 'Reset All Trades',
+      onConfirm: executeClearAllTrades,
+    });
+  };
+
+  const clearAllTrades = async (skipConfirm: boolean = false) => {
+    if (skipConfirm) {
+      await executeClearAllTrades();
+      return;
+    }
+    setPendingConfirm({
+      title: 'Clear All Trades',
+      message: 'Are you sure you want to permanently clear all trades from local storage?',
+      confirmLabel: 'Clear All Trades',
+      onConfirm: executeClearAllTrades,
+    });
+  };
+
+  const exportJSON = () => {
+    const payload = buildSafeExportPayload({
+      trades,
+      accounts,
+      strategies,
+    });
+    const dataStr = JSON.stringify(payload, null, 2);
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ODIN_Trading_System_Export_${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportCSV = () => {
+    exportToCSVUtil(trades);
+  };
+
+  const previewImportJSON = (file: File): Promise<ImportPreview> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const content = e.target?.result as string;
+          resolve(previewImportData(content, tradesRef.current));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      reader.onerror = () => reject(new Error('Error reading file.'));
+      reader.readAsText(file);
+    });
+  };
+
+  const importJSON = (
+    file: File,
+    options: { mode?: ImportMode; confirmReplace?: boolean } = {}
+  ): Promise<ImportResult> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const content = e.target?.result as string;
+          const preview = previewImportData(content, tradesRef.current);
+          const mode: ImportMode = options.mode ?? 'merge';
+          const plan = applyImportPlan(tradesRef.current, preview, {
+            mode,
+            confirmReplace: options.confirmReplace,
+          });
+
+          if (!plan.success) {
+            resolve({
+              success: false,
+              message: plan.message,
+              counts: preview.counts,
+              errors: plan.errors,
+            });
+            return;
+          }
+
+          if (mode === 'replace') {
+            await clearAllTradesFromIDB();
+            commitTrades(plan.trades);
+            await saveTradesBatchToIDB(plan.trades);
+            if (preview.accounts && preview.accounts.length > 0) commitAccounts(preview.accounts);
+            if (preview.strategies && preview.strategies.length > 0) setStrategies(preview.strategies);
+          } else {
+            commitTrades(plan.trades);
+            if (preview.newTrades.length > 0) {
+              await saveTradesBatchToIDB(preview.newTrades);
+            }
+            if (preview.accounts && preview.accounts.length > 0) {
+              const existingAccIds = new Set(rawAccountsRef.current.map((a) => a.id));
+              const newAccs = preview.accounts.filter((a) => !existingAccIds.has(a.id));
+              if (newAccs.length > 0) commitAccounts([...rawAccountsRef.current, ...newAccs]);
+            }
+            if (preview.strategies && preview.strategies.length > 0) {
+              const existingStratIds = new Set(strategiesRef.current.map((s) => s.id));
+              const newStrats = preview.strategies.filter((s) => !existingStratIds.has(s.id));
+              if (newStrats.length > 0) setStrategies((prev) => [...prev, ...newStrats]);
+            }
+          }
+
+          resolve({
+            success: true,
+            message: plan.message,
+            counts: preview.counts,
+            errors: plan.errors,
+          });
+        } catch (err: any) {
+          resolve({ success: false, message: `Failed to import file: ${err?.message || err}` });
+        }
+      };
+      reader.onerror = () => resolve({ success: false, message: 'Error reading file.' });
+      reader.readAsText(file);
+    });
+  };
+
+  return (
+    <TradingContext.Provider
+      value={{
+        trades,
+        accountEquity,
+        setAccountEquity,
+        defaultRiskPercent,
+        setDefaultRiskPercent,
+        metrics,
+        // Accounts & Cash Flow
+        accounts,
+        activeAccountId,
+        activeAccount,
+        switchAccount,
+        createAccount,
+        updateAccount,
+        deleteAccount,
+        isCashFlowModalOpen,
+        openCashFlowModal,
+        closeCashFlowModal,
+        depositCash,
+        withdrawCash,
+        propFirmMetrics,
+        // Strategies
+        strategies,
+        activeStrategyId,
+        activeStrategy,
+        setActiveStrategyId,
+        createStrategy,
+        updateStrategy,
+        deleteStrategy,
+        isStrategyBuilderOpen,
+        openStrategyBuilder,
+        closeStrategyBuilder,
+        // Navigation & UI
+        activeTab,
+        setActiveTab,
+        selectedPair,
+        setSelectedPair,
+        availablePairs,
+        addCustomPair,
+        removeCustomPair,
+        isAddPairModalOpen,
+        openAddPairModal,
+        closeAddPairModal,
+        isTradeModalOpen,
+        openCreateTradeModal,
+        openEditTradeModal,
+        closeTradeModal,
+        editingTrade,
+        tradeModalPrefill,
+        activeScreenshotModal,
+        openScreenshotModal,
+        closeScreenshotModal,
+        // Settings & Vault
+        settings,
+        updateSettings,
+        isSettingsModalOpen,
+        openSettingsModal,
+        closeSettingsModal,
+        isCloudVaultMode,
+        secretsMetadata,
+        hasMarketDataConfigured,
+        refreshSecretsMetadata,
+        saveIntegrationSecret,
+        deleteIntegrationSecret,
+        testIntegrationSecret,
+        migrationNotice,
+        dismissMigrationNotice,
+        localVaultRemembered: isLocalVaultRememberEnabled(),
+        localVaultUnlocked: isLocalVaultUnlocked() || (!hasEncryptedLocalVault() && Boolean(
+          getLocalSecrets().aiApiKey ||
+          getLocalSecrets().marketApiKey ||
+          getLocalSecrets().calendarApiKey ||
+          getLocalSecrets().webhookSecretToken ||
+          getLocalSecrets().supabaseAnonKey
+        )),
+        unlockLocalVaultWithPassphrase,
+        enableLocalVaultEncryption,
+        lockLocalVaultNow,
+        clearLocalVaultNow,
+        // Economic Calendar
+        calendarEvents,
+        calendarConfigured,
+        calendarProviderName,
+        addManualNewsEvent,
+        removeManualNewsEvent,
+        refreshCalendar,
+        // Supabase Auth
+        user,
+        userProfile,
+        isSupabaseActive: isSupabaseConfigured,
+        isCloudSyncing,
+        cloudSyncError,
+        clearCloudSyncError,
+        isAuthModalOpen,
+        openAuthModal,
+        closeAuthModal,
+        syncLocalTradesToSupabase,
+        // Data actions
+        addTrade,
+        batchAddTrades,
+        updateTrade,
+        deleteTrade,
+        clearBacktestTrades,
+        autoLogTradeOutcome,
+        loadSampleTrades,
+        resetToDefaultData,
+        clearAllTrades,
+        exportJSON,
+        exportCSV,
+        previewImportJSON,
+        importJSON,
+      }}
+    >
+      {cloudSyncError && (
+        <div
+          role="alert"
+          className="fixed bottom-4 right-4 z-[90] max-w-md rounded-xl border border-rose-500/40 bg-slate-950/95 px-4 py-3 text-xs text-rose-200 shadow-2xl backdrop-blur-md flex items-start gap-3"
+        >
+          <div className="flex-1">
+            <div className="font-semibold text-rose-300">Cloud Sync Error</div>
+            <div className="mt-0.5 leading-snug text-rose-200/90">{cloudSyncError}</div>
+          </div>
+          <button
+            type="button"
+            onClick={clearCloudSyncError}
+            aria-label="Dismiss cloud sync error"
+            className="text-rose-400 hover:text-white px-1.5 py-0.5 rounded border border-rose-500/30 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      <ConfirmDialog
+        isOpen={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || ''}
+        message={pendingConfirm?.message || ''}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Confirm'}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm?.onConfirm;
+          setPendingConfirm(null);
+          if (action) void action();
+        }}
+      />
+      {children}
+    </TradingContext.Provider>
+  );
+};
+
+export const useOptionalTrading = () => useContext(TradingContext);
+
+export const useTrading = () => {
+  const context = useContext(TradingContext);
+  if (!context) throw new Error('useTrading must be used within a TradingProvider');
+  return context;
+};

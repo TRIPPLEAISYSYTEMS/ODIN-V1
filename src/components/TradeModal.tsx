@@ -1,0 +1,995 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { useTrading } from '../context/TradingContext';
+import {
+  Trade,
+  Pair,
+  Direction,
+  POIType,
+  ZoneType,
+  HTFBias,
+  TradeStatus,
+  MindsetState,
+  ConfluenceChecklist,
+  TradeScreenshot,
+} from '../types/trade';
+import {
+  X,
+  CheckCircle2,
+  AlertCircle,
+  Camera,
+  Layers,
+  DollarSign,
+  TrendingUp,
+  Brain,
+  Trash2,
+  Plus,
+  FileText,
+} from 'lucide-react';
+import { OdinSigil } from './OdinSigil';
+import { useInstruments } from '../lib/instruments/useInstruments';
+import { deriveObjectiveCompliance } from '../lib/tradingDay';
+import { storeMediaFile, removeMediaUrl } from '../lib/mediaStorage';
+import { ResolvedMediaImage, ResolvedMediaLink } from './MediaElements';
+
+export const TradeModal: React.FC = () => {
+  const { activeInstruments } = useInstruments();
+  const {
+    isTradeModalOpen,
+    closeTradeModal,
+    editingTrade,
+    tradeModalPrefill,
+    addTrade,
+    updateTrade,
+    accountEquity,
+    defaultRiskPercent,
+    availablePairs,
+    strategies,
+    activeStrategyId,
+    openStrategyBuilder,
+    propFirmMetrics,
+    settings,
+    calendarEvents,
+    user,
+  } = useTrading();
+
+  // Form states
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string>(activeStrategyId);
+  const [customRules, setCustomRules] = useState<Record<string, boolean>>({});
+  const [isBacktest, setIsBacktest] = useState(false);
+  const [date, setDate] = useState('');
+  const [timeUTC, setTimeUTC] = useState('');
+  const [pair, setPair] = useState<Pair>('EUR/USD');
+  const [direction, setDirection] = useState<Direction>('BUY');
+  const [htfBias, setHtfBias] = useState<HTFBias>('Bullish');
+  const [zone, setZone] = useState<ZoneType>('Discount');
+  const [poiType, setPoiType] = useState<POIType>('Order Block');
+  const [timeframeLTF, setTimeframeLTF] = useState<'1m' | '5m'>('5m');
+  const [timeframeMTF, setTimeframeMTF] = useState<'15m' | '1h'>('15m');
+  const [timeframeHTF] = useState<'4h'>('4h');
+
+  const [entryPrice, setEntryPrice] = useState<string>('1.08500');
+  const [stopLossPrice, setStopLossPrice] = useState<string>('1.08350');
+  const [takeProfitPrice, setTakeProfitPrice] = useState<string>('1.08900');
+  const [exitPrice, setExitPrice] = useState<string>('');
+
+  const [riskPercentage, setRiskPercentage] = useState<number>(defaultRiskPercent);
+  const [status, setStatus] = useState<TradeStatus>('OPEN');
+  const [realizedR, setRealizedR] = useState<string>('');
+
+  const [rules, setRules] = useState<ConfluenceChecklist>({
+    notRangingAlignedHTF: true,
+    validPOI: true,
+    volumeAndZoneConfirmation: true,
+    liquiditySweep: true,
+    mssConfirmed: true,
+    inKillZone: true,
+    noNewsBlackout: true,
+    minRRMet: true,
+    fixedRiskSizing: true,
+    heldPerPlan: true,
+  });
+
+  const [screenshots, setScreenshots] = useState<TradeScreenshot[]>([]);
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [newImageLabel, setNewImageLabel] = useState<TradeScreenshot['label']>('LTF Entry / MSS (1m/5m)');
+  const [newImageCaption, setNewImageCaption] = useState('');
+
+  const [mindset, setMindset] = useState<MindsetState>('Calm & Objective');
+  const [notes, setNotes] = useState('');
+  const [lessonsLearned, setLessonsLearned] = useState('');
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = useState('');
+
+  // Pre-populate or reset form on open
+  useEffect(() => {
+    if (!isTradeModalOpen) return;
+
+    if (editingTrade) {
+      setIsBacktest(editingTrade.isBacktest);
+      setDate(editingTrade.date);
+      setTimeUTC(editingTrade.timeUTC);
+      setPair(editingTrade.pair);
+      setDirection(editingTrade.direction);
+      setHtfBias(editingTrade.htfBias);
+      setZone(editingTrade.zone);
+      setPoiType(editingTrade.poiType);
+      setTimeframeLTF(editingTrade.timeframeLTF);
+      setTimeframeMTF(editingTrade.timeframeMTF);
+      setEntryPrice(String(editingTrade.entryPrice));
+      setStopLossPrice(String(editingTrade.stopLossPrice));
+      setTakeProfitPrice(String(editingTrade.takeProfitPrice));
+      setExitPrice(editingTrade.exitPrice ? String(editingTrade.exitPrice) : '');
+      setRiskPercentage(editingTrade.riskPercentage);
+      setStatus(editingTrade.status);
+      setRealizedR(editingTrade.realizedR !== undefined ? String(editingTrade.realizedR) : '');
+      setRules(editingTrade.rules);
+      setScreenshots(editingTrade.screenshots || []);
+      setMindset(editingTrade.mindset);
+      setNotes(editingTrade.notes || '');
+      setLessonsLearned(editingTrade.lessonsLearned || '');
+    } else {
+      // Default new trade
+      const today = new Date();
+      const todayDate = today.toISOString().split('T')[0];
+      const todayTime = today.toISOString().substring(11, 16);
+
+      setIsBacktest(tradeModalPrefill?.isBacktest || false);
+      setDate(tradeModalPrefill?.date || todayDate);
+      setTimeUTC(tradeModalPrefill?.timeUTC || todayTime);
+      setPair(tradeModalPrefill?.pair || 'EUR/USD');
+      setDirection('BUY');
+      setHtfBias('Bullish');
+      setZone('Discount');
+      setPoiType('Order Block');
+      setTimeframeLTF(tradeModalPrefill?.timeframeLTF || '5m');
+      setTimeframeMTF(tradeModalPrefill?.timeframeMTF || '15m');
+      setEntryPrice('1.08500');
+      setStopLossPrice('1.08350');
+      setTakeProfitPrice('1.08900');
+      setExitPrice('');
+      setRiskPercentage(defaultRiskPercent);
+      setStatus('WIN');
+      setRealizedR('2.67');
+      setRules({
+        notRangingAlignedHTF: true,
+        validPOI: true,
+        volumeAndZoneConfirmation: true,
+        liquiditySweep: true,
+        mssConfirmed: true,
+        inKillZone: true,
+        noNewsBlackout: true,
+        minRRMet: true,
+        fixedRiskSizing: true,
+        heldPerPlan: true,
+      });
+      setScreenshots([]);
+      setMindset('Calm & Objective');
+      setNotes('');
+      setLessonsLearned('');
+    }
+    setGateError(null);
+    setOverrideReason('');
+  }, [isTradeModalOpen, editingTrade, tradeModalPrefill, defaultRiskPercent]);
+
+  const numEntry = parseFloat(entryPrice) || 0;
+  const numSL = parseFloat(stopLossPrice) || 0;
+  const numTP = parseFloat(takeProfitPrice) || 0;
+
+  const slDistance = Math.abs(numEntry - numSL);
+  const tpDistance = Math.abs(numTP - numEntry);
+  const calculatedProjectedRR = slDistance > 0 ? Number((tpDistance / slDistance).toFixed(2)) : 0;
+
+  const selectedStrategy = strategies.find((s) => s.id === selectedStrategyId);
+  const minTargetRR = selectedStrategy?.minTargetRR || 2.0;
+
+  const derivedCompliance = useMemo(
+    () =>
+      deriveObjectiveCompliance({
+        timeUTC,
+        date,
+        pair,
+        projectedRR: calculatedProjectedRR,
+        riskPercentage,
+        minTargetRR,
+        settings,
+        calendarEvents,
+      }),
+    [timeUTC, date, pair, calculatedProjectedRR, riskPercentage, minTargetRR, settings, calendarEvents]
+  );
+
+  useEffect(() => {
+    if (!isTradeModalOpen) return;
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeTradeModal();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isTradeModalOpen, closeTradeModal]);
+
+  if (!isTradeModalOpen) return null;
+
+  const isMinRRMet = derivedCompliance.minRRMet;
+  const riskUSD = Math.round(accountEquity * (riskPercentage / 100));
+
+  const effectiveRules: ConfluenceChecklist = {
+    ...rules,
+    inKillZone: derivedCompliance.inKillZone,
+    noNewsBlackout: derivedCompliance.noNewsBlackout,
+    minRRMet: derivedCompliance.minRRMet,
+    fixedRiskSizing: derivedCompliance.fixedRiskSizing,
+  };
+  const activeComplianceScore = Object.values(effectiveRules).filter(Boolean).length;
+
+  const handleAddScreenshotUrl = () => {
+    if (!newImageUrl.trim()) return;
+    const newSc: TradeScreenshot = {
+      id: `sc-${Date.now()}`,
+      url: newImageUrl.trim(),
+      label: newImageLabel,
+      caption: newImageCaption.trim() || undefined,
+    };
+    setScreenshots((prev) => [...prev, newSc]);
+    setNewImageUrl('');
+    setNewImageCaption('');
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isPdf = file.type === 'application/pdf' || file.name.endsWith('.pdf');
+    try {
+      const mediaUrl = await storeMediaFile(file, {
+        prefix: 'sc',
+        fileName: file.name,
+        userId: user?.id ?? null,
+      });
+      const newSc: TradeScreenshot = {
+        id: `sc-${Date.now()}`,
+        url: mediaUrl,
+        label: newImageLabel,
+        caption: newImageCaption.trim() || file.name,
+        isPdf,
+        fileName: file.name,
+      };
+      setScreenshots((prev) => [...prev, newSc]);
+      setNewImageCaption('');
+    } catch (err: any) {
+      setGateError(err?.message || 'Failed to store screenshot attachment.');
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    let computedRealizedR: number | undefined = undefined;
+    let computedPnLUSD: number | undefined = undefined;
+
+    if (status === 'WIN') {
+      computedRealizedR = realizedR ? parseFloat(realizedR) : calculatedProjectedRR;
+      computedPnLUSD = Math.round(riskUSD * (computedRealizedR || 0));
+    } else if (status === 'LOSS') {
+      computedRealizedR = -1.0;
+      computedPnLUSD = -riskUSD;
+    } else if (status === 'BREAKEVEN') {
+      computedRealizedR = 0;
+      computedPnLUSD = 0;
+    }
+
+    const resolvedExitPrice = exitPrice 
+      ? parseFloat(exitPrice) 
+      : status === 'WIN' 
+      ? numTP 
+      : status === 'LOSS' 
+      ? numSL 
+      : status === 'BREAKEVEN' 
+      ? numEntry 
+      : undefined;
+
+    let finalNotes = (notes || '').trim();
+    if (status !== 'OPEN' && !finalNotes.includes('[AUTO-LOGGED OUTCOME')) {
+      const nowISO = new Date().toISOString().substring(0, 16).replace('T', ' ');
+      const autoOutcomeLog = `\n\n[AUTO-LOGGED OUTCOME - ${nowISO} UTC]:\nStatus: ${status} | Realized: ${computedRealizedR && computedRealizedR > 0 ? '+' : ''}${computedRealizedR}R | P&L: ${(computedPnLUSD || 0) >= 0 ? '+$' : '-$'}${Math.abs(computedPnLUSD || 0)} | Exit: ${resolvedExitPrice}.`;
+      finalNotes = (finalNotes ? `${finalNotes}${autoOutcomeLog}` : autoOutcomeLog).trim();
+    }
+
+    const tradeData = {
+      isBacktest,
+      date,
+      timeUTC,
+      session: derivedCompliance.sessionLabel,
+      pair,
+      direction,
+      htfBias,
+      zone,
+      poiType,
+      timeframeLTF,
+      timeframeMTF,
+      timeframeHTF,
+      entryPrice: numEntry,
+      stopLossPrice: numSL,
+      takeProfitPrice: numTP,
+      exitPrice: resolvedExitPrice,
+      riskPercentage,
+      accountEquity,
+      riskAmountUSD: riskUSD,
+      projectedRR: calculatedProjectedRR,
+      realizedR: computedRealizedR,
+      pnlUSD: computedPnLUSD,
+      status,
+      rules: effectiveRules,
+      screenshots,
+      mindset,
+      notes: finalNotes,
+      lessonsLearned,
+      tags: [poiType, zone, isBacktest ? 'Backtest' : 'Live'],
+    };
+
+    try {
+      setGateError(null);
+      if (editingTrade) {
+        updateTrade(editingTrade.id, tradeData);
+      } else {
+        addTrade(
+          tradeData,
+          overrideReason.trim() ? { overrideReason: overrideReason.trim() } : undefined
+        );
+      }
+      closeTradeModal();
+    } catch (err: any) {
+      setGateError(err?.message || 'Trade blocked by Risk Gate.');
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingTrade ? 'Edit Trade Setup' : 'Log New ODIN Trade'}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+    >
+      <div className="relative w-full max-w-4xl glass-tile rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.85),0_0_35px_rgba(245,158,11,0.18)] overflow-hidden my-2 sm:my-6 max-h-[94vh] sm:max-h-[90vh] flex flex-col border border-white/15">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 px-3 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/40 backdrop-blur-xl shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+            <OdinSigil size="sm" className="border border-amber-400/40 shrink-0" />
+            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+              {editingTrade ? 'Edit Trade Setup' : 'Log New ODIN Trade'}
+            </h2>
+            <div className="inline-flex rounded-xl bg-black/40 p-0.5 border border-white/10 backdrop-blur-md text-xs">
+              <button
+                type="button"
+                onClick={() => setIsBacktest(false)}
+                className={`px-3 py-1 rounded-lg cursor-pointer font-medium transition-all ${
+                  !isBacktest ? 'bg-amber-500 text-slate-950 font-bold shadow-[0_0_10px_rgba(245,158,11,0.4)]' : 'text-slate-400'
+                }`}
+              >
+                Forward / Live
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsBacktest(true)}
+                className={`px-3 py-1 rounded-lg cursor-pointer font-medium transition-all ${
+                  isBacktest ? 'bg-amber-500 text-slate-950 font-bold shadow-[0_0_10px_rgba(245,158,11,0.4)]' : 'text-slate-400'
+                }`}
+              >
+                Manual Backtest (§13)
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={closeTradeModal}
+            aria-label="Close trade modal"
+            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-all cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-3 sm:p-6 space-y-5 sm:space-y-6 flex-1">
+          {/* Section 1: Execution Context */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 text-xs font-mono">
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Date</label>
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-2.5 text-slate-200 focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
+              />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                Time (UTC) · <span className="text-amber-300">{derivedCompliance.sessionLabel}</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={timeUTC}
+                onChange={(e) => setTimeUTC(e.target.value)}
+                placeholder="07:30"
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-2.5 text-slate-200 focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
+              />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Asset / Pair</label>
+              <select
+                value={pair}
+                onChange={(e) => setPair(e.target.value as any)}
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-2.5 text-slate-200 focus:outline-none focus:border-amber-400/50 backdrop-blur-md cursor-pointer font-mono text-xs"
+              >
+                {activeInstruments.map((inst) => (
+                  <option key={inst.symbol} value={inst.symbol} className="bg-slate-900 text-slate-200">
+                    {inst.symbol} — {inst.displayName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Direction</label>
+              <div className="grid grid-cols-2 gap-1 bg-black/40 p-1 rounded-xl border border-white/10 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirection('BUY');
+                    setZone('Discount');
+                  }}
+                  className={`py-1.5 text-xs font-bold rounded-lg cursor-pointer transition-all ${
+                    direction === 'BUY' ? 'bg-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.4)]' : 'text-slate-400'
+                  }`}
+                >
+                  BUY
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirection('SELL');
+                    setZone('Premium');
+                  }}
+                  className={`py-1.5 text-xs font-bold rounded-lg cursor-pointer transition-all ${
+                    direction === 'SELL' ? 'bg-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.4)]' : 'text-slate-400'
+                  }`}
+                >
+                  SELL
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Strategy POI & Timeframe Architecture */}
+          <div className="bg-[#090d14] border border-slate-800 rounded-lg p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-emerald-400" />
+              <span>POI & Strategy Setup Parameters (§4–§5)</span>
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label className="text-[11px] font-semibold text-amber-400 block mb-1">Strategy Playbook</label>
+                <select
+                  value={selectedStrategyId}
+                  onChange={(e) => setSelectedStrategyId(e.target.value)}
+                  className="w-full bg-[#141d2e] border border-amber-500/40 rounded p-2 text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer"
+                >
+                  {strategies.map((s) => (
+                    <option key={s.id} value={s.id} className="bg-slate-900 text-slate-200">
+                      {s.name} (Min 1:{s.minTargetRR} RR)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Point of Interest (POI)</label>
+                <select
+                  value={poiType}
+                  onChange={(e) => setPoiType(e.target.value as POIType)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                >
+                  <option value="Order Block">Order Block (OB)</option>
+                  <option value="FVG">Fair Value Gap (FVG)</option>
+                  <option value="IFVG">Inverse FVG (IFVG)</option>
+                  <option value="Flip Zone / Breaker">Flip Zone / Breaker Block</option>
+                  <option value="Supply / Demand Zone">Supply / Demand Zone</option>
+                  <option value="Liquidity Pool">Liquidity Pool Sweep</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Zone (§4)</label>
+                <select
+                  value={zone}
+                  onChange={(e) => setZone(e.target.value as ZoneType)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-mono"
+                >
+                  <option value="Discount">Discount Zone (&lt;50% Equilibrium)</option>
+                  <option value="Premium">Premium Zone (&gt;50% Equilibrium)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">HTF 4H Bias (§4)</label>
+                <select
+                  value={htfBias}
+                  onChange={(e) => setHtfBias(e.target.value as HTFBias)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-mono"
+                >
+                  <option value="Bullish">Bullish (Only Buys in Discount)</option>
+                  <option value="Bearish">Bearish (Only Sells in Premium)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">LTF Trigger (§3)</label>
+                <select
+                  value={timeframeLTF}
+                  onChange={(e) => setTimeframeLTF(e.target.value as '1m' | '5m')}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-mono"
+                >
+                  <option value="1m">1m (LTF Entry Trigger / MSS)</option>
+                  <option value="5m">5m (LTF Entry Trigger / MSS)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Risk & Execution Pricing (Calculates RR and Enforces §9 Hard Gate) */}
+          <div className="bg-[#090d14] border border-slate-800 rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Price Levels & Risk Sizing (§2 & §9)</span>
+              </h3>
+              <div className="text-xs font-mono">
+                Projected RR:{' '}
+                <span className={`font-bold ${isMinRRMet ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {calculatedProjectedRR}:1 {isMinRRMet ? '✓ (Min 1:2 Met)' : '✗ (Violation < 1:2)'}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Entry Price</label>
+                <input
+                  type="number"
+                  step="0.00001"
+                  required
+                  value={entryPrice}
+                  onChange={(e) => setEntryPrice(e.target.value)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Stop Loss (Beyond POI)</label>
+                <input
+                  type="number"
+                  step="0.00001"
+                  required
+                  value={stopLossPrice}
+                  onChange={(e) => setStopLossPrice(e.target.value)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Take Profit (Target)</label>
+                <input
+                  type="number"
+                  step="0.00001"
+                  required
+                  value={takeProfitPrice}
+                  onChange={(e) => setTakeProfitPrice(e.target.value)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Risk % (0.5%–1.0% Fixed)</label>
+                <select
+                  value={riskPercentage}
+                  onChange={(e) => setRiskPercentage(Number(e.target.value))}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                >
+                  <option value={0.5}>0.5% (${(accountEquity * 0.005).toFixed(0)})</option>
+                  <option value={0.75}>0.75% (${(accountEquity * 0.0075).toFixed(0)})</option>
+                  <option value={1.0}>1.0% (${(accountEquity * 0.01).toFixed(0)}) - Maximum Cap</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Outcome Status Selector */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono pt-2 border-t border-slate-800">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Trade Status</label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as TradeStatus)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-bold"
+                >
+                  <option value="WIN">WIN (Hit Target / Target Met)</option>
+                  <option value="LOSS">LOSS (Stopped Out)</option>
+                  <option value="BREAKEVEN">BREAKEVEN (0R)</option>
+                  <option value="OPEN">OPEN (Currently Active)</option>
+                </select>
+              </div>
+
+              {status === 'WIN' && (
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">Realized R Multiple</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={realizedR}
+                    onChange={(e) => setRealizedR(e.target.value)}
+                    placeholder={String(calculatedProjectedRR)}
+                    className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-emerald-400 font-bold focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Exit Price (Optional)</label>
+                <input
+                  type="number"
+                  step="0.00001"
+                  value={exitPrice}
+                  onChange={(e) => setExitPrice(e.target.value)}
+                  placeholder={status === 'WIN' ? takeProfitPrice : status === 'LOSS' ? stopLossPrice : ''}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="flex flex-col justify-end">
+                <div className="text-[11px] text-slate-400">Total Dollar Risk:</div>
+                <div className="font-bold text-slate-200 text-sm mt-0.5">
+                  ${riskUSD.toLocaleString()} USD ({riskPercentage}%)
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Mandatory Confluence Ticklist (§6 & §2 Hard Gates) */}
+          <div className="bg-[#090d14] border border-slate-800 rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>ODIN Confluence & System Rules Checklist (§6)</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Every trade must be audited against the 10 core execution rules.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded">
+                  4 Objective Rules Auto-Derived
+                </span>
+                <span className="text-xs font-mono font-bold text-white bg-slate-800 px-2 py-1 rounded">
+                  Score: {activeComplianceScore}/10
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs text-slate-300">
+              <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={rules.notRangingAlignedHTF}
+                  onChange={(e) => setRules({ ...rules, notRangingAlignedHTF: e.target.checked })}
+                  className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                />
+                <span>Market is trending, aligned with 4H HTF bias (not ranging or counter-trend)</span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={rules.validPOI}
+                  onChange={(e) => setRules({ ...rules, validPOI: e.target.checked })}
+                  className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                />
+                <span>Entry POI is a valid FVG / IFVG / Order Block / Flip Breaker</span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={rules.volumeAndZoneConfirmation}
+                  onChange={(e) => setRules({ ...rules, volumeAndZoneConfirmation: e.target.checked })}
+                  className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                />
+                <span>POI is confirmed by S.Z / D.Z confluence & above-average volume</span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={rules.liquiditySweep}
+                  onChange={(e) => setRules({ ...rules, liquiditySweep: e.target.checked })}
+                  className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                />
+                <span>A liquidity sweep has occurred at or near the POI</span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={rules.mssConfirmed}
+                  onChange={(e) => setRules({ ...rules, mssConfirmed: e.target.checked })}
+                  className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                />
+                <span>Market Structure Shift (MSS) confirmed on LTF (1m / 5m)</span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#0c1320] border border-white/5 text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={derivedCompliance.inKillZone}
+                  disabled
+                  readOnly
+                  aria-label="In Kill Zone (auto-derived)"
+                  className="mt-0.5 rounded text-emerald-500 opacity-80"
+                />
+                <span>
+                  Setup falls within configured session window ({derivedCompliance.sessionLabel}) · <strong className="text-amber-300">Auto-derived</strong>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#0c1320] border border-white/5 text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={derivedCompliance.noNewsBlackout}
+                  disabled
+                  readOnly
+                  aria-label="No News Blackout (auto-derived)"
+                  className="mt-0.5 rounded text-emerald-500 opacity-80"
+                />
+                <span>
+                  {derivedCompliance.noNewsBlackout
+                    ? 'No dated high-impact news blackout active · '
+                    : `${derivedCompliance.blackoutReason || 'News blackout active'} · `}
+                  <strong className="text-amber-300">Auto-derived</strong>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#0c1320] border border-white/5 text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={derivedCompliance.minRRMet}
+                  disabled
+                  readOnly
+                  aria-label="Minimum RR Met (auto-derived)"
+                  className="mt-0.5 rounded text-emerald-500 opacity-80"
+                />
+                <span>
+                  Structural Risk-to-Reward ratio ≥ 1:{minTargetRR} · <strong className="text-amber-300">Auto-derived</strong>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#0c1320] border border-white/5 text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={derivedCompliance.fixedRiskSizing}
+                  disabled
+                  readOnly
+                  aria-label="Fixed Risk Sizing (auto-derived)"
+                  className="mt-0.5 rounded text-emerald-500 opacity-80"
+                />
+                <span>
+                  Risk strictly 0.5%–1.0% fixed · <strong className="text-amber-300">Auto-derived</strong>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={rules.heldPerPlan}
+                  onChange={(e) => setRules({ ...rules, heldPerPlan: e.target.checked })}
+                  className="mt-0.5 rounded text-emerald-500 focus:ring-0"
+                />
+                <span>Held per original plan — no emotion-driven or early exits (§2)</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Section 5: Chart Screenshots & Strategy PDF Attachments */}
+          <div className="bg-[#090d14] border border-slate-800 rounded-lg p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-blue-400" />
+              <span>Chart Screenshots & Strategy Playbook Documents (PDF / Images)</span>
+            </h3>
+
+            {/* Screenshots list */}
+            {screenshots.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {screenshots.map((sc, i) => (
+                  <div key={sc.id} className="relative rounded border border-slate-700 bg-slate-900 overflow-hidden group">
+                    {sc.isPdf ? (
+                      <div className="w-full h-28 bg-slate-950 flex flex-col items-center justify-center p-3 text-center border-b border-slate-800">
+                        <FileText className="w-8 h-8 text-amber-400 mb-1" />
+                        <span className="text-[10px] font-mono text-amber-300 truncate max-w-full font-semibold">
+                          {sc.fileName || 'PDF Document'}
+                        </span>
+                        <ResolvedMediaLink
+                          href={sc.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[9px] text-blue-400 hover:underline mt-1"
+                        >
+                          View PDF
+                        </ResolvedMediaLink>
+                      </div>
+                    ) : (
+                      <ResolvedMediaImage src={sc.url} alt={sc.label} className="w-full h-28 object-cover" />
+                    )}
+                    <div className="p-1.5 text-[11px] font-mono text-slate-300 bg-[#0e1420]">
+                      <div className="font-semibold truncate">{sc.label}</div>
+                      {sc.caption && <div className="text-[10px] text-slate-400 truncate">{sc.caption}</div>}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove screenshot ${sc.label}`}
+                      onClick={() => {
+                        void removeMediaUrl(sc.url);
+                        setScreenshots((prev) => prev.filter((_, idx) => idx !== i));
+                      }}
+                      className="absolute top-1 right-1 p-1 bg-rose-600/90 text-white rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-opacity cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Add screenshot/PDF row */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs pt-2">
+              <div className="md:col-span-2 flex gap-2">
+                <input
+                  type="text"
+                  aria-label="Chart image or PDF URL"
+                  value={newImageUrl}
+                  onChange={(e) => setNewImageUrl(e.target.value)}
+                  placeholder="Paste chart image or PDF URL..."
+                  className="flex-1 bg-[#141d2e] border border-slate-700 rounded px-2.5 py-1.5 text-slate-200 text-xs focus:outline-none focus:border-emerald-500"
+                />
+                <label className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-700 cursor-pointer text-xs flex items-center shrink-0">
+                  <span>Upload File</span>
+                  <input type="file" aria-label="Upload chart image or PDF" accept="image/*,.pdf,application/pdf" onChange={handleFileUpload} className="hidden" />
+                </label>
+              </div>
+
+              <div>
+                <select
+                  value={newImageLabel}
+                  onChange={(e) => setNewImageLabel(e.target.value as TradeScreenshot['label'])}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded px-2 py-1.5 text-slate-200 text-xs cursor-pointer"
+                >
+                  <option value="LTF Entry / MSS (1m/5m)">LTF Entry / MSS (1m/5m)</option>
+                  <option value="MTF POI (1H/15m)">MTF POI (1H/15m)</option>
+                  <option value="HTF Bias (4H)">HTF Bias (4H)</option>
+                  <option value="Outcome / Exit">Outcome / Exit</option>
+                  <option value="General">General Markup / Strategy</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAddScreenshotUrl}
+                disabled={!newImageUrl.trim()}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded text-xs font-semibold cursor-pointer"
+              >
+                Add Link
+              </button>
+            </div>
+          </div>
+
+          {/* Section 6: Mindset, Trade Notes & Retrospective */}
+          <div className="bg-[#090d14] border border-slate-800 rounded-lg p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <Brain className="w-3.5 h-3.5 text-purple-400" />
+              <span>Trader Psychology & Post-Trade Retrospective</span>
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Psychological State</label>
+                <select
+                  value={mindset}
+                  onChange={(e) => setMindset(e.target.value as MindsetState)}
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                >
+                  <option value="Calm & Objective">Calm & Objective</option>
+                  <option value="Focused">Focused</option>
+                  <option value="Hesitant">Hesitant (Second Guessing)</option>
+                  <option value="FOMO / Rushed">FOMO / Rushed (Fear of Missing Out)</option>
+                  <option value="Revenge Bias">Revenge Bias (After a Loss)</option>
+                </select>
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Lessons Learned / Feedback Loop</label>
+                <input
+                  type="text"
+                  value={lessonsLearned}
+                  onChange={(e) => setLessonsLearned(e.target.value)}
+                  placeholder="e.g. Waiting for the London sweep prevented an early stop-out."
+                  className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Trade Notes & Execution Context</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Describe setup confluence, Asian range sweep, displacement candle quality, liquidity targets..."
+                className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Gate Violation & Override Reason Panel */}
+          {gateError && (
+            <div role="alert" className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/40 space-y-3 text-xs font-mono">
+              <div className="flex items-start gap-2 text-rose-300">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                <span>{gateError}</span>
+              </div>
+              {!editingTrade && (
+                <div className="space-y-1.5 pt-2 border-t border-rose-500/20">
+                  <label className="block text-[11px] text-amber-300 font-semibold">
+                    Override Reason (required to log despite overridable gate violation)
+                  </label>
+                  <input
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Enter mandatory non-empty reason for audit log..."
+                    className="w-full bg-black/50 border border-amber-400/40 rounded-lg p-2 text-slate-200 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer Save Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={closeTradeModal}
+              className="px-5 py-2.5 text-xs font-semibold text-slate-400 hover:text-white rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition-all cursor-pointer"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              className="px-7 py-2.5 text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 rounded-xl transition-all cursor-pointer shadow-[0_0_20px_rgba(245,158,11,0.35)] active:scale-95"
+            >
+              {editingTrade
+                ? 'Update Trade Setup'
+                : gateError && overrideReason.trim()
+                ? 'Override & Save Trade'
+                : 'Save & Sync Trade'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

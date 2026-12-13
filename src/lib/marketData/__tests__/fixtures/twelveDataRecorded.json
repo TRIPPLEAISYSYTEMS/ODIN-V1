@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "symbol": "EUR/USD",
+    "interval": "5min",
+    "exchange_timezone": "UTC",
+    "currency_base": "Euro",
+    "currency_quote": "US Dollar",
+    "type": "Physical Currency"
+  },
+  "values": [
+    {
+      "datetime": "2026-01-15 10:15:00",
+      "open": "1.10120",
+      "high": "1.10180",
+      "low": "1.10100",
+      "close": "1.10150",
+      "volume": "142"
+    },
+    {
+      "datetime": "2026-01-15 10:10:00",
+      "open": "1.10080",
+      "high": "1.10130",
+      "low": "1.10060",
+      "close": "1.10120",
+      "volume": "125"
+    },
+    {
+      "datetime": "2026-01-15 10:05:00",
+      "open": "1.10050",
+      "high": "1.10090",
+      "low": "1.10030",
+      "close": "1.10080",
+      "volume": "118"
+    },
+    {
+      "datetime": "2026-01-15 10:00:00",
+      "open": "1.10000",
+      "high": "1.10060",
+      "low": "1.09990",
+      "close": "1.10050",
+      "volume": "160"
+    }
+  ],
+  "status": "ok"
+}

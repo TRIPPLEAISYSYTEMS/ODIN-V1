@@ -1,0 +1,646 @@
+import React, { useState, useMemo } from 'react';
+import { useTrading } from '../context/TradingContext';
+import { Trade, Pair, TradeStatus } from '../types/trade';
+import {
+  Search,
+  PlusCircle,
+  Download,
+  Upload,
+  Eye,
+  Trash2,
+  Edit2,
+  CheckCircle2,
+  XCircle,
+  Layers,
+  LayoutGrid,
+  List,
+  Sparkles,
+  Zap,
+  Check,
+  Database,
+  ShieldCheck,
+} from 'lucide-react';
+import { OdinSigil } from './OdinSigil';
+import { ImportBackupModal } from './ImportBackupModal';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ResolvedMediaImage } from './MediaElements';
+import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
+import type { ImportPreview } from '../lib/importExport';
+
+export const JournalView: React.FC = () => {
+  const {
+    trades,
+    openCreateTradeModal,
+    openEditTradeModal,
+    deleteTrade,
+    openScreenshotModal,
+    exportCSV,
+    exportJSON,
+    previewImportJSON,
+    importJSON,
+    autoLogTradeOutcome,
+    availablePairs,
+    user,
+    openAuthModal,
+    accountEquity,
+    activeAccount,
+    settings,
+    defaultRiskPercent,
+    metrics,
+  } = useTrading();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [selectedPair, setSelectedPair] = useState<string>('ALL');
+  const [selectedType, setSelectedType] = useState<'ALL' | 'LIVE' | 'BACKTEST'>('ALL');
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
+  const [autoLogMessage, setAutoLogMessage] = useState<string | null>(null);
+  const [confirmDeleteTrade, setConfirmDeleteTrade] = useState<Trade | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ file: File; preview: ImportPreview } | null>(null);
+
+  const openTradesCount = useMemo(() => trades.filter((t) => t.status === 'OPEN').length, [trades]);
+
+  const filteredTrades = useMemo(() => {
+    return trades.filter((t) => {
+      if (selectedStatus !== 'ALL' && t.status !== selectedStatus) return false;
+      if (selectedPair !== 'ALL' && t.pair !== selectedPair) return false;
+      if (selectedType === 'LIVE' && t.isBacktest) return false;
+      if (selectedType === 'BACKTEST' && !t.isBacktest) return false;
+
+      if (searchQuery.trim()) {
+        const query = searchQuery.toLowerCase();
+        const inPair = t.pair.toLowerCase().includes(query);
+        const inNotes = (t.notes || '').toLowerCase().includes(query);
+        const inPoi = t.poiType.toLowerCase().includes(query);
+        const inTags = (t.tags || []).some((tag) => tag.toLowerCase().includes(query));
+        const inLessons = (t.lessonsLearned || '').toLowerCase().includes(query);
+        if (!inPair && !inNotes && !inPoi && !inTags && !inLessons) return false;
+      }
+
+      return true;
+    });
+  }, [trades, selectedStatus, selectedPair, selectedType, searchQuery]);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) {
+      try {
+        const preview = await previewImportJSON(file);
+        setPendingImport({ file, preview });
+      } catch (err: any) {
+        setAutoLogMessage(`Import error: ${err?.message || err}`);
+      }
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Journal Header Bar */}
+      <div className="glass-tile rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <h1 className="text-sm sm:text-base font-bold text-white tracking-wide uppercase flex items-center gap-2.5">
+            <OdinSigil size="sm" className="border border-amber-400/40 shrink-0" />
+            <span>ODIN Trade Journal & Execution Log</span>
+          </h1>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Documenting setups, entry confluences, screenshots, rule adherence, and automated outcome execution logs
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto scroll-strip max-w-full pb-1 sm:pb-0 sm:flex-wrap">
+          {/* View Mode Toggle */}
+          <div className="inline-flex rounded-xl bg-black/40 p-0.5 border border-white/10 backdrop-blur-md shrink-0">
+            <button
+              onClick={() => setViewMode('table')}
+              className={`p-2 rounded-lg cursor-pointer transition-all ${
+                viewMode === 'table' ? 'bg-white/15 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+              }`}
+              title="Table View"
+            >
+              <List className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setViewMode('cards')}
+              className={`p-2 rounded-lg cursor-pointer transition-all ${
+                viewMode === 'cards' ? 'bg-white/15 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+              }`}
+              title="Visual Cards View"
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+          </div>
+
+          <button
+            onClick={() => openCreateTradeModal()}
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs rounded-xl shadow-[0_0_15px_rgba(245,158,11,0.35)] transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>New Trade</span>
+          </button>
+
+          <button
+            onClick={exportCSV}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5 text-amber-400" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const report = runFullSystemAudit(trades, activeAccount, settings, metrics);
+              downloadAuditReport(report);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="Download full system verification audit report"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+            <span>Audit Report</span>
+          </button>
+
+          <label className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0">
+            <Upload className="w-3.5 h-3.5 text-amber-400" />
+            <span>Import JSON</span>
+            <input type="file" accept=".json" onChange={handleFileUpload} className="hidden" />
+          </label>
+
+          <button
+            onClick={openAuthModal}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title={user ? `Logged into Supabase PostgreSQL as ${user.email}` : 'Connect Supabase Cloud Database'}
+          >
+            <Database className={`w-3.5 h-3.5 ${user ? 'text-emerald-400' : 'text-amber-400'}`} />
+            <span>{user ? 'Cloud DB Active' : 'Cloud DB'}</span>
+          </button>
+        </div>
+      </div>
+
+      {pendingImport && (
+        <ImportBackupModal
+          file={pendingImport.file}
+          preview={pendingImport.preview}
+          existingCount={trades.length}
+          onConfirm={async (mode, confirmReplace) => {
+            const res = await importJSON(pendingImport.file, { mode, confirmReplace });
+            setAutoLogMessage(res.message);
+            setPendingImport(null);
+          }}
+          onClose={() => setPendingImport(null)}
+        />
+      )}
+
+      {autoLogMessage && (
+        <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/35 rounded-2xl flex items-center justify-between text-xs text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.15)] animate-fadeIn">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{autoLogMessage}</span>
+          </div>
+          <button
+            onClick={() => setAutoLogMessage(null)}
+            className="text-emerald-400 hover:text-white cursor-pointer text-xs"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Filter and Search Bar */}
+      <div className="glass-tile rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        {/* Search */}
+        <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
+          <Search className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search notes, tags, POI, lessons..."
+            className="w-full bg-black/40 border border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-200 text-xs backdrop-blur-md focus:outline-none focus:border-amber-400/50 shadow-inner"
+          />
+        </div>
+
+        {/* Status Filter */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-slate-400 font-mono text-[11px]">Status:</span>
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-slate-200 font-mono text-xs cursor-pointer focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
+          >
+            <option value="ALL">All Outcomes</option>
+            <option value="WIN">Wins Only</option>
+            <option value="LOSS">Losses Only</option>
+            <option value="BREAKEVEN">Breakeven Only</option>
+            <option value="OPEN">Open Only</option>
+          </select>
+        </div>
+
+        {/* Pair Filter */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-slate-400 font-mono text-[11px]">Pair:</span>
+          <select
+            value={selectedPair}
+            onChange={(e) => setSelectedPair(e.target.value)}
+            className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-slate-200 font-mono text-xs cursor-pointer focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
+          >
+            <option value="ALL">All Pairs / Metals</option>
+            {availablePairs.map((p) => (
+              <option key={p} value={p}>
+                {p} {p === 'XAU/USD' ? '(Gold)' : p === 'XAG/USD' ? '(Silver)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Dataset Type */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-slate-400 font-mono text-[11px]">Type:</span>
+          <select
+            value={selectedType}
+            onChange={(e) => setSelectedType(e.target.value as 'ALL' | 'LIVE' | 'BACKTEST')}
+            className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-slate-200 font-mono text-xs cursor-pointer focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
+          >
+            <option value="ALL">Live & Backtest</option>
+            <option value="LIVE">Live Trades Only</option>
+            <option value="BACKTEST">Backtests Only</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Trades Content: Table View vs Card View */}
+      {viewMode === 'table' ? (
+        <div className="glass-tile rounded-2xl overflow-hidden border border-white/[0.08]">
+          <div className="overflow-x-auto scroll-strip">
+            <table className="w-full min-w-[820px] text-xs text-left">
+              <thead className="bg-black/50 text-slate-400 font-mono border-b border-white/[0.08]">
+                <tr>
+                  <th className="py-3 px-3.5">Date / UTC</th>
+                  <th className="py-3 px-3.5">Pair / Dir</th>
+                  <th className="py-3 px-3.5">POI & Zone</th>
+                  <th className="py-3 px-3.5">TF</th>
+                  <th className="py-3 px-3.5 text-right">Entry / SL / TP</th>
+                  <th className="py-3 px-3.5 text-right">Plan RR</th>
+                  <th className="py-3 px-3.5 text-right">Result</th>
+                  <th className="py-3 px-3.5 text-right">PnL ($)</th>
+                  <th className="py-3 px-3.5 text-center">Rules (10)</th>
+                  <th className="py-3 px-3.5 text-center">Screenshots</th>
+                  <th className="py-3 px-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] font-mono">
+                {filteredTrades.map((t) => (
+                  <tr
+                    key={t.id}
+                    onClick={() => openEditTradeModal(t)}
+                    className="hover:bg-white/[0.04] hover:shadow-[0_0_20px_rgba(245,158,11,0.08)] cursor-pointer transition-all"
+                  >
+                    <td className="py-2.5 px-3 text-slate-300">
+                      <div>{t.date}</div>
+                      <div className="text-[10px] text-slate-500">
+                        {t.timeUTC} UTC · {t.isBacktest ? 'Backtest' : 'Live'}
+                      </div>
+                    </td>
+
+                    <td className="py-2.5 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`font-bold ${
+                            t.direction === 'BUY' ? 'text-emerald-400' : 'text-blue-400'
+                          }`}
+                        >
+                          {t.direction}
+                        </span>
+                        <span className="font-semibold text-white">{t.pair}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500">{t.htfBias} Bias</div>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-slate-300">
+                      <div>{t.poiType}</div>
+                      <div className="text-[10px] text-slate-500">{t.zone}</div>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-slate-400">
+                      <div>LTF: {t.timeframeLTF}</div>
+                      <div className="text-[10px] text-slate-500">MTF: {t.timeframeMTF}</div>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-300">
+                      <div>{t.entryPrice.toFixed(4)}</div>
+                      <div className="text-[10px] text-slate-500">
+                        SL: {t.stopLossPrice.toFixed(4)} · TP: {t.takeProfitPrice.toFixed(4)}
+                      </div>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right text-slate-200 tabular-nums">
+                      {t.projectedRR.toFixed(2)}R
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right">
+                      {t.status === 'OPEN' ? (
+                        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              autoLogTradeOutcome(t.id, 'WIN');
+                              setAutoLogMessage(`Auto-logged Take Profit WIN for ${t.pair} into journal!`);
+                              setTimeout(() => setAutoLogMessage(null), 4500);
+                            }}
+                            className="px-2 py-0.5 text-[10px] bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 font-bold rounded-lg border border-emerald-500/40 cursor-pointer shadow-sm transition-all"
+                            title="Auto-Log Win (Hit Target Profit)"
+                          >
+                            +TP
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              autoLogTradeOutcome(t.id, 'LOSS');
+                              setAutoLogMessage(`Auto-logged Stop Loss for ${t.pair} into journal!`);
+                              setTimeout(() => setAutoLogMessage(null), 4500);
+                            }}
+                            className="px-2 py-0.5 text-[10px] bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 font-bold rounded-lg border border-rose-500/40 cursor-pointer shadow-sm transition-all"
+                            title="Auto-Log Loss (Hit Stop Loss)"
+                          >
+                            -SL
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              autoLogTradeOutcome(t.id, 'BREAKEVEN');
+                              setAutoLogMessage(`Auto-logged Breakeven for ${t.pair} into journal!`);
+                              setTimeout(() => setAutoLogMessage(null), 4500);
+                            }}
+                            className="px-1.5 py-0.5 text-[10px] bg-slate-700/50 hover:bg-slate-700/75 text-slate-300 font-semibold rounded-lg border border-white/10 cursor-pointer transition-all"
+                            title="Auto-Log Breakeven Exit"
+                          >
+                            BE
+                          </button>
+                        </div>
+                      ) : (
+                        <div>
+                          <span
+                            className={`font-bold tabular-nums ${
+                              t.status === 'WIN'
+                                ? 'text-emerald-400'
+                                : t.status === 'LOSS'
+                                ? 'text-rose-400'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {t.status === 'WIN' ? `+${t.realizedR}R` : t.status === 'LOSS' ? '-1.0R' : '0R'}
+                          </span>
+                          {(t.notes || '').includes('[AUTO-LOGGED') && (
+                            <span className="block text-[9px] text-emerald-400/90 font-mono tracking-tighter">
+                              ✓ Auto-Logged
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
+
+                    <td
+                      className={`py-2.5 px-3 text-right tabular-nums font-semibold ${
+                        (t.pnlUSD || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {(t.pnlUSD || 0) >= 0
+                        ? `+$${Math.abs(t.pnlUSD || 0).toLocaleString()}`
+                        : `-$${Math.abs(t.pnlUSD || 0).toLocaleString()}`}
+                    </td>
+
+                    <td className="py-2.5 px-3 text-center">
+                      <span
+                        className={`font-bold tabular-nums ${
+                          t.ruleComplianceScore === 10
+                            ? 'text-emerald-400'
+                            : t.ruleComplianceScore >= 8
+                            ? 'text-amber-400'
+                            : 'text-rose-400'
+                        }`}
+                      >
+                        {t.ruleComplianceScore}/10
+                      </span>
+                    </td>
+
+                    <td className="py-2.5 px-3 text-center">
+                      {t.screenshots && t.screenshots.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openScreenshotModal(t.screenshots[0]);
+                          }}
+                          className="text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{t.screenshots.length}</span>
+                        </button>
+                      ) : (
+                        <span className="text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    <td className="py-2.5 px-3 text-right">
+                      <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          aria-label={`Edit trade ${t.pair} (${t.date})`}
+                          onClick={() => openEditTradeModal(t)}
+                          className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+                          title="Edit Trade"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete trade ${t.pair} (${t.date})`}
+                          onClick={() => setConfirmDeleteTrade(t)}
+                          className="p-1 text-slate-400 hover:text-rose-400 rounded hover:bg-slate-700/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+                          title="Delete Trade"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        /* Visual Cards View */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredTrades.map((t) => (
+            <div
+              key={t.id}
+              onClick={() => openEditTradeModal(t)}
+              className="glass-tile rounded-2xl p-5 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08] text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`font-bold font-mono px-2 py-0.5 rounded-lg text-xs ${
+                        t.direction === 'BUY'
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                      }`}
+                    >
+                      {t.direction}
+                    </span>
+                    <span className="font-bold text-white text-sm">{t.pair}</span>
+                    <span className="text-slate-500 font-mono text-[11px]">
+                      {t.timeframeLTF}
+                    </span>
+                  </div>
+
+                  {t.status === 'OPEN' ? (
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          autoLogTradeOutcome(t.id, 'WIN');
+                          setAutoLogMessage(`Auto-logged Take Profit WIN for ${t.pair} into journal!`);
+                          setTimeout(() => setAutoLogMessage(null), 4500);
+                        }}
+                        className="px-2 py-0.5 text-[10px] bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 font-bold rounded-lg border border-emerald-500/40 cursor-pointer transition-all"
+                        title="Auto-Log Win"
+                      >
+                        +TP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          autoLogTradeOutcome(t.id, 'LOSS');
+                          setAutoLogMessage(`Auto-logged Stop Loss for ${t.pair} into journal!`);
+                          setTimeout(() => setAutoLogMessage(null), 4500);
+                        }}
+                        className="px-2 py-0.5 text-[10px] bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 font-bold rounded-lg border border-rose-500/40 cursor-pointer transition-all"
+                        title="Auto-Log Loss"
+                      >
+                        -SL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          autoLogTradeOutcome(t.id, 'BREAKEVEN');
+                          setAutoLogMessage(`Auto-logged Breakeven for ${t.pair} into journal!`);
+                          setTimeout(() => setAutoLogMessage(null), 4500);
+                        }}
+                        className="px-1.5 py-0.5 text-[10px] bg-slate-700/50 hover:bg-slate-700/75 text-slate-300 font-semibold rounded-lg border border-white/10 cursor-pointer transition-all"
+                        title="Auto-Log Breakeven"
+                      >
+                        BE
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-right">
+                      <span
+                        className={`font-bold font-mono text-sm tabular-nums ${
+                          t.status === 'WIN'
+                            ? 'text-emerald-400'
+                            : t.status === 'LOSS'
+                            ? 'text-rose-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {t.status === 'WIN' ? `+${t.realizedR}R` : t.status === 'LOSS' ? '-1.0R' : 'BE'}
+                      </span>
+                      {(t.notes || '').includes('[AUTO-LOGGED') && (
+                        <span className="block text-[9px] text-emerald-400/90 font-mono tracking-tighter">
+                          ✓ Auto-Logged
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-400 my-3">
+                  <div>
+                    <span className="text-slate-500 block">POI / Zone</span>
+                    <span className="text-slate-200 font-medium">{t.poiType} ({t.zone})</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Date / UTC</span>
+                    <span className="text-slate-200">{t.date} {t.timeUTC}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Planned RR</span>
+                    <span className="text-slate-200">{t.projectedRR}R</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Rule Score</span>
+                    <span
+                      className={
+                        t.ruleComplianceScore === 10
+                          ? 'text-emerald-400 font-bold'
+                          : t.ruleComplianceScore >= 8
+                          ? 'text-amber-400'
+                          : 'text-rose-400'
+                      }
+                    >
+                      {t.ruleComplianceScore}/10 Rules Met
+                    </span>
+                  </div>
+                </div>
+
+                {t.notes && (
+                  <p className="text-xs text-slate-300 line-clamp-2 italic mb-3 bg-[#090d14] p-2 rounded border border-slate-800/80">
+                    "{t.notes}"
+                  </p>
+                )}
+
+                {/* Screenshot Preview */}
+                {t.screenshots && t.screenshots.length > 0 && (
+                  <div
+                    className="relative rounded overflow-hidden border border-slate-800 group h-36 bg-slate-950 mb-3"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openScreenshotModal(t.screenshots[0]);
+                    }}
+                  >
+                    <ResolvedMediaImage
+                      src={t.screenshots[0].url}
+                      alt={t.screenshots[0].label}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2 justify-between">
+                      <span className="text-[11px] font-mono text-white font-medium">
+                        {t.screenshots[0].label}
+                      </span>
+                      <span className="text-[10px] text-emerald-400 bg-black/60 px-1.5 py-0.5 rounded">
+                        View ({t.screenshots.length})
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400 font-mono">
+                <span>P&L: <strong className={t.pnlUSD && t.pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                  {t.pnlUSD && t.pnlUSD >= 0 ? `+$${t.pnlUSD}` : `-$${Math.abs(t.pnlUSD || 0)}`}
+                </strong></span>
+                <span className="text-slate-500">{t.mindset}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDeleteTrade)}
+        title="Delete Trade Entry"
+        message={confirmDeleteTrade ? `Delete trade ${confirmDeleteTrade.pair} (${confirmDeleteTrade.date})?` : ''}
+        confirmLabel="Delete Trade"
+        onCancel={() => setConfirmDeleteTrade(null)}
+        onConfirm={() => {
+          if (confirmDeleteTrade) {
+            deleteTrade(confirmDeleteTrade.id);
+          }
+          setConfirmDeleteTrade(null);
+        }}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,53 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "[{\"id\":\"news-reuters-1\",\"originalHeadline\":\"Gold edges higher as Treasury yields soften ahead of Fed minutes\",\"publisher\":\"Reuters\",\"sourceUrl\":\"https://www.reuters.com/markets/commodities/gold-yields-2026\",\"publishedAt\":\"2026-11-15T08:00:00Z\",\"impact\":\"HIGH\",\"directionalBias\":\"Bullish XAU/USD\",\"aiAnalysis\":\"Lower real yields support non-yielding bullion.\",\"affectedAssets\":[\"XAU/USD\"]},{\"id\":\"news-bloomberg-2\",\"originalHeadline\":\"Dollar holds steady after Eurozone PMI surprise\",\"publisher\":\"Bloomberg\",\"sourceUrl\":\"https://www.bloomberg.com/news/articles/eurusd-pmi-2026\",\"publishedAt\":\"2026-11-15T07:45:00Z\",\"impact\":\"MEDIUM\",\"directionalBias\":\"Neutral EUR/USD\",\"aiAnalysis\":\"EUR/USD consolidates near Asian highs.\",\"affectedAssets\":[\"EUR/USD\"]},{\"id\":\"news-fake-3\",\"originalHeadline\":\"Secret emergency Fed rate cut announced\",\"publisher\":\"Fabricated Wire\",\"sourceUrl\":\"https://fabricated-ai-news.invalid/fed-cut\",\"publishedAt\":\"2026-11-15T08:10:00Z\",\"impact\":\"HIGH\",\"directionalBias\":\"Bearish USD\",\"aiAnalysis\":\"Unverified rumor claim.\",\"affectedAssets\":[\"EUR/USD\",\"XAU/USD\"]}]"
+          }
+        ]
+      },
+      "groundingMetadata": {
+        "webSearchQueries": [
+          "Forex Gold XAU/USD central bank news today"
+        ],
+        "groundingChunks": [
+          {
+            "web": {
+              "uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH_reuters_chunk_001",
+              "title": "reuters.com"
+            }
+          },
+          {
+            "web": {
+              "uri": "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQH_bloomberg_redirect_002",
+              "title": "Market Wrap Article"
+            }
+          }
+        ],
+        "groundingSupports": [
+          {
+            "segment": {
+              "startIndex": 0,
+              "endIndex": 180,
+              "text": "Gold edges higher as Treasury yields soften"
+            },
+            "groundingChunkIndices": [0],
+            "confidenceScores": [0.95]
+          },
+          {
+            "segment": {
+              "startIndex": 181,
+              "endIndex": 360,
+              "text": "Dollar holds steady after Eurozone PMI surprise"
+            },
+            "groundingChunkIndices": [1],
+            "confidenceScores": [0.91]
+          }
+        ]
+      }
+    }
+  ]
+}

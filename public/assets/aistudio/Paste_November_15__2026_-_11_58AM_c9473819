@@ -1,0 +1,339 @@
+ODIN Master Fix Protocol (v7): Every Remaining Issue, Phased Like a Surgical Plan
+For a seasoned surgeon: you do not need the how, you need the chart, the indications, the limits and the exit criteria · November 14, 2026
+How to use. Run one phase per session. After each phase, upload the resulting zip and the reports/ file for audit before starting the next. Paste only the Operating Protocol plus the one phase you are running. Each phase is self-contained.
+The chart (state of the patient, current workspace)
+• tsc clean. 19 test files / 117 tests pass. Coverage 70% overall, 85.6% lines in engine.ts. Build main chunk 714.25 kB. npm ci --dry-run exits 0. No bun.lock. The PWA/Electron work was reverted by an earlier session and is out of scope (a separate project if you ever want it).
+• Tripwire hashes of the files that matter (SHA-256), taken from the audited workspace:
+b7c7c8d2b6ea09c213ec6382819804a82b3a8326d2d72305a1fbd61f458e565c  index.html
+5fdf438a33f93947b0dd3817fdd43f13dbd1ce3806198123d2e13a12dd049757  vite.config.ts
+036c96d25fbdff05768f5abcc146c7c1174b2f789dff33849d4a2b50dd95ac33  package.json
+6f21cff9fc4cd29de66ba7b8562fbce6b921129dbc57ff1f71bc82dd5a469d09  package-lock.json
+48a3bcaad6a0d7d42462e8599507512f9054713af9d1d31324cc200a61795db8  FEATURES.md
+0179a5f9b87406fc9338dc3dc0f9b1bedf0fd79fe1654b89d2e2c988533b5434  src/lib/backtest/engine.ts
+• Critical new finding (ran): on USD/JPY with a 1 pip spread and 7.52 lots, the engine charges $7,520 spread cost (correct is about $50). The cost is computed in yen and treated as dollars, so a +$999 winner becomes a -$6,521 loser. Every non-USD-quote pair is affected.
+THE OPERATING PROTOCOL (applies to every phase)
+1. Pre-op (verify the anatomy before the first cut).
+• Run the tripwire check: sha256sum the files the phase lists and compare. For every phase after Phase 0, also run sha256sum -c reports/manifest-<latest>.sha256 and require every line to say OK. Any mismatch means the workspace changed between phases: STOP and report which files, do not proceed.
+• Run npx tsc --noEmit, npx vitest run --coverage, npx vite build, npm ci --dry-run; echo "exit=$?". Record the test counts, the main chunk size, and the exit code. They must match the phase's Pre-op chart.
+• Take the snapshot and install the scope script:
+mkdir -p /tmp/odin7_before
+tar cf - --exclude=./node_modules --exclude=./dist --exclude=./coverage --exclude=./.git . | (cd /tmp/odin7_before && tar xf -)
+find . -path ./node_modules -prune -o -path ./dist -prune -o -path ./coverage -prune -o -path ./.git -prune -o -type f -print | sed 's#^\./##' | sort | xargs sha256sum > /tmp/odin7_manifest_before.txt
+cat > /tmp/scope_check_v7.sh <<'EOF'
+#!/bin/sh
+cd "$1" || exit 1
+find . -path ./node_modules -prune -o -path ./dist -prune -o -path ./coverage -prune -o -path ./.git -prune -o -type f -print | sed 's#^\./##' | sort | xargs sha256sum > /tmp/odin7_manifest_now.txt
+diff /tmp/odin7_manifest_before.txt /tmp/odin7_manifest_now.txt | grep '^[<>]' | awk '{print $3}' | sort -u
+EOF
+chmod +x /tmp/scope_check_v7.sh
+2. Incision discipline.
+• Touch only the phase's allowed scope. Smallest diff that satisfies the acceptance tests. No reformatting, no drive-by fixes, no renames, no new dependencies unless the phase names them.
+• Never edit an existing test except where the phase names it. New tests go in new files.
+• Do not widen a function signature or a type beyond what the phase requires, and keep every public name stable.
+3. Evidence first. For every defect, write the failing test, run it, and paste the failure (it must fail for the stated reason). Then fix. Where the phase gives a numeric expectation, derive it by hand in the report before trusting the code. If code and hand-derivation disagree, the code is wrong until you can show otherwise.
+4. Contraindications (stop and report, do not improvise).
+• A tripwire hash, manifest line, or text anchor does not match.
+• A test you did not touch fails.
+• The scope check lists a path outside the allowed scope (restore or delete it, and report it).
+• The main chunk moves by more than 20 kB, or a new build warning appears.
+• Three honest attempts have not fixed your own mistake.
+5. Post-op (before you declare the phase done). tsc clean; full vitest run green; vite build clean; npm ci --dry-run exit 0; package.json and package-lock.json unchanged unless the phase says otherwise; scope check lists only allowed paths; docs updated only for what is now true and tested.
+6. Platform noise. The environment sometimes recreates bun.lock or attaches pasted prompts under public/. Never delete or rely on them. List them under Platform or unexpected changes and move on.
+7. The report and the manifest (mandatory).
+• Write reports/<YYYY-MM-DD>-v7-phase-<N>-<slug>.md at the repo root (never in public/, src/, dist/) with these sections, in this order: Pre-op check, Commands and output (pasted verbatim), Step table, Hand-derived expectations (for numeric specs), Build numbers (main chunk, warnings), Deviations (write None only if the scope check proves it), Platform or unexpected changes, Problems found but not fixed.
+• Then write reports/manifest-<YYYY-MM-DD>-v7-phase-<N>.sha256:
+find . -path ./node_modules -prune -o -path ./dist -prune -o -path ./coverage -prune -o -path ./.git -prune -o -path ./reports -prune -o -type f -print | sed 's#^\./##' | sort | xargs sha256sum > reports/manifest-<YYYY-MM-DD>-v7-phase-<N>.sha256
+8. Truth in labeling. Docs may claim only what is implemented and tested. When a phase lands a feature, update FEATURES.md for that feature in the same phase. When it leaves a limit, state the limit.
+THE ISSUE REGISTER
+Evidence tags: ran = reproduced in this workspace; read = confirmed in the code; re-verify = found in an earlier audit, confirm at pre-op before relying on it.
+ID
+Severity
+Finding
+Evidence
+Phase
+D1
+High
+ODIN_OVERVIEW.md claims tick-level data, "cryptographic" hash, trailing-drawdown gates, live warnings, trailing-stop handling and verifiable performance proof, none of which exist
+read
+0
+D2
+Medium
+No baseline manifest; changes between sessions are invisible
+read
+0
+D3
+Medium
+SYSTEM_STATE_RECORD.md status claims are not backed by a run
+re-verify
+0
+B1
+High
+autoLogTradeOutcome returns null; the post-update cloud write is skipped (result read after a lazy state updater)
+ran
+1
+B2
+High
+Withdrawing 500,000 from a 61,000 account gives equity -439,000
+ran
+1
+B3
+High
+The account customizer's current-balance field is silently ignored (equity stayed -439,000 after setting 123,456)
+ran
+1
+B4
+High
+Gates read a stale trade list: 5 losses in one tick were all saved with a cap of 3
+ran
+1
+B5
+Medium
+riskGate has no total or trailing drawdown gate, no news gate, no override path (backdating says "requires explicit override" but none exists)
+read
+1
+B6
+Medium
+Import is replace-only, no merge
+re-verify
+1
+A1
+Critical
+Spread cost charged in quote currency as USD: USD/JPY 1 pip spread, 7.52 lots = $7,520 instead of about $50
+ran
+2
+A2
+High
+Cross-pair pip value wrong: GBP/JPY 5.263 (correct 6.667 at USDJPY 150), EUR/GBP 11.765 (12.70 at GBPUSD 1.27), EUR/CAD 6.667 (7.35 at USDCAD 1.36)
+ran
+2
+A3
+High
+Prop mode: propPass only means "no breach"; profit target, minimum days and trailing flag are ignored; open positions are not closed at a breach
+ran
+2
+A4
+Medium
+sameBarResolution: 'lowerTimeframe' silently behaves as stopFirst
+ran
+2
+A5
+Medium
+maxTradesPerDay is counted per instrument, not per account (cap 1 with 2 instruments gave 2 trades)
+ran
+2
+S1
+High
+trust proxy hardcoded to 1; per-IP rate limit evadable by spoofed forwarding headers when exposed directly
+read
+3
+S2
+Medium
+Stale default model ids (claude-3-5-sonnet-20241022, anthropic/claude-3.5-sonnet)
+read
+3
+S3
+Medium
+News verification matches the item host against grounding URIs; Gemini grounding URIs are redirect links, so items likely never verify
+read, re-verify
+3
+S4
+Medium
+Server-key fallback is implicit; market endpoints lack input validation and range caps
+read
+3
+P1
+High
+Providers cap at 5,000 bars per call with no pagination; ranges are silently truncated
+read
+4
+P2
+Medium
+Server cache is in-memory for 5 minutes; no month-chunk cache, no IndexedDB candle cache
+read
+4
+P3
+Medium
+resampleCandles is unused; htfTrend filter and higher-timeframe context do not exist; no news-filter CSV
+read
+4
+C1
+High
+user_settings upsert writes columns that do not exist (default_risk_percent, active_pairs, ...); the whole upsert is rejected
+read
+5
+C2
+High
+poi_type CHECK rejects 'Liquidity Pool'; account_id/strategy_id are UUID foreign keys but app ids are text
+read
+5
+C3
+Medium
+No user_instruments or backtest_runs tables; cloud reads default missing fields
+read
+5
+L1
+Medium
+Engine runs on the main thread; no progress or cancel
+read
+6
+L2
+Medium
+No Sharpe/Sortino, monthly heatmap, Monte Carlo, walk-forward, sweep, compare runs, builder UI, chart replay
+read
+6
+L3
+Medium
+Unsupported by design and rejected: real liquidity sweep, order block, structure stops, trailing stops, stop orders
+read
+6
+F1
+High
+Alerts never evaluate (isTriggered is only ever set false); the webhook test prints "Simulated webhook logged" on failure
+read
+7
+F2
+High
+Economic calendar is 12 dateless events that repeat every day
+read
+7
+F3
+High
+Chart canvas draws generated candles (watermarked as simulated)
+read
+7
+F4
+Medium
+Compliance is self-ticked ("select all"); session is never set on a trade
+read
+7
+F5
+Medium
+BreakdownCharts hardcodes 7 pairs; equity curve ignores cash flows; two settings UIs (827 and 1,238 lines); timezone and rolloverHour are accepted but unused
+read
+7
+H1
+Medium
+0 aria-labels; no Dockerfile; CI runs coverage but enforces no threshold; vite.config.ts __dirname warning; screenshots stored as base64 in localStorage
+read
+8
+PHASE 0: Truth in labeling and the first baseline
+Indications: D1, D2, D3. Complexity: low. Risk: none (documents and reports only).
+Pre-op chart: tripwire hashes above all match. tsc clean, 19 files / 117 tests, main chunk about 714 kB, npm ci --dry-run exit 0.
+Allowed scope: ODIN_OVERVIEW.md, SYSTEM_STATE_RECORD.md, README.md, FEATURES.md (wording only), and reports/. No code, test, config or package change.
+Procedure:
+1.  Read ODIN_OVERVIEW.md, SYSTEM_STATE_RECORD.md and README.md completely. In the report, build a claim table: each factual claim, its file and line, and a verdict (true, false, unverified) with the evidence (a file and line, or a command and its output). Starting points from my scan: lines 7, 9, 19, 20, 28, 37-39, 50, 55, 86, 89 of ODIN_OVERVIEW.md.
+2.  Correct only false or unverified claims. Known false today: tick-level data (candle data only); "cryptographic" hash (it is a non-cryptographic 53-bit hash); "maximum total/trailing drawdown gates" (live gates cover daily loss, trade count and backdating; total and trailing drawdown exist only inside backtest prop mode, partially); trailing-stop behavior (trailing stops are not supported); "real-time warning systems"; "verifiable performance proof"; liquidity sweeps as an engine feature (the detector exists in the library but the engine rejects sweep entries); "hard daily loss caps with 00:00 UTC resets" in the live app. Keep true claims.
+3.  SYSTEM_STATE_RECORD.md: replace any health or verification statement with a dated, test-backed statement (the pre-op command output) or remove it.
+4.  Write the report and the first baseline manifest per Protocol 7 (reports/manifest-<date>-v7-phase-0.sha256).
+Acceptance: claim table complete; the scope check lists only the allowed documents plus the two files in reports/; code, tests, config and lockfiles byte-identical; tests still 19 / 117.
+PHASE 1: Money and the gates
+Indications: B1 to B6. Complexity: medium. Risk: moderate (state management and balances).
+Pre-op chart: Phase 0 manifest verifies OK. 19 files / 117 tests, main chunk about 714 kB.
+Allowed scope: src/context/TradingContext.tsx, src/lib/riskGate.ts, src/lib/ledger.ts, src/lib/importExport.ts, src/types/trade.ts (additive fields only), the cash-flow and account-customizer components, new test files, FEATURES.md, reports/. Locate the components with grep -rn "withdrawCash\|updateAccount" src.
+Reproductions to turn into failing tests first (all ran):
+• autoLogTradeOutcome(id, 'WIN') returns null although the trade is updated.
+• A fresh 50,000 account: deposit 10,000, then withdraw 500,000 leaves equity -439,000 in the probe (after a +1,000 win).
+• updateAccount(id, { currentBalance: 123456 }) leaves equity unchanged.
+• Five losing trades added in a single tick are all saved with maxDailyLosses 3.
+Required outcomes:
+1.  Updater purity. updateTrade and autoLogTradeOutcome compute the merged trade outside any state updater, then set state, then write IndexedDB and Supabase exactly once. Both return the merged trade. Test with a mocked Supabase client that the cloud update is called once with the merged record.
+2.  Cash flow integrity. A withdrawal larger than the derived balance is rejected with an error result and changes no state. A deposit must be a finite number greater than 0. The customizer's current-balance edit becomes a balance-adjustment transaction (reason manual adjustment), so derived equity equals the entered value and the adjustment appears in the transaction history.
+3.  Gates see current state. addTrade evaluates gates against a synchronously updated reference of the latest trades. Five losses in one tick with a cap of 3 save exactly three and reject two, each rejection carrying its violation text.
+4.  Gate completeness. Add total drawdown and trailing drawdown gates (prop configuration, same definitions as Phase 2, section A3), and a real override path: a gate violation may be overridden only with a non-empty reason, stored on the trade as gateOverrides (an array of rule, reason, timestamp). Backdating beyond 7 days uses the same path. The news-blackout gate is a hook that returns no violation until Phase 7 supplies a calendar.
+5.  Import. Offer Merge or Replace with a count preview (new, duplicate by id, invalid). Replace requires an explicit confirmation. Invalid rows are reported, never silently dropped.
+Acceptance tests (hand-derive and record the arithmetic):
+• 50,000 start; deposit 10,000 gives 60,000. Withdraw 70,000 is rejected and equity stays 60,000. Withdraw 10,000 gives 50,000.
+• Set balance to 123,456 gives equity 123,456 and exactly one adjustment transaction of +73,456 (from 50,000).
+• Same-tick five losses: 3 saved, 2 rejected.
+• Override: a gate violation with an empty reason is rejected; with a reason it is saved and gateOverrides has one entry.
+• Trailing drawdown: initial 50,000, limit 2%, peak 51,000, so the trailing floor is 49,980; equity 49,900 violates, equity 50,000 does not. Static floor with the same inputs is 49,000.
+Contraindications specific to this phase: do not change the ledger's derivation formula (initial + closed live P&L + cash flows); do not touch backtest code.
+Exit criteria: all acceptance tests pass; existing tests unchanged and green; FEATURES.md updated for the new gates and import options only.
+PHASE 2: Engine correctness (the money maths)
+Indications: A1 to A5. Complexity: medium to high. Risk: high (numbers are the product).
+Pre-op chart: manifest OK. 19 files / 117 tests, engine line coverage 85.6%.
+Allowed scope: src/lib/backtest/engine.ts, src/lib/backtest/validateStrictStrategy.ts and validateStrategy.ts (only for the rules below), the run-config types, new test files, FEATURES.md, reports/. Do not touch BacktestingView.tsx (UI wiring is Phase 4 and 6), providers, or the context.
+A1. Spread cost units (critical). Spread cost per row must be spreadPips x pipValueUSD x lots using the same pip value as P&L. Reproduction (ran): USD/JPY, 1 pip spread, 7.52 lots gives costsUSD 7,520; expected about 50.03 (1 x 6.6535 x 7.52). Acceptance: the same fixture produces a cost within 1% of 1 x pipValueUSD x lots, and the net P&L for the fixture is gross - cost with gross about 999.27.
+A2. Quote-currency conversion. Add an optional run-config field conversionCandlesBySymbol (candles keyed by conversion pair). For a quote currency Q other than USD, the pip value in USD is pipSize x contractSize (in Q) converted at the rate of the required pair: JPY, CAD, CHF use USD/Q (divide); GBP, EUR, AUD, NZD use Q/USD (multiply). Use the close of the most recent closed conversion bar at or before the previous execution bar (never the current bar). If a required series is missing the run must refuse with a message naming the required pair; there is no fallback. USD-quote instruments need no series.
+• Hand-derived expectations (constant rates): GBP/JPY at USDJPY 150: pip value 1000/150 = 6.6667. EUR/GBP at GBPUSD 1.27: 10 x 1.27 = 12.70. EUR/CAD at USDCAD 1.36: 10/1.36 = 7.3529.
+• Fixture: scale the standard fixture to GBP/JPY with prices p' = 190 + (p - 1.1) x 100 (1 pip = 0.01). Risk 500, stop 10 pips gives lots 500 / (10 x 6.6667) = 7.5; the 20 pip target gives gross 1,000.00; with a 1 pip spread, cost 50.00 and net 950.00.
+• Fixture: EUR/GBP at p' = p - 0.25 (1 pip = 0.0001), constant GBPUSD 1.27: lots 500 / (10 x 12.70) = 3.937, rounded to 3.94; gross = 20 x 12.70 x 3.94 = 1,000.76 (tolerance 0.01).
+• A fixture where the conversion rate changes between entry and exit must size at the entry-side rate and convert the exit P&L at the exit-side rate; derive and record the numbers.
+A3. Prop mode (a real state machine). Result fields: propStatus (DISABLED, IN_PROGRESS, PASSED, FAILED_DAILY_LOSS, FAILED_MAX_DRAWDOWN), propEventDate, tradingDays. Keep the legacy propPass boolean (true unless a failure state).
+• Daily loss: closed-trade balance against the balance at the start of the UTC day; failure when the loss reaches the limit percent.
+• Max drawdown: static floor = initial x (1 - X%); trailing floor = peak closed-trade balance x (1 - X%); failure when balance is at or below the floor.
+• Target: PASSED at the first moment both net P&L >= profitTargetUSD and tradingDays >= minTradingDays hold (a trading day is a UTC date with at least one closed row). After PASSED no new positions open.
+• On any failure: close all open positions of all instruments at the current bar close with exit reason PROP_BREACH, and stop trading.
+• Acceptance: fixture A (+1,000 = 2% of 50,000): target 800 and minTradingDays 1 gives PASSED; minTradingDays 2 stays IN_PROGRESS. Fixture B (-500 = -1%) with daily loss 0.5% gives FAILED_DAILY_LOSS. A two-instrument fixture in which instrument 2 holds an open position when instrument 1 breaches produces a PROP_BREACH row for instrument 2 at that bar's close (design the bars and hand-derive the P&L). Trailing versus static: initial 50,000, limit 2%, equity path +1,000 then -1,100 gives 49,900, which passes the static floor 49,000 and fails the trailing floor 49,980 (design two trades whose net P&Ls are exactly these, or assert on the state machine through a small pure function you extract and test).
+A4. lowerTimeframe resolution. Implement it with supplied lower-timeframe candles (replay the ambiguous bar candle by candle). When the lower series is absent the run refuses; there is no silent fallback. Acceptance: with a lower series that touches the stop first, result is STOP_LOSS; with one that touches the target first, TAKE_PROFIT; without a series, a clear refusal.
+A5. maxTradesPerDay. The count is per account across instruments, per UTC day, counted when a position opens (a limit order counts at fill). Acceptance: two instruments with the same-day setup and cap 1 produce exactly 1 trade (today: 2).
+Contraindications specific to this phase: do not change hashing, entry/exit price rules, or any behavior covered by the existing fixtures F, B, C, D, G, H, L and P (all must stay green and unmodified). The run hash must include the conversion candles and the new prop fields.
+Exit criteria: every acceptance test passes with hand-derived numbers in the report; engine.ts line coverage at least 90%; FEATURES.md states the conversion requirement and the prop state machine exactly.
+PHASE 3: Server security and honesty
+Indications: S1 to S4. Complexity: medium. Risk: moderate (a wrong cut here breaks every AI feature).
+Pre-op chart: Phase 2 manifest OK. Record the test counts after Phase 2 and use them as this phase's baseline.
+Allowed scope: server.ts, src/lib/server/*, src/lib/aiClient.ts (only if a header changes), new test files, .env.example, FEATURES.md, reports/. To make the server testable you may extract app creation into an exported factory (for example createApp() in a new src/lib/server/app.ts) with no behavior change; server.ts then calls it and listens.
+Required outcomes:
+1.  Proxy trust from configuration. Replace the hardcoded trust proxy with an environment variable (TRUST_PROXY_HOPS, default 0, meaning the socket address is the client). The per-IP rate limit and the loopback check must use the resulting client address. Document the variable in .env.example. Acceptance: with TRUST_PROXY_HOPS=0, 120 requests that each carry a different X-Forwarded-For header from one socket are rate limited after the configured maximum (today all 120 pass); with TRUST_PROXY_HOPS=1 the right-most forwarded address is used.
+2.  No stale model ids. Remove hardcoded dated model ids as defaults. Defaults come from environment variables; when unset, the endpoint returns a clear configuration error naming the variable. Acceptance: a test per provider shows the error when its variable is unset and the request when set.
+3.  News verification that can actually verify. First capture the real shape of Gemini grounding metadata (a recorded fixture from a real call, not memory). If grounding URIs are redirect links and the source domain is in the chunk title, match the item host against the title domain, or resolve the redirect safely (HEAD request, https only, allow-listed redirect hop count of at most 3, same private-address guards as the AI proxy). Acceptance with recorded fixtures: an item whose host matches a grounded source is VERIFIED_ORIGINAL_SOURCE; a fabricated host is UNVERIFIED_AI_ANALYSIS; a redirect fixture resolves correctly.
+4.  Explicit fallbacks and input limits. The server-key fallback requires ALLOW_SERVER_KEY_FALLBACK=true; default off, and the client shows the resulting error plainly. Validate all /api/market/* inputs with zod (symbol format, interval from an allow-list, start before end, maximum range per request) and set per-route body limits. Acceptance: invalid inputs return 400 with a field-level message; oversized bodies return 413.
+Contraindications specific to this phase: do not change the allow-list, the private-address guards, or authentication behavior; do not log keys or full request bodies.
+Exit criteria: all acceptance tests pass against the exported app on an ephemeral port; existing server security tests unchanged and green.
+PHASE 4: The real data layer
+Indications: P1 to P3 (and the data parts of A2 and A4). Complexity: medium to high. Risk: moderate.
+Pre-op chart: Phase 3 manifest OK.
+Allowed scope: src/lib/server/marketProvider.ts, src/lib/marketData/* (cache, resampler, quality report), src/lib/db.ts (new object stores only), the engine's filter code for htfTrend and the news filter, src/lib/backtest/validate*, the data-fetching parts of BacktestingView.tsx (fetch, pre-flight, warnings only), new tests with recorded provider fixtures, FEATURES.md, reports/.
+Required outcomes:
+1.  Pagination. Split any requested range into provider-sized windows, fetch in order with retry and backoff on rate limits, stitch without duplicates or gaps, and return a truncated flag if the provider still cannot serve the range. Acceptance with mocked fetch: a 75,000-bar 5-minute range becomes the expected number of windows (derive it from the provider cap and show the arithmetic), the stitched series is strictly increasing with no duplicate timestamp, and a mid-range provider error surfaces as an error, never as a short result.
+2.  Verify provider behavior, do not assume. Record the provider's behavior for result ordering, the cap, and (for OANDA) how count interacts with from and to (I believe a request combining count with both from and to is rejected; confirm against the provider's documentation or a real response before choosing the request shape).
+3.  Caching. Server cache keyed by symbol, interval and month (persisted, not a five-minute in-memory entry) and a matching IndexedDB store on the client. Acceptance: the second identical run issues zero provider calls; a range that overlaps cached months fetches only the missing months.
+4.  Coverage gating. Pre-flight shows per-symbol coverage; a run below a configurable threshold requires an explicit override and the override is recorded in the run record. Conversion pairs required by Phase 2 are fetched automatically for non-USD-quote instruments.
+5.  Higher-timeframe context. Wire the resampler into the engine. The htfTrend filter reads only the last closed higher-timeframe candle. Acceptance: a look-ahead test (changing a future candle must not change any earlier decision) and a boundary test (an hourly bucket that closes at 10:00 is visible from the 10:00 execution bar, not before).
+6.  Historical news filter. Load a user-supplied events CSV (date, time, impact, currency) and block entries inside a configurable window. With no file the filter is disabled and the run record says so. No built-in calendar.
+Contraindications specific to this phase: do not change engine fill rules; do not add a dependency; fixtures must be recorded responses, never live calls in tests.
+PHASE 5: Cloud schema and sync
+Indications: C1 to C3. Complexity: high. Risk: high (a schema mistake is expensive).
+Pre-op chart: Phase 4 manifest OK.
+Allowed scope: one new migration file in supabase/migrations/ (never edit the initial one), src/lib/tradeMappers.ts, the sync code in TradingContext.tsx, new tests, FEATURES.md, reports/.
+Required outcomes:
+1.  One alignment migration that: adds the columns the settings upsert writes (or changes the upsert to the existing columns; pick one and justify it in the report); makes the poi_type and session constraints match the app's enums (including 'Liquidity Pool'); changes account_id and strategy_id on trades to text so app ids are valid (drop the foreign keys that point at tables the app never fills, or start syncing those tables, but not neither); creates user_instruments and backtest_runs with row-level security so a user can read and write only their own rows.
+2.  A static parity guard. A vitest that parses the migration SQL and asserts: every column the mapper writes exists in its table; every enum value the app can produce is allowed by the CHECK constraint; every table has RLS enabled and a policy. This runs offline and fails the build on drift.
+3.  Lossless round trip. Property-based tests (fast-check is already installed) that a trade, account, instrument and settings object survive write-then-read unchanged, including account attribution, accountEquity, source and gateOverrides. Cloud trades must keep their own account id (today they default to the demo account).
+4.  Merge, not overwrite. Cloud fetch merges by updatedAt per record (last write wins), never replaces local data wholesale, and a sync failure is shown to the user, never only logged.
+Contraindications specific to this phase: do not drop or rename existing columns; the migration must be additive and re-runnable (IF NOT EXISTS).
+PHASE 6: Backtest Lab capability (several sessions: 6a to 6h)
+Indications: L1 to L3. Complexity: high. Run each sub-phase as its own session with its own report.
+Pre-op chart: Phase 5 manifest OK. Every sub-phase must keep all existing fixtures green and unmodified.
+• 6a Web Worker. Run the engine off the main thread with progress events and a cancel control. Benchmark test: 1,000,000 bars across instruments in under 10 seconds on the CI machine, recorded in the report. Acceptance: identical result and hash from worker and main thread for the same input.
+• 6b Results analytics. Sharpe and Sortino from daily returns (state the formula: daily return = change in closed-trade balance over UTC day close; annualize with the square root of 252; risk-free rate 0; Sortino uses downside deviation below 0). Monthly returns heatmap, breakdowns by instrument, session, weekday, hour and direction, an R histogram, an underwater drawdown chart. Extend metrics.ts, do not duplicate it. Acceptance: hand-computed values for a small fixture.
+• 6c Monte Carlo. Seeded resampling of position results (not rows) with N from 100 to 5,000; report the 5th, 50th and 95th percentiles of maximum drawdown and final equity. Acceptance: the same seed gives the same percentiles; percentile order holds.
+• 6d Walk-forward and parameter sweep. In-sample and out-of-sample split by date, rolling windows, a grid sweep with an out-of-sample column and an overfitting warning. Acceptance: no information from the out-of-sample window reaches parameter selection (assert with a mutation test).
+• 6e Strategy builder UI and translator wiring. A form-based editor bound to the validated definition with inline validation errors; translator output always passes through the strict validator and shows what it could not express.
+• 6f Chart replay and run comparison. Click a trade to see real candles with entry, stop, target, exit and the indicators used; compare saved runs side by side; export CSV and JSON; saved runs sync through backtest_runs.
+• 6g Detectors and rules (each added to the validator capability table together with its fixtures). A real liquidity sweep with references built only from closed bars (Asian session range, previous day and week high and low, equal highs and lows with an ATR tolerance); an order block detector with a documented definition; structure stops (last confirmed swing plus an ATR offset, skip the trade when none); trailing stops (ATR or swing based). Each needs a look-ahead test and a hand-computed fixture.
+• 6h Stop orders. Only if you decide to support them; otherwise they stay rejected and documented.
+PHASE 7: Unfinished and simulated product features
+Indications: F1 to F5. Complexity: high. Rule of the phase: each feature either works end to end with real inputs or is hidden and labeled unavailable. Nothing simulated may look live.
+Pre-op chart: Phase 6 manifest OK.
+• 7a Charts. Feed UltimateChartCanvas real candles from the Phase 4 layer, or remove the synthetic canvas. Delete the fake pattern detector and any indicator that has no implementation; render every indicator that stays. Use the real detectors for swings, fair value gaps and structure shifts.
+• 7b Alerts. A server-side evaluator on real prices (above, below, cross, touch) that sets isTriggered, with retries and an HMAC-signed webhook delivery log. Remove the seeded fake alerts and the "Simulated webhook logged" success message. With no price feed, alert creation is disabled with an explanation.
+• 7c Economic calendar. Replace the 12 dateless events with a dated calendar from a configured provider plus manual events; when none is configured, show calendar not configured. Wire the Phase 1 news-blackout hook to it.
+• 7d Trade entry. Derive compliance from data where possible (kill zone from the trade time, minimum R:R and fixed risk from the numbers, blackout from the calendar); only subjective rules stay manual; remove "select all"; set session from the entry time and the configured sessions (supporting sessions that cross midnight).
+• 7e Analytics and settings. Breakdowns use the instrument registry plus pairs present in the data; the equity curve includes deposits and withdrawals using the ledger series; merge the two settings UIs into one; make timezone and rolloverHour take effect in metrics, gates and the kill-zone bar (or remove them).
+PHASE 8: Hardening and hygiene
+Indications: H1. Complexity: low to medium.
+• Add aria-labels, keyboard focus handling and visible focus states to every interactive control and modal; replace window.confirm and alert with accessible dialogs.
+• A multi-stage, non-root Dockerfile honoring PORT, a .dockerignore, and a /healthz check in CI.
+• Coverage thresholds enforced in CI (engine and risk code at least 90%, overall at least 75%); the build fails below them.
+• Fix the vite.config.ts __dirname warning without changing build output.
+• Move screenshots out of localStorage into IndexedDB (or Supabase Storage when signed in) so a large screenshot can no longer exhaust the quota and silently drop trades.
+• Final truth pass: FEATURES.md, README.md, ODIN_OVERVIEW.md and SYSTEM_STATE_RECORD.md match the code and the latest report.
+What "healthy" looks like (the discharge criteria)
+1.  Every register item is fixed, removed, or documented as a limit, each with a passing test or a report entry.
+2.  A run on real candles for a chosen pair, range, sizing and costs produces a deterministic, reproducible result whose every number can be traced to listed positions.
+3.  No screen presents simulated or static data as real.
+4.  tsc, vitest --coverage (with thresholds), vite build and npm ci --dry-run are green, and the latest reports/ manifest verifies the working tree.
+5.  The docs claim only what exists.
+Between phases
+Upload the zip and the new reports/ file. I will diff against the previous manifest, rerun the checks and the reproductions, and either clear the next phase or send a short corrective prompt.
