@@ -13,6 +13,14 @@ import {
   GateOverride,
   EconomicNewsEvent,
 } from '../types/trade';
+import {
+  computeRAtPrice,
+  createInitialTrackingState,
+  ensureTrackingState,
+  evaluateTradeTick,
+  finalizeTrackingOnClose,
+  formatPriceByPair,
+} from '../lib/tradeTracker';
 import { ALL_SEEDED_TRADES } from '../data/initialTrades';
 import { INITIAL_ACCOUNTS } from '../data/initialAccounts';
 import { INITIAL_STRATEGIES } from '../data/initialStrategies';
@@ -145,6 +153,21 @@ export interface PropFirmEvaluationMetrics {
   breachReason: string | null;
 }
 
+export type TrackerFeedStatus = 'IDLE' | 'LIVE' | 'UNCONFIGURED' | 'ERROR';
+
+export interface ActiveTradeAutoCloseNotice {
+  id: string;
+  tradeId: string;
+  pair: string;
+  direction: 'BUY' | 'SELL';
+  outcome: 'WIN' | 'LOSS' | 'BREAKEVEN';
+  exitPrice: number;
+  realizedR: number;
+  pnlUSD: number;
+  summary: string;
+  closedAt: number;
+}
+
 interface TradingContextType {
   trades: Trade[];
   accountEquity: number;
@@ -267,8 +290,25 @@ interface TradingContextType {
     tradeId: string,
     outcome: 'WIN' | 'LOSS' | 'BREAKEVEN',
     customExitPrice?: number,
-    customNote?: string
+    customNote?: string,
+    options?: {
+      exitReason?: 'TP_HIT' | 'SL_HIT' | 'BE_HIT' | 'MANUAL_CLOSE';
+      suppressNotice?: boolean;
+      tracking?: Trade['tracking'];
+    }
   ) => Trade | null;
+
+  // Active Trade Lifecycle Tracking
+  activeOpenTrades: Trade[];
+  isTrackingPolling: boolean;
+  lastTrackerPollAt: number | null;
+  trackerFeedStatus: TrackerFeedStatus;
+  trackerError: string | null;
+  recentAutoClosedNotices: ActiveTradeAutoCloseNotice[];
+  dismissAutoClosedNotice: (id: string) => void;
+  syncActiveTradesNow: () => Promise<void>;
+  recordManualPriceCheckpoint: (tradeId: string, price: number) => Trade | null;
+  moveTradeStopToBreakeven: (tradeId: string) => Trade | null;
 
   // Data management
   loadSampleTrades: () => void;
@@ -2037,6 +2077,23 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       id: `tr-user-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
       ruleComplianceScore: complianceScore,
       ...(resolvedOverrides && resolvedOverrides.length > 0 ? { gateOverrides: resolvedOverrides } : {}),
+      ...(tradeData.status === 'OPEN' && !tradeData.isBacktest
+        ? {
+            tracking:
+              tradeData.tracking ??
+              createInitialTrackingState(
+                {
+                  pair: tradeData.pair,
+                  direction: tradeData.direction,
+                  entryPrice: tradeData.entryPrice,
+                  stopLossPrice: tradeData.stopLossPrice,
+                  takeProfitPrice: tradeData.takeProfitPrice,
+                  createdAt: now,
+                },
+                now
+              ),
+          }
+        : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -2148,38 +2205,85 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   };
 
+  const [isTrackingPolling, setIsTrackingPolling] = useState(false);
+  const [lastTrackerPollAt, setLastTrackerPollAt] = useState<number | null>(null);
+  const [trackerFeedStatus, setTrackerFeedStatus] = useState<TrackerFeedStatus>('IDLE');
+  const [trackerError, setTrackerError] = useState<string | null>(null);
+  const [recentAutoClosedNotices, setRecentAutoClosedNotices] = useState<ActiveTradeAutoCloseNotice[]>([]);
+  const isTrackingPollInFlightRef = useRef(false);
+
+  const activeOpenTrades = useMemo(
+    () => trades.filter((t) => t.status === 'OPEN' && !t.isBacktest),
+    [trades]
+  );
+
+  const dismissAutoClosedNotice = (id: string) => {
+    setRecentAutoClosedNotices((prev) => prev.filter((n) => n.id !== id));
+  };
+
   const autoLogTradeOutcome = (
     tradeId: string,
     outcome: 'WIN' | 'LOSS' | 'BREAKEVEN',
     customExitPrice?: number,
-    customNote?: string
+    customNote?: string,
+    options?: {
+      exitReason?: 'TP_HIT' | 'SL_HIT' | 'BE_HIT' | 'MANUAL_CLOSE';
+      suppressNotice?: boolean;
+      tracking?: Trade['tracking'];
+    }
   ): Trade | null => {
     const currentTrades = tradesRef.current;
     const target = currentTrades.find((t) => t.id === tradeId);
     if (!target) return null;
 
-    const nowISO = new Date().toISOString().substring(0, 16).replace('T', ' ');
-    const exitPrice =
-      customExitPrice ??
-      (outcome === 'WIN'
-        ? target.takeProfitPrice
-        : outcome === 'LOSS'
-        ? target.stopLossPrice
-        : target.entryPrice);
+    const nowMs = Date.now();
+    const nowISO = new Date(nowMs).toISOString().substring(0, 16).replace('T', ' ');
+    const hasCustomExit =
+      typeof customExitPrice === 'number' && Number.isFinite(customExitPrice) && customExitPrice > 0;
+    const exitPrice = hasCustomExit
+      ? customExitPrice
+      : outcome === 'WIN'
+      ? target.takeProfitPrice
+      : outcome === 'LOSS'
+      ? target.stopLossPrice
+      : target.entryPrice;
 
     let realizedR = 0;
-    if (outcome === 'WIN') realizedR = target.projectedRR;
-    else if (outcome === 'LOSS') realizedR = -1.0;
-    else realizedR = 0.0;
+    if (hasCustomExit) {
+      if (options?.exitReason === 'BE_HIT' || (outcome === 'BREAKEVEN' && Math.abs(exitPrice - target.entryPrice) <= 1e-9)) {
+        realizedR = 0.0;
+      } else {
+        realizedR = computeRAtPrice(target, exitPrice);
+      }
+    } else {
+      if (outcome === 'WIN') realizedR = target.projectedRR;
+      else if (outcome === 'LOSS') realizedR = -1.0;
+      else realizedR = 0.0;
+    }
 
     const currentAccount = getDerivedAccountById(target.accountId || activeAccountIdRef.current, currentTrades);
     const currentBalance = getAccountCurrentBalance(currentAccount, currentTrades);
     const riskUsd = target.riskAmountUSD || (currentBalance * (target.riskPercentage || 1.0)) / 100;
-    const pnlUSD = realizedR * riskUsd;
+    const pnlUSD = Math.round(realizedR * riskUsd * 100) / 100;
 
+    const formattedExit = formatPriceByPair(target.pair, exitPrice);
+    const defaultNoteBody = `Resolved as ${outcome} @ ${formattedExit} (${realizedR > 0 ? '+' : ''}${realizedR}R | ${pnlUSD >= 0 ? '+$' : '-$'}${Math.abs(pnlUSD)}).`;
     const logEntry = customNote
-      ? `\n\n[AUTO-LOGGED ${nowISO} UTC]: ${customNote}`
-      : `\n\n[AUTO-LOGGED ${nowISO} UTC]: Resolved as ${outcome} @ ${exitPrice} (${realizedR > 0 ? '+' : ''}${realizedR}R).`;
+      ? `\n\n[AUTO-LOGGED OUTCOME - ${nowISO} UTC]: ${customNote}`
+      : `\n\n[AUTO-LOGGED OUTCOME - ${nowISO} UTC]: ${defaultNoteBody}`;
+
+    const finalizedTracking =
+      options?.tracking ??
+      finalizeTrackingOnClose(target, {
+        outcome,
+        exitPrice,
+        realizedR,
+        exitReason:
+          options?.exitReason ??
+          (outcome === 'WIN' ? 'TP_HIT' : outcome === 'LOSS' ? 'SL_HIT' : 'BE_HIT'),
+        nowMs,
+        note: customNote || defaultNoteBody,
+      });
 
     const resolvedTrade: Trade = {
       ...target,
@@ -2187,23 +2291,243 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       exitPrice,
       realizedR,
       pnlUSD,
+      tracking: finalizedTracking,
       notes: (target.notes ? `${target.notes}${logEntry}` : logEntry).trim(),
-      updatedAt: Date.now(),
+      updatedAt: nowMs,
     };
 
     const nextTrades = currentTrades.map((t) => (t.id === tradeId ? resolvedTrade : t));
     commitTrades(nextTrades);
-    saveTradeToIDB(resolvedTrade);
+    Promise.resolve(saveTradeToIDB(resolvedTrade)).catch(() => {});
 
-    if (user && isSupabaseConfigured && supabase) {
-      const record = tradeToDbRecord(resolvedTrade, user.id);
-      supabase.from('trades').update(record).eq('id', tradeId).eq('user_id', user.id).then(({ error }) => {
+    if (userRef.current && isSupabaseConfigured && supabase) {
+      const record = tradeToDbRecord(resolvedTrade, userRef.current.id);
+      supabase.from('trades').update(record).eq('id', tradeId).eq('user_id', userRef.current.id).then(({ error }) => {
         if (error) reportCloudSyncError('Supabase autoLog outcome sync error', error);
       });
     }
 
+    if (!options?.suppressNotice && !target.isBacktest) {
+      const notice: ActiveTradeAutoCloseNotice = {
+        id: `acn-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        tradeId,
+        pair: target.pair,
+        direction: target.direction,
+        outcome,
+        exitPrice,
+        realizedR,
+        pnlUSD,
+        summary: customNote || defaultNoteBody,
+        closedAt: nowMs,
+      };
+      setRecentAutoClosedNotices((prev) => [notice, ...prev].slice(0, 5));
+    }
+
     return resolvedTrade;
   };
+
+  const recordManualPriceCheckpoint = (tradeId: string, price: number): Trade | null => {
+    const target = tradesRef.current.find((t) => t.id === tradeId);
+    if (!target || target.status !== 'OPEN' || !Number.isFinite(price) || price <= 0) return null;
+
+    const nowMs = Date.now();
+    const evalResult = evaluateTradeTick(target, { price, timestamp: nowMs }, nowMs);
+    if (evalResult.kind === 'CLOSED') {
+      return autoLogTradeOutcome(
+        tradeId,
+        evalResult.outcome,
+        evalResult.exitPrice,
+        evalResult.summaryNote,
+        {
+          exitReason: evalResult.exitReason,
+          tracking: evalResult.tracking,
+        }
+      );
+    }
+
+    return updateTrade(tradeId, { tracking: evalResult.tracking });
+  };
+
+  const moveTradeStopToBreakeven = (tradeId: string): Trade | null => {
+    const target = tradesRef.current.find((t) => t.id === tradeId);
+    if (!target || target.status !== 'OPEN') return null;
+
+    const nowMs = Date.now();
+    const base = ensureTrackingState(target, nowMs);
+    if (base.breakevenMoved && Math.abs(target.stopLossPrice - target.entryPrice) <= 1e-9) {
+      return target;
+    }
+
+    const beMilestone = {
+      id: `ms-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowMs,
+      type: 'SL_MOVED_BE' as const,
+      price: target.entryPrice,
+      rMultiple: base.currentR ?? 0,
+      message: `Stop Loss moved to Breakeven @ ${formatPriceByPair(target.pair, target.entryPrice)}`,
+    };
+
+    return updateTrade(tradeId, {
+      stopLossPrice: target.entryPrice,
+      tracking: {
+        ...base,
+        breakevenMoved: true,
+        lastCheckedAt: nowMs,
+        milestones: [...base.milestones, beMilestone],
+      },
+    });
+  };
+
+  const syncActiveTradesNow = async (): Promise<void> => {
+    if (isTrackingPollInFlightRef.current) return;
+    const openTrades = tradesRef.current.filter((t) => t.status === 'OPEN' && !t.isBacktest);
+    if (openTrades.length === 0) {
+      setTrackerFeedStatus('IDLE');
+      setTrackerError(null);
+      return;
+    }
+
+    isTrackingPollInFlightRef.current = true;
+    setIsTrackingPolling(true);
+    try {
+      const symbols = Array.from(new Set(openTrades.map((t) => t.pair)));
+      const headers = await getMarketHeadersAsync(settingsRef.current);
+      const res = await fetch(
+        `/api/market/quotes?symbols=${encodeURIComponent(symbols.join(','))}`,
+        { headers }
+      );
+
+      if (!res.ok) {
+        if (res.status === 501 || res.status === 400) {
+          setTrackerFeedStatus('UNCONFIGURED');
+          setTrackerError(null);
+          return;
+        }
+        const errBody = await res.json().catch(() => null);
+        setTrackerFeedStatus('ERROR');
+        setTrackerError(errBody?.error || `Quote feed error (${res.status})`);
+        return;
+      }
+
+      const payload = await res.json().catch(() => null);
+      const quotesArr: any[] = Array.isArray(payload?.quotes) ? payload.quotes : [];
+      const quoteBySymbol = new Map<string, any>();
+      for (const q of quotesArr) {
+        if (q && typeof q.symbol === 'string' && Number.isFinite(q.price)) {
+          quoteBySymbol.set(q.symbol.toUpperCase(), q);
+        }
+      }
+
+      const nowMs = Date.now();
+      setLastTrackerPollAt(nowMs);
+      setTrackerFeedStatus('LIVE');
+      setTrackerError(null);
+
+      // Evaluate open trades against live quotes
+      const closedActions: Array<{
+        tradeId: string;
+        outcome: 'WIN' | 'LOSS' | 'BREAKEVEN';
+        exitPrice: number;
+        summaryNote: string;
+        exitReason: 'TP_HIT' | 'SL_HIT' | 'BE_HIT';
+        tracking: Trade['tracking'];
+      }> = [];
+      const openUpdates = new Map<string, { tracking: Trade['tracking']; shouldSyncCloud: boolean }>();
+
+      for (const trade of openTrades) {
+        const quote = quoteBySymbol.get(trade.pair.toUpperCase());
+        if (!quote) continue;
+        const evalResult = evaluateTradeTick(trade, quote, nowMs);
+        if (evalResult.kind === 'CLOSED') {
+          closedActions.push({
+            tradeId: trade.id,
+            outcome: evalResult.outcome,
+            exitPrice: evalResult.exitPrice,
+            summaryNote: evalResult.summaryNote,
+            exitReason: evalResult.exitReason,
+            tracking: evalResult.tracking,
+          });
+        } else {
+          const prevTracking = trade.tracking;
+          const changed =
+            !prevTracking ||
+            evalResult.newMilestones.length > 0 ||
+            Math.abs((prevTracking.currentPrice ?? 0) - (evalResult.tracking.currentPrice ?? 0)) > 1e-8 ||
+            prevTracking.mfeR !== evalResult.tracking.mfeR ||
+            prevTracking.maeR !== evalResult.tracking.maeR;
+          if (changed) {
+            openUpdates.set(trade.id, {
+              tracking: evalResult.tracking,
+              shouldSyncCloud: !prevTracking || evalResult.newMilestones.length > 0,
+            });
+          }
+        }
+      }
+
+      // Apply STILL_OPEN tracking updates cleanly in one commit
+      if (openUpdates.size > 0) {
+        const nextTrades = tradesRef.current.map((t) => {
+          const upd = openUpdates.get(t.id);
+          if (!upd) return t;
+          const updatedTrade: Trade = {
+            ...t,
+            tracking: upd.tracking,
+            updatedAt: upd.shouldSyncCloud ? nowMs : t.updatedAt,
+          };
+          Promise.resolve(saveTradeToIDB(updatedTrade)).catch(() => {});
+          if (upd.shouldSyncCloud && userRef.current && isSupabaseConfigured && supabase) {
+            const record = tradeToDbRecord(updatedTrade, userRef.current.id);
+            supabase.from('trades').update(record).eq('id', t.id).eq('user_id', userRef.current.id).then(({ error }) => {
+              if (error) reportCloudSyncError('Supabase trade tracking sync error', error);
+            });
+          }
+          return updatedTrade;
+        });
+        commitTrades(nextTrades);
+      }
+
+      // Apply CLOSED trade auto-logging
+      for (const action of closedActions) {
+        autoLogTradeOutcome(
+          action.tradeId,
+          action.outcome,
+          action.exitPrice,
+          action.summaryNote,
+          {
+            exitReason: action.exitReason,
+            tracking: action.tracking,
+          }
+        );
+      }
+    } catch (err: any) {
+      setTrackerFeedStatus('ERROR');
+      setTrackerError(sanitizeClientErrorText(err?.message || 'Unable to poll live market quotes'));
+    } finally {
+      isTrackingPollInFlightRef.current = false;
+      setIsTrackingPolling(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeOpenTrades.length === 0) {
+      setTrackerFeedStatus('IDLE');
+      setTrackerError(null);
+      return;
+    }
+    if (!hasMarketDataConfigured) {
+      setTrackerFeedStatus('UNCONFIGURED');
+      return;
+    }
+
+    void syncActiveTradesNow();
+    const intervalId = setInterval(() => {
+      void syncActiveTradesNow();
+    }, 15_000);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [activeOpenTrades.length, hasMarketDataConfigured]);
 
   const loadSampleTrades = () => {
     const now = Date.now();
@@ -2504,6 +2828,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         deleteTrade,
         clearBacktestTrades,
         autoLogTradeOutcome,
+        activeOpenTrades,
+        isTrackingPolling,
+        lastTrackerPollAt,
+        trackerFeedStatus,
+        trackerError,
+        recentAutoClosedNotices,
+        dismissAutoClosedNotice,
+        syncActiveTradesNow,
+        recordManualPriceCheckpoint,
+        moveTradeStopToBreakeven,
         loadSampleTrades,
         resetToDefaultData,
         clearAllTrades,

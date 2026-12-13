@@ -166,5 +166,9 @@ export function getProductionAppUrl(overrideUrl?: string): string {
 
 export function getAuthCallbackUrl(overrideUrl?: string): string {
   const baseUrl = getProductionAppUrl(overrideUrl);
-  return baseUrl ? `${baseUrl}/` : '/';
+  const rawBase =
+    (typeof import.meta !== 'undefined' && (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) || '/';
+  const normalizedBase = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
+  const finalBase = normalizedBase.endsWith('/') ? normalizedBase : `${normalizedBase}/`;
+  return baseUrl ? `${baseUrl}${finalBase}` : finalBase;
 }

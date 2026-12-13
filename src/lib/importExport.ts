@@ -46,6 +46,7 @@ export const TradeZodSchema = z.object({
       })
     )
     .optional(),
+  tracking: z.any().optional(),
   createdAt: z.number().optional().default(() => Date.now()),
   updatedAt: z.number().optional().default(() => Date.now()),
 });

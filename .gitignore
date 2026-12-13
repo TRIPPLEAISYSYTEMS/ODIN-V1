@@ -1,7 +1,9 @@
 node_modules/
 build/
 dist/
+dev-dist/
 coverage/
+.odin-cache/
 .DS_Store
 *.log
 .env*

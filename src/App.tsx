@@ -11,6 +11,9 @@ import { CashFlowModal } from './components/CashFlowModal';
 import { StrategyBuilderModal } from './components/StrategyBuilderModal';
 import { GoldenConstellationCanvas } from './components/GoldenConstellationCanvas';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { ODIN_SIGIL_IMAGE_PATH } from './components/OdinSigil';
+import { formatPriceByPair } from './lib/tradeTracker';
 
 // Route-level code splitting
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -31,11 +34,14 @@ const ViewLoadingFallback = () => (
 const AppContent: React.FC = () => {
   const {
     activeTab,
+    setActiveTab,
     isAuthModalOpen,
     closeAuthModal,
     settings,
     isSettingsModalOpen,
     closeSettingsModal,
+    recentAutoClosedNotices,
+    dismissAutoClosedNotice,
   } = useTrading();
 
   const themeBg =
@@ -59,7 +65,7 @@ const AppContent: React.FC = () => {
       >
         <div className="relative w-[720px] h-[720px] max-w-[88vw] max-h-[88vh] flex items-center justify-center">
           <img
-            src="/assets/aistudio/96dfd8f2-3885-4392-a394-fca76cb48ee1_35814364.png"
+            src={ODIN_SIGIL_IMAGE_PATH}
             alt=""
             className="w-full h-full object-contain opacity-[0.08] filter drop-shadow-[0_0_120px_rgba(245,158,11,0.3)] select-none animate-pulse"
             style={{ animationDuration: '9s' }}
@@ -91,6 +97,57 @@ const AppContent: React.FC = () => {
       <SettingsModal isOpen={isSettingsModalOpen} onClose={closeSettingsModal} />
       <CashFlowModal />
       <StrategyBuilderModal />
+      <OfflineIndicator />
+
+      {recentAutoClosedNotices.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed bottom-4 right-4 z-[85] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
+        >
+          {recentAutoClosedNotices.map((notice) => (
+            <div
+              key={notice.id}
+              role="status"
+              className={`rounded-2xl border px-4 py-3 text-xs shadow-2xl backdrop-blur-xl bg-slate-950/95 space-y-2 ${
+                notice.outcome === 'WIN'
+                  ? 'border-emerald-500/45 text-emerald-100'
+                  : notice.outcome === 'LOSS'
+                  ? 'border-rose-500/45 text-rose-100'
+                  : 'border-amber-500/45 text-amber-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="font-mono font-bold">
+                  {notice.direction} {notice.pair} · {notice.outcome} ({notice.realizedR > 0 ? `+${notice.realizedR}` : notice.realizedR}R)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissAutoClosedNotice(notice.id)}
+                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <div className="text-[11px] text-slate-300 font-mono leading-snug">
+                Closed @ {formatPriceByPair(notice.pair, notice.exitPrice)} ·{' '}
+                {notice.pnlUSD >= 0 ? `+$${notice.pnlUSD.toLocaleString()}` : `-$${Math.abs(notice.pnlUSD).toLocaleString()}`} — Auto-logged to Journal.
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('journal');
+                    dismissAutoClosedNotice(notice.id);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
+                >
+                  View Journal
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <footer className="mt-auto border-t border-white/10 bg-black/30 backdrop-blur-2xl px-3 sm:px-6 py-3.5 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-2 min-w-0">

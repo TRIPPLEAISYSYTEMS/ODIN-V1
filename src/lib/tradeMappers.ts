@@ -37,6 +37,7 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
     execution_meta: {
       accountEquity: trade.accountEquity,
       source: trade.source ?? null,
+      ...(trade.tracking ? { tracking: trade.tracking } : {}),
     },
     screenshots: trade.screenshots || [],
     mindset: trade.mindset || 'Calm & Objective',
@@ -92,6 +93,7 @@ export function dbRecordToTrade(row: any): Trade {
     ...(rawOverrides ? { gateOverrides: rawOverrides } : {}),
     isBacktest: Boolean(row.is_backtest),
     source: sourceVal === null ? undefined : sourceVal,
+    ...(execMeta.tracking ? { tracking: execMeta.tracking } : {}),
     screenshots: Array.isArray(row.screenshots) ? row.screenshots : [],
     mindset: row.mindset || 'Calm & Objective',
     notes: row.notes || '',

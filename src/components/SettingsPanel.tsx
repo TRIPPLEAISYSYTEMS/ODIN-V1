@@ -358,7 +358,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   setUsername(e.target.value);
                   if (mode === 'page') updateSettings({ username: e.target.value });
                 }}
-                placeholder="e.g. TRIPPLE TRADER"
+                placeholder="e.g. ODIN TRADER"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
               />
             </div>

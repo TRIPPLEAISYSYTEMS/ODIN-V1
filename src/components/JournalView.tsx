@@ -26,6 +26,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ResolvedMediaImage } from './MediaElements';
 import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
 import type { ImportPreview } from '../lib/importExport';
+import { ActiveTradesTracker } from './ActiveTradesTracker';
 
 export const JournalView: React.FC = () => {
   const {
@@ -204,6 +205,9 @@ export const JournalView: React.FC = () => {
           </button>
         </div>
       )}
+
+      {/* Active Trade Lifecycle Tracker */}
+      {openTradesCount > 0 && <ActiveTradesTracker />}
 
       {/* Filter and Search Bar */}
       <div className="glass-tile rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -387,11 +391,22 @@ export const JournalView: React.FC = () => {
                                 : 'text-slate-400'
                             }`}
                           >
-                            {t.status === 'WIN' ? `+${t.realizedR}R` : t.status === 'LOSS' ? '-1.0R' : '0R'}
+                            {t.realizedR !== undefined
+                              ? `${t.realizedR > 0 ? '+' : ''}${t.realizedR}R`
+                              : t.status === 'WIN'
+                              ? `+${t.projectedRR}R`
+                              : t.status === 'LOSS'
+                              ? '-1.0R'
+                              : '0R'}
                           </span>
                           {(t.notes || '').includes('[AUTO-LOGGED') && (
                             <span className="block text-[9px] text-emerald-400/90 font-mono tracking-tighter">
                               ✓ Auto-Logged
+                            </span>
+                          )}
+                          {t.tracking && (
+                            <span className="block text-[9px] text-slate-500 font-mono">
+                              MFE +{t.tracking.mfeR}R · MAE {t.tracking.maeR}R
                             </span>
                           )}
                         </div>
@@ -545,11 +560,22 @@ export const JournalView: React.FC = () => {
                             : 'text-slate-400'
                         }`}
                       >
-                        {t.status === 'WIN' ? `+${t.realizedR}R` : t.status === 'LOSS' ? '-1.0R' : 'BE'}
+                        {t.realizedR !== undefined
+                          ? `${t.realizedR > 0 ? '+' : ''}${t.realizedR}R`
+                          : t.status === 'WIN'
+                          ? `+${t.projectedRR}R`
+                          : t.status === 'LOSS'
+                          ? '-1.0R'
+                          : 'BE'}
                       </span>
                       {(t.notes || '').includes('[AUTO-LOGGED') && (
                         <span className="block text-[9px] text-emerald-400/90 font-mono tracking-tighter">
                           ✓ Auto-Logged
+                        </span>
+                      )}
+                      {t.tracking && (
+                        <span className="block text-[9px] text-slate-500 font-mono">
+                          MFE +{t.tracking.mfeR}R · MAE {t.tracking.maeR}R
                         </span>
                       )}
                     </div>

@@ -83,7 +83,7 @@ The following capabilities are future goals and are **not** currently implemente
 
 ## 5. System Status (Verified Baseline)
 
-*Note: Live test counts, coverage, and build metrics are recorded in the dated reports under `reports/`.*
+*Note: Live test counts, coverage, and build checks are verified via `npx vitest run --coverage` and `.github/workflows/ci.yml`.*
 
 | Subsystem | Current State | Notes |
 |---|---|---|

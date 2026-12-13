@@ -56,7 +56,7 @@ ALTER TABLE IF EXISTS public.trading_accounts ADD COLUMN IF NOT EXISTS prop_firm
 ALTER TABLE IF EXISTS public.trading_accounts ADD COLUMN IF NOT EXISTS transactions JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 -- 5. Align public.user_settings columns written by settings upsert & Settings UI
-ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS username TEXT DEFAULT 'TRIPPLE TRADER';
+ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS username TEXT DEFAULT 'ODIN TRADER';
 ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
 ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS title TEXT DEFAULT 'Institutional Execution Specialist';
 ALTER TABLE IF EXISTS public.user_settings ADD COLUMN IF NOT EXISTS layout_density TEXT DEFAULT 'default';

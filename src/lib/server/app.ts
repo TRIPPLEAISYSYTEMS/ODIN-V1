@@ -166,6 +166,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com'],
           connectSrc,
+          workerSrc: ["'self'", 'blob:'],
+          manifestSrc: ["'self'"],
           frameSrc: ['https://*.tradingview.com'],
           imgSrc,
           objectSrc: ["'none'"],
@@ -487,7 +489,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         : new GoogleGenAI({
             apiKey,
             httpOptions: {
-              headers: { 'User-Agent': 'aistudio-build' },
+              headers: { 'User-Agent': 'ODIN-Trading-System/1.0' },
               timeout: aiRouteTimeoutMs,
             },
           });
@@ -521,7 +523,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         temperature,
         abortSignal: controller.signal,
         httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' },
+          headers: { 'User-Agent': 'ODIN-Trading-System/1.0' },
           timeout: aiRouteTimeoutMs,
         },
       };
@@ -1599,7 +1601,14 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
         const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m' });
         if (candles.length > 0) {
           const last = candles[candles.length - 1];
-          quotes.push({ symbol: sym, price: last.close, timestamp: last.timestamp });
+          quotes.push({
+            symbol: sym,
+            price: last.close,
+            open: last.open,
+            high: last.high,
+            low: last.low,
+            timestamp: last.timestamp,
+          });
         }
       }
       return res.json({ quotes });

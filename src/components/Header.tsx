@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export const Header: React.FC = () => {
   const {
@@ -181,6 +182,8 @@ export const Header: React.FC = () => {
               <span className="font-mono text-[10px]">CAP TRIP</span>
             </div>
           )}
+
+          <PWAInstallButton />
 
           <button
             type="button"

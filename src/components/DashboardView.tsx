@@ -3,6 +3,7 @@ import { useTrading } from '../context/TradingContext';
 import { EquityCurveChart } from './charts/EquityCurveChart';
 import { BreakdownCharts } from './charts/BreakdownCharts';
 import { PropFirmEngineView } from './PropFirmEngineView';
+import { ActiveTradesTracker } from './ActiveTradesTracker';
 import {
   TrendingUp,
   Award,
@@ -288,6 +289,9 @@ export const DashboardView: React.FC = () => {
         <PropFirmEngineView />
       )}
 
+      {/* Active Trade Lifecycle Tracker */}
+      {(viewMode === 'ALL' || viewMode === 'JOURNAL') && <ActiveTradesTracker />}
+
       {/* Main Streamlined Grid (Fits cleanly within viewport screen) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
         {/* Col 1: Performance & Analytics Launchpad */}
@@ -496,8 +500,28 @@ export const DashboardView: React.FC = () => {
                     <span className="text-white font-bold">{t.pair}</span>
                     <span className="text-slate-500 text-[10px]">{t.timeUTC}</span>
                   </div>
-                  <span className={`font-bold ${t.status === 'WIN' ? 'text-emerald-400' : t.status === 'LOSS' ? 'text-rose-400' : 'text-slate-400'}`}>
-                    {t.status === 'WIN' ? `+${t.realizedR || t.projectedRR}R` : t.status === 'LOSS' ? '-1.0R' : 'BE'}
+                  <span
+                    className={`font-bold ${
+                      t.status === 'WIN'
+                        ? 'text-emerald-400'
+                        : t.status === 'LOSS'
+                        ? 'text-rose-400'
+                        : t.status === 'OPEN'
+                        ? 'text-amber-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {t.status === 'OPEN'
+                      ? t.tracking?.currentR !== undefined
+                        ? `${t.tracking.currentR >= 0 ? '+' : ''}${t.tracking.currentR}R`
+                        : 'ACTIVE'
+                      : t.status === 'WIN'
+                      ? `+${t.realizedR ?? t.projectedRR}R`
+                      : t.status === 'LOSS'
+                      ? `${t.realizedR ?? -1.0}R`
+                      : t.realizedR && t.realizedR !== 0
+                      ? `${t.realizedR > 0 ? '+' : ''}${t.realizedR}R`
+                      : 'BE'}
                   </span>
                 </div>
               ))}

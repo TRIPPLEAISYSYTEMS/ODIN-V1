@@ -30,6 +30,12 @@ import { useInstruments } from '../lib/instruments/useInstruments';
 import { deriveObjectiveCompliance } from '../lib/tradingDay';
 import { storeMediaFile, removeMediaUrl } from '../lib/mediaStorage';
 import { ResolvedMediaImage, ResolvedMediaLink } from './MediaElements';
+import {
+  computeRAtPrice,
+  finalizeTrackingOnClose,
+  formatHoldDuration,
+  formatPriceByPair,
+} from '../lib/tradeTracker';
 
 export const TradeModal: React.FC = () => {
   const { activeInstruments } = useInstruments();
@@ -133,7 +139,11 @@ export const TradeModal: React.FC = () => {
       const todayDate = today.toISOString().split('T')[0];
       const todayTime = today.toISOString().substring(11, 16);
 
-      setIsBacktest(tradeModalPrefill?.isBacktest || false);
+      const prefillBacktest = Boolean(tradeModalPrefill?.isBacktest);
+      const defaultStatus: TradeStatus =
+        tradeModalPrefill?.status || (prefillBacktest ? 'WIN' : 'OPEN');
+
+      setIsBacktest(prefillBacktest);
       setDate(tradeModalPrefill?.date || todayDate);
       setTimeUTC(tradeModalPrefill?.timeUTC || todayTime);
       setPair(tradeModalPrefill?.pair || 'EUR/USD');
@@ -148,8 +158,8 @@ export const TradeModal: React.FC = () => {
       setTakeProfitPrice('1.08900');
       setExitPrice('');
       setRiskPercentage(defaultRiskPercent);
-      setStatus('WIN');
-      setRealizedR('2.67');
+      setStatus(defaultStatus);
+      setRealizedR(defaultStatus === 'WIN' ? '2.67' : '');
       setRules({
         notRangingAlignedHTF: true,
         validPOI: true,
@@ -264,36 +274,58 @@ export const TradeModal: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const parsedCustomExit = exitPrice ? parseFloat(exitPrice) : NaN;
+    const hasCustomExit = Number.isFinite(parsedCustomExit) && parsedCustomExit > 0;
+
+    const resolvedExitPrice = hasCustomExit
+      ? parsedCustomExit
+      : status === 'WIN'
+      ? numTP
+      : status === 'LOSS'
+      ? numSL
+      : status === 'BREAKEVEN'
+      ? numEntry
+      : undefined;
+
     let computedRealizedR: number | undefined = undefined;
     let computedPnLUSD: number | undefined = undefined;
 
     if (status === 'WIN') {
-      computedRealizedR = realizedR ? parseFloat(realizedR) : calculatedProjectedRR;
-      computedPnLUSD = Math.round(riskUSD * (computedRealizedR || 0));
+      computedRealizedR = realizedR
+        ? parseFloat(realizedR)
+        : hasCustomExit
+        ? computeRAtPrice({ direction, entryPrice: numEntry, stopLossPrice: numSL, tracking: editingTrade?.tracking }, parsedCustomExit)
+        : calculatedProjectedRR;
+      computedPnLUSD = Math.round(riskUSD * (computedRealizedR || 0) * 100) / 100;
     } else if (status === 'LOSS') {
-      computedRealizedR = -1.0;
-      computedPnLUSD = -riskUSD;
+      computedRealizedR = hasCustomExit
+        ? computeRAtPrice({ direction, entryPrice: numEntry, stopLossPrice: numSL, tracking: editingTrade?.tracking }, parsedCustomExit)
+        : -1.0;
+      computedPnLUSD = Math.round(riskUSD * computedRealizedR * 100) / 100;
     } else if (status === 'BREAKEVEN') {
-      computedRealizedR = 0;
-      computedPnLUSD = 0;
+      computedRealizedR =
+        hasCustomExit && Math.abs(parsedCustomExit - numEntry) > 1e-9
+          ? computeRAtPrice({ direction, entryPrice: numEntry, stopLossPrice: numSL, tracking: editingTrade?.tracking }, parsedCustomExit)
+          : 0;
+      computedPnLUSD = Math.round(riskUSD * computedRealizedR * 100) / 100;
     }
 
-    const resolvedExitPrice = exitPrice 
-      ? parseFloat(exitPrice) 
-      : status === 'WIN' 
-      ? numTP 
-      : status === 'LOSS' 
-      ? numSL 
-      : status === 'BREAKEVEN' 
-      ? numEntry 
-      : undefined;
-
     let finalNotes = (notes || '').trim();
-    if (status !== 'OPEN' && !finalNotes.includes('[AUTO-LOGGED OUTCOME')) {
+    if (status !== 'OPEN' && !finalNotes.includes('[AUTO-LOGGED')) {
       const nowISO = new Date().toISOString().substring(0, 16).replace('T', ' ');
       const autoOutcomeLog = `\n\n[AUTO-LOGGED OUTCOME - ${nowISO} UTC]:\nStatus: ${status} | Realized: ${computedRealizedR && computedRealizedR > 0 ? '+' : ''}${computedRealizedR}R | P&L: ${(computedPnLUSD || 0) >= 0 ? '+$' : '-$'}${Math.abs(computedPnLUSD || 0)} | Exit: ${resolvedExitPrice}.`;
       finalNotes = (finalNotes ? `${finalNotes}${autoOutcomeLog}` : autoOutcomeLog).trim();
     }
+
+    const updatedTracking =
+      editingTrade?.tracking && editingTrade.status === 'OPEN' && status !== 'OPEN'
+        ? finalizeTrackingOnClose(editingTrade, {
+            outcome: status,
+            exitPrice: resolvedExitPrice ?? numEntry,
+            realizedR: computedRealizedR ?? 0,
+            exitReason: 'MANUAL_CLOSE',
+          })
+        : editingTrade?.tracking;
 
     const tradeData = {
       isBacktest,
@@ -319,6 +351,7 @@ export const TradeModal: React.FC = () => {
       realizedR: computedRealizedR,
       pnlUSD: computedPnLUSD,
       status,
+      ...(updatedTracking ? { tracking: updatedTracking } : {}),
       rules: effectiveRules,
       screenshots,
       mindset,
@@ -657,6 +690,42 @@ export const TradeModal: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {status === 'OPEN' && !isBacktest && (
+              <p className="text-[11px] font-mono text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">
+                Active Trade Mode: ODIN tracks price progress, MFE/MAE, and milestones until this trade hits TP, SL, or is closed, then auto-logs the final outcome to your Journal.
+              </p>
+            )}
+
+            {editingTrade?.tracking && (
+              <div className="rounded-lg bg-black/40 border border-white/10 p-3 space-y-1.5 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                  <span className="font-bold text-amber-300 uppercase">Tracked Lifecycle Telemetry</span>
+                  <span className="text-slate-400">
+                    Hold: {formatHoldDuration(editingTrade.tracking.openedAt, editingTrade.tracking.closedAt || Date.now())}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-4 text-slate-400 tabular-nums">
+                  <span>
+                    Last Price:{' '}
+                    <strong className="text-slate-200">
+                      {editingTrade.tracking.currentPrice !== undefined
+                        ? formatPriceByPair(pair, editingTrade.tracking.currentPrice)
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span>
+                    MFE: <strong className="text-emerald-400">+{editingTrade.tracking.mfeR}R</strong>
+                  </span>
+                  <span>
+                    MAE: <strong className="text-rose-400">{editingTrade.tracking.maeR}R</strong>
+                  </span>
+                  <span>
+                    Milestones: <strong className="text-slate-200">{editingTrade.tracking.milestones.length}</strong>
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Section 4: Mandatory Confluence Ticklist (§6 & §2 Hard Gates) */}

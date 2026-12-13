@@ -153,6 +153,46 @@ export interface GateOverride {
   timestamp: number;
 }
 
+export type TradeMilestoneType =
+  | 'OPENED'
+  | 'PRICE_UPDATE'
+  | 'MILESTONE_50_TP'
+  | 'MILESTONE_1R'
+  | 'MILESTONE_2R'
+  | 'DRAWDOWN_ALERT'
+  | 'SL_MOVED_BE'
+  | 'TP_HIT'
+  | 'SL_HIT'
+  | 'BE_HIT'
+  | 'MANUAL_CLOSE';
+
+export interface TradeProgressMilestone {
+  id: string;
+  timestamp: number;
+  type: TradeMilestoneType;
+  price: number;
+  rMultiple: number;
+  message: string;
+}
+
+export interface TradeTrackingState {
+  initialStopLossPrice: number;
+  openedAt: number;
+  lastCheckedAt?: number;
+  currentPrice?: number;
+  currentR?: number;
+  unrealizedPnLUSD?: number;
+  progressToTpPct?: number;
+  mfePrice?: number;
+  mfeR?: number;
+  maePrice?: number;
+  maeR?: number;
+  breakevenMoved?: boolean;
+  closedAt?: number;
+  exitReason?: 'TP_HIT' | 'SL_HIT' | 'BE_HIT' | 'MANUAL_CLOSE';
+  milestones: TradeProgressMilestone[];
+}
+
 export interface Trade {
   id: string;
   accountId?: string;                // Associated trading account ID (P1-2)
@@ -188,6 +228,7 @@ export interface Trade {
   rules: ConfluenceChecklist;
   ruleComplianceScore: number;       // 0 to 10 (count of rules followed)
   gateOverrides?: GateOverride[];    // Audited risk gate override reasons
+  tracking?: TradeTrackingState;     // Live progress tracking, MFE/MAE & lifecycle milestones
   
   screenshots: TradeScreenshot[];
   mindset: MindsetState;
@@ -380,8 +421,8 @@ export interface UserSettings {
 export const DEFAULT_NEWS_FEEDS: NewsFeedConfigItem[] = DEFAULT_PUBLIC_NEWS_FEEDS;
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
-  username: 'TRIPPLE TRADER',
-  avatar: '/assets/aistudio/96dfd8f2-3885-4392-a394-fca76cb48ee1_35814364.png',
+  username: 'ODIN TRADER',
+  avatar: 'odin-sigil.png',
   title: 'Institutional Execution Specialist',
   theme: 'infinity-gold',
   layoutDensity: 'default',

@@ -1,6 +1,8 @@
 import React from 'react';
 
-export const ODIN_SIGIL_IMAGE_PATH = '/assets/aistudio/96dfd8f2-3885-4392-a394-fca76cb48ee1_35814364.png';
+const BASE_URL =
+  (typeof import.meta !== 'undefined' && (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) || '/';
+export const ODIN_SIGIL_IMAGE_PATH = `${BASE_URL.endsWith('/') ? BASE_URL : `${BASE_URL}/`}odin-sigil.png`;
 
 interface OdinSigilProps {
   className?: string;
