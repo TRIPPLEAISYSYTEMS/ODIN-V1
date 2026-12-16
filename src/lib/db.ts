@@ -107,10 +107,22 @@ interface OdinDBSchema extends DBSchema {
     key: string;
     value: BacktestRunRecord;
   };
+  chart_layouts: {
+    key: string;
+    value: any;
+  };
+  custom_scripts: {
+    key: string;
+    value: any;
+  };
+  paper_trading: {
+    key: string;
+    value: any;
+  };
 }
 
 const DB_NAME = 'odin_trading_db_v2';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBPDatabase<OdinDBSchema>> | null = null;
 let dbFactoryRef: unknown = null;
@@ -143,6 +155,17 @@ export function getDB(): Promise<IDBPDatabase<OdinDBSchema>> {
           }
           if (!db.objectStoreNames.contains('backtest_runs')) {
             db.createObjectStore('backtest_runs', { keyPath: 'id' });
+          }
+        }
+        if (oldVersion < 3) {
+          if (!db.objectStoreNames.contains('chart_layouts')) {
+            db.createObjectStore('chart_layouts', { keyPath: 'id' });
+          }
+          if (!db.objectStoreNames.contains('custom_scripts')) {
+            db.createObjectStore('custom_scripts', { keyPath: 'id' });
+          }
+          if (!db.objectStoreNames.contains('paper_trading')) {
+            db.createObjectStore('paper_trading', { keyPath: 'id' });
           }
         }
       },
@@ -394,6 +417,42 @@ export async function saveBacktestRunToIDB(run: BacktestRunRecord): Promise<void
   }
 }
 
+export async function getAllChartLayoutsFromIDB(): Promise<any[]> {
+  try {
+    const db = await getDB();
+    return await db.getAll('chart_layouts');
+  } catch {
+    return [];
+  }
+}
+
+export async function saveChartLayoutToIDB(layout: any): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.put('chart_layouts', layout);
+  } catch (err) {
+    console.error('Failed to save chart layout:', err);
+  }
+}
+
+export async function getAllCustomScriptsFromIDB(): Promise<any[]> {
+  try {
+    const db = await getDB();
+    return await db.getAll('custom_scripts');
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCustomScriptToIDB(script: any): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.put('custom_scripts', script);
+  } catch (err) {
+    console.error('Failed to save custom script:', err);
+  }
+}
+
 export async function clearAllLocalDataFromIDB(): Promise<void> {
   try {
     const db = await getDB();
@@ -406,6 +465,9 @@ export async function clearAllLocalDataFromIDB(): Promise<void> {
       | 'market_candles'
       | 'user_datasets'
       | 'backtest_runs'
+      | 'chart_layouts'
+      | 'custom_scripts'
+      | 'paper_trading'
     > = [
       'trades',
       'accounts',
@@ -415,6 +477,9 @@ export async function clearAllLocalDataFromIDB(): Promise<void> {
       'market_candles',
       'user_datasets',
       'backtest_runs',
+      'chart_layouts',
+      'custom_scripts',
+      'paper_trading',
     ];
     for (const storeName of stores) {
       try {

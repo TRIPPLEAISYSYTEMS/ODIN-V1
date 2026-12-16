@@ -3,7 +3,7 @@ import { TradingViewWidget } from './TradingViewWidget';
 import { UltimateMultiChartWorkspace } from './UltimateMultiChartWorkspace';
 
 export const ChartsView: React.FC = () => {
-  // Default to real TradingView live market feed widget (§ P0-4 & User Directive)
+  // Default to TradingView live widget with 1-click toggle to upgraded ODIN Supercharts workspace
   const [useEmbeddedTradingView, setUseEmbeddedTradingView] = useState(true);
 
   return (
@@ -21,8 +21,8 @@ export const ChartsView: React.FC = () => {
               onClick={() => setUseEmbeddedTradingView(false)}
               className="px-3 py-1.5 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 font-bold rounded-lg border border-amber-500/40 transition-all cursor-pointer shadow-[0_0_10px_rgba(245,158,11,0.2)] whitespace-nowrap shrink-0"
             >
-              <span className="sm:hidden">Multi-Chart Grid (16 Feeds)</span>
-              <span className="hidden sm:inline">Switch to Multi-Chart Workspace (Real TradingView Grid - Up to 16 Feeds)</span>
+              <span className="sm:hidden">Multi-Chart Supercharts (16 Grid)</span>
+              <span className="hidden sm:inline">Switch to Multi-Chart ODIN Supercharts Workspace (Up to 16 Feeds)</span>
             </button>
           </div>
           <TradingViewWidget height="calc(100dvh - 220px)" />

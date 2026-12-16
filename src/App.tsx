@@ -21,6 +21,7 @@ import type { LegalDocTab } from './components/LegalDocumentView';
 // Route-level code splitting
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
 const ChartsView = lazy(() => import('./components/ChartsView').then((m) => ({ default: m.ChartsView })));
+const MarketScreenerView = lazy(() => import('./components/MarketScreenerView').then((m) => ({ default: m.MarketScreenerView })));
 const AnalyticsView = lazy(() => import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView })));
 const JournalView = lazy(() => import('./components/JournalView').then((m) => ({ default: m.JournalView })));
 const BacktestingView = lazy(() => import('./components/BacktestingView').then((m) => ({ default: m.BacktestingView })));
@@ -134,6 +135,7 @@ const AppContent: React.FC = () => {
         <Suspense fallback={<ViewLoadingFallback />}>
           {activeTab === 'dashboard' && <DashboardView />}
           {activeTab === 'charts' && <ChartsView />}
+          {activeTab === 'screener' && <MarketScreenerView />}
           {activeTab === 'analytics' && <AnalyticsView />}
           {activeTab === 'journal' && <JournalView />}
           {activeTab === 'backtest' && <BacktestingView />}

@@ -829,6 +829,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   type AppTab =
     | 'dashboard'
     | 'charts'
+    | 'screener'
     | 'analytics'
     | 'journal'
     | 'backtest'
@@ -844,6 +845,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     | 'unsubscribe';
 
   const TAB_PATH_MAP: Partial<Record<AppTab, string>> = {
+    screener: '/screener',
     login: '/login',
     privacy: '/privacy',
     terms: '/terms',
@@ -857,6 +859,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (typeof window === 'undefined') return null;
     const p = window.location.pathname;
     const h = window.location.hash;
+    if (p === '/screener' || h === '#/screener') return 'screener';
     if (p === '/login' || h === '#/login') return 'login';
     if (p === '/privacy' || h === '#/privacy') return 'privacy';
     if (p === '/terms' || h === '#/terms') return 'terms';

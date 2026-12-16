@@ -16,7 +16,7 @@ import {
   BacktestWorkerHandle,
 } from '../lib/backtest/workerClient';
 import { buildJournalTrades } from '../lib/backtest/journalExport';
-import { exportBacktestTradesToCsv, downloadTextFile } from '../lib/backtest/runExport';
+import { exportBacktestTradesToCsv, exportBacktestRunToJson, downloadTextFile } from '../lib/backtest/runExport';
 import { Candle, DataQualityReport, generateDataQualityReport } from '../lib/marketData/qualityReport';
 import { parseCandleCsv } from '../lib/marketData/csvImporter';
 import { fetchCandlesWithClientCache } from '../lib/marketData/cache';
@@ -24,12 +24,17 @@ import {
   getAllUserDatasetsFromIDB,
   saveUserDatasetToIDB,
   UserDataset,
+  getAllBacktestRunsFromIDB,
   saveBacktestRunToIDB,
   BacktestRunRecord,
 } from '../lib/db';
 import { getMarketHeadersAsync } from '../lib/aiClient';
 import { EquityCurveChart } from './charts/EquityCurveChart';
 import { TradeReplayModal } from './backtest/TradeReplayModal';
+import { BacktestAnalyticsPanel } from './backtest/BacktestAnalyticsPanel';
+import { MonteCarloPanel } from './backtest/MonteCarloPanel';
+import { WalkForwardPanel } from './backtest/WalkForwardPanel';
+import { RunComparisonPanel } from './backtest/RunComparisonPanel';
 import {
   Play,
   RotateCw,
@@ -254,6 +259,8 @@ export const BacktestingView: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isPairManagerOpen, setIsPairManagerOpen] = useState<boolean>(false);
   const [selectedTradeForReplay, setSelectedTradeForReplay] = useState<BacktestTrade | null>(null);
+  const [savedRuns, setSavedRuns] = useState<BacktestRunRecord[]>([]);
+  const [resultsTab, setResultsTab] = useState<'overview' | 'analytics' | 'montecarlo' | 'walkforward' | 'compare'>('overview');
 
   useEffect(() => {
     let mounted = true;
@@ -263,6 +270,10 @@ export const BacktestingView: React.FC = () => {
       if (ds.length > 0) {
         setSelectedDatasetId(ds[0].id);
       }
+    });
+    getAllBacktestRunsFromIDB().then((runs) => {
+      if (!mounted) return;
+      setSavedRuns([...runs].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
     });
     return () => {
       mounted = false;
@@ -615,6 +626,7 @@ export const BacktestingView: React.FC = () => {
       createdAt: Date.now(),
     };
     await saveBacktestRunToIDB(runRec);
+    setSavedRuns((prev) => [runRec, ...prev.filter((r) => r.id !== runRec.id)]);
 
     setStatusMsg(
       `Simulation finished: ${result.totalTrades} trade(s) on ${selectedPair} (${timeframe}).`
@@ -693,6 +705,17 @@ export const BacktestingView: React.FC = () => {
     if (!runResult) return;
     const csv = exportBacktestTradesToCsv(runResult.trades);
     downloadTextFile(`backtest-${selectedPair.replace('/', '-')}-${timeframe}.csv`, csv, 'text/csv;charset=utf-8;');
+  };
+
+  const handleExportJson = () => {
+    if (!runResult) return;
+    const json = exportBacktestRunToJson({
+      strategy: compiledStrategy,
+      pair: selectedPair,
+      timeframe,
+      result: runResult,
+    });
+    downloadTextFile(`backtest-${selectedPair.replace('/', '-')}-${timeframe}.json`, json, 'application/json;charset=utf-8;');
   };
 
   const handleSendToJournal = () => {
@@ -1465,6 +1488,14 @@ export const BacktestingView: React.FC = () => {
                       <Download className="w-3.5 h-3.5" />
                       <span>Export CSV</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleExportJson}
+                      className="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-lg border border-slate-800 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Export JSON</span>
+                    </button>
                     {runResult.trades.length > 0 && (
                       <button
                         type="button"
@@ -1475,6 +1506,32 @@ export const BacktestingView: React.FC = () => {
                       </button>
                     )}
                   </div>
+                </div>
+
+                {/* Quantitative Suite Tabs */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {(
+                    [
+                      ['overview', 'Overview & Trades'],
+                      ['analytics', 'Deep Analytics'],
+                      ['montecarlo', 'Monte Carlo'],
+                      ['walkforward', 'Walk-Forward'],
+                      ['compare', `Compare Runs (${savedRuns.length})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setResultsTab(key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        resultsTab === key
+                          ? 'bg-amber-500 text-slate-950 font-bold'
+                          : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1524,86 +1581,119 @@ export const BacktestingView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Equity Curve */}
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-white">Equity Curve</h3>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    Start: ${runResult.initialBalance.toLocaleString()} · End: ${runResult.finalBalance.toLocaleString()}
-                  </span>
-                </div>
-                <div className="h-56">
-                  <EquityCurveChart trades={runResult.trades as any} initialEquity={runResult.initialBalance} />
-                </div>
-              </div>
-
-              {/* Executed Trades Table */}
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-white">
-                    Executed Trades ({runResult.trades.length})
-                  </h3>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    Exit Target: {takeProfitMode === 'rMultiple' ? `1:${rrRatio} R:R` : `${takeProfitPips} pips`}
-                  </span>
-                </div>
-
-                {runResult.trades.length === 0 ? (
-                  <div className="p-6 bg-slate-950 border border-slate-800 rounded-lg text-center text-xs text-slate-400">
-                    No trades matched your entry criteria in this window. Try broadening Session Filter to &quot;All Hours&quot; or adjusting the entry threshold.
+              {resultsTab === 'overview' && (
+                <>
+                  {/* Equity Curve */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-semibold text-white">Equity Curve</h3>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        Start: ${runResult.initialBalance.toLocaleString()} · End: ${runResult.finalBalance.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="h-56">
+                      <EquityCurveChart trades={runResult.trades as any} initialEquity={runResult.initialBalance} />
+                    </div>
                   </div>
-                ) : (
-                  <div className="overflow-x-auto max-h-80">
-                    <table className="w-full text-left text-xs text-slate-300 min-w-[600px]">
-                      <thead className="bg-slate-950 text-slate-400 text-[11px]">
-                        <tr>
-                          <th className="p-2.5 font-medium">Pair</th>
-                          <th className="p-2.5 font-medium">Dir</th>
-                          <th className="p-2.5 font-medium text-right">Entry</th>
-                          <th className="p-2.5 font-medium text-right">Exit</th>
-                          <th className="p-2.5 font-medium text-right">Net P&amp;L</th>
-                          <th className="p-2.5 font-medium text-right">R</th>
-                          <th className="p-2.5 font-medium">Exit Reason</th>
-                          <th className="p-2.5 font-medium text-center">Replay</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {runResult.trades.map((t) => (
-                          <tr key={t.id} className="hover:bg-slate-800/40">
-                            <td className="p-2.5 font-semibold text-white font-mono">{t.symbol}</td>
-                            <td className="p-2.5 font-mono">
-                              <span className={t.direction === 'BUY' ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
-                                {t.direction}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-right font-mono tabular-nums">{t.entryPrice.toFixed(5)}</td>
-                            <td className="p-2.5 text-right font-mono tabular-nums">{t.exitPrice.toFixed(5)}</td>
-                            <td
-                              className={`p-2.5 text-right font-semibold font-mono tabular-nums ${
-                                t.netPnlUSD >= 0 ? 'text-emerald-400' : 'text-red-400'
-                              }`}
-                            >
-                              ${t.netPnlUSD.toLocaleString()}
-                            </td>
-                            <td className="p-2.5 text-right font-mono tabular-nums">{t.realizedR}R</td>
-                            <td className="p-2.5 text-[11px] font-mono text-slate-400">{t.exitReason}</td>
-                            <td className="p-2.5 text-center">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTradeForReplay(t)}
-                                className="p-1.5 hover:bg-slate-800 text-amber-400 rounded-md cursor-pointer"
-                                title="Replay trade on candles"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+
+                  {/* Executed Trades Table */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-semibold text-white">
+                        Executed Trades ({runResult.trades.length})
+                      </h3>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        Exit Target: {takeProfitMode === 'rMultiple' ? `1:${rrRatio} R:R` : `${takeProfitPips} pips`}
+                      </span>
+                    </div>
+
+                    {runResult.trades.length === 0 ? (
+                      <div className="p-6 bg-slate-950 border border-slate-800 rounded-lg text-center text-xs text-slate-400">
+                        No trades matched your entry criteria in this window. Try broadening Session Filter to &quot;All Hours&quot; or adjusting the entry threshold.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto max-h-80">
+                        <table className="w-full text-left text-xs text-slate-300 min-w-[600px]">
+                          <thead className="bg-slate-950 text-slate-400 text-[11px]">
+                            <tr>
+                              <th className="p-2.5 font-medium">Pair</th>
+                              <th className="p-2.5 font-medium">Dir</th>
+                              <th className="p-2.5 font-medium text-right">Entry</th>
+                              <th className="p-2.5 font-medium text-right">Exit</th>
+                              <th className="p-2.5 font-medium text-right">Net P&amp;L</th>
+                              <th className="p-2.5 font-medium text-right">R</th>
+                              <th className="p-2.5 font-medium">Exit Reason</th>
+                              <th className="p-2.5 font-medium text-center">Replay</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800">
+                            {runResult.trades.map((t) => (
+                              <tr key={t.id} className="hover:bg-slate-800/40">
+                                <td className="p-2.5 font-semibold text-white font-mono">{t.symbol}</td>
+                                <td className="p-2.5 font-mono">
+                                  <span className={t.direction === 'BUY' ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
+                                    {t.direction}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-right font-mono tabular-nums">{t.entryPrice.toFixed(5)}</td>
+                                <td className="p-2.5 text-right font-mono tabular-nums">{t.exitPrice.toFixed(5)}</td>
+                                <td
+                                  className={`p-2.5 text-right font-semibold font-mono tabular-nums ${
+                                    t.netPnlUSD >= 0 ? 'text-emerald-400' : 'text-red-400'
+                                  }`}
+                                >
+                                  ${t.netPnlUSD.toLocaleString()}
+                                </td>
+                                <td className="p-2.5 text-right font-mono tabular-nums">{t.realizedR}R</td>
+                                <td className="p-2.5 text-[11px] font-mono text-slate-400">{t.exitReason}</td>
+                                <td className="p-2.5 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedTradeForReplay(t)}
+                                    className="p-1.5 hover:bg-slate-800 text-amber-400 rounded-md cursor-pointer"
+                                    title="Replay trade on candles"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
+
+              {resultsTab === 'analytics' && (
+                <BacktestAnalyticsPanel
+                  trades={runResult.trades}
+                  initialBalance={runResult.initialBalance}
+                  sessions={compiledStrategy.sessions}
+                />
+              )}
+
+              {resultsTab === 'montecarlo' && (
+                <MonteCarloPanel trades={runResult.trades} initialBalance={runResult.initialBalance} />
+              )}
+
+              {resultsTab === 'walkforward' && (
+                <WalkForwardPanel
+                  strategy={compiledStrategy}
+                  instruments={activeInstruments}
+                  candlesBySymbol={{ [selectedPair]: lastCandles }}
+                  initialBalance={startingBalance}
+                  sizingModel="riskPercent"
+                  sizingValue={riskPercent}
+                  sameBarResolution="stopFirst"
+                  costs={{ spreadPips: 1.0, commissionPerLotUSD: 7.0, slippagePips: 0.3 }}
+                />
+              )}
+
+              {resultsTab === 'compare' && (
+                <RunComparisonPanel runs={savedRuns} />
+              )}
             </div>
           )}
         </div>

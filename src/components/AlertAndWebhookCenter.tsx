@@ -26,6 +26,7 @@ interface AlertAndWebhookCenterProps {
   currentSymbol?: string;
   currentPrice?: number;
   livePriceFeedAvailable?: boolean;
+  prefillDrawingPoints?: Array<{ timestamp: number; price: number }>;
 }
 
 const STORAGE_KEY_ALERTS = 'odin_price_alerts_v1';
@@ -37,6 +38,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
   currentSymbol = 'EUR/USD',
   currentPrice = 1.0845,
   livePriceFeedAvailable,
+  prefillDrawingPoints,
 }) => {
   const {
     availablePairs,
@@ -82,12 +84,42 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
 
   const [targetSymbol, setTargetSymbol] = useState(currentSymbol);
-  const [targetPriceVal, setTargetPriceVal] = useState<string>(String(currentPrice));
-  const [condition, setCondition] = useState<PriceAlert['condition']>('ABOVE');
+  const [targetPriceVal, setTargetPriceVal] = useState<string>(String(currentPrice || 1.0845));
+  const [lowerPriceVal, setLowerPriceVal] = useState<string>(String((currentPrice || 1.0845) * 0.995));
+  const [upperPriceVal, setUpperPriceVal] = useState<string>(String((currentPrice || 1.0845) * 1.005));
+  const [pctMoveVal, setPctMoveVal] = useState<string>('1.0');
+  const [indicatorField, setIndicatorField] = useState<string>('RSI');
+  const [indicatorThreshold, setIndicatorThreshold] = useState<string>('70');
+  const [condition, setCondition] = useState<PriceAlert['condition']>(
+    prefillDrawingPoints && prefillDrawingPoints.length > 0 ? 'DRAWING_CROSS' : 'ABOVE'
+  );
+  const [neverExpires, setNeverExpires] = useState<boolean>(true);
+  const [expiresAtInput, setExpiresAtInput] = useState<string>('');
+  const [cooldownSeconds, setCooldownSeconds] = useState<string>('60');
+  const [isPersistent, setIsPersistent] = useState<boolean>(true);
+  const [notifyBrowser, setNotifyBrowser] = useState<boolean>(false);
   const [message, setMessage] = useState('');
   const [alertNotice, setAlertNotice] = useState<string | null>(null);
   const [testWebhookStatus, setTestWebhookStatus] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (prefillDrawingPoints && prefillDrawingPoints.length > 0) {
+      setCondition('DRAWING_CROSS');
+      if (prefillDrawingPoints[0]?.price) {
+        setTargetPriceVal(String(prefillDrawingPoints[0].price));
+      }
+    }
+  }, [prefillDrawingPoints]);
+
+  useEffect(() => {
+    setTargetSymbol(currentSymbol);
+    if (currentPrice && currentPrice > 0) {
+      setTargetPriceVal(String(currentPrice));
+      setLowerPriceVal(String(Number((currentPrice * 0.995).toFixed(5))));
+      setUpperPriceVal(String(Number((currentPrice * 1.005).toFixed(5))));
+    }
+  }, [currentSymbol, currentPrice]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -135,30 +167,61 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
 
   if (!isOpen) return null;
 
+  const isChannelCond = condition === 'ENTERS_CHANNEL' || condition === 'EXITS_CHANNEL';
+  const isPctCond = condition === 'PCT_MOVE_UP' || condition === 'PCT_MOVE_DOWN';
+  const isIndCond = condition === 'INDICATOR_CROSS_UP' || condition === 'INDICATOR_CROSS_DOWN';
+
+  const handleToggleBrowserNotify = async (checked: boolean) => {
+    if (checked && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {}
+    }
+    setNotifyBrowser(checked);
+  };
+
   const handleCreateAlert = (e: React.FormEvent) => {
     e.preventDefault();
     if (!hasLiveFeed) {
       setAlertNotice('No live market price feed configured — cannot create live price alert.');
       return;
     }
-    const priceNum = parseFloat(targetPriceVal);
-    if (!priceNum || priceNum <= 0) return;
+    const priceNum = parseFloat(targetPriceVal) || 0;
+    if (!isChannelCond && !isIndCond && priceNum <= 0) return;
 
+    const expMs = !neverExpires && expiresAtInput ? Date.parse(expiresAtInput) : undefined;
     const newAlert: PriceAlert = {
       id: `alt-${Date.now()}`,
       symbol: targetSymbol,
       targetPrice: priceNum,
+      lowerPrice: isChannelCond ? parseFloat(lowerPriceVal) || undefined : undefined,
+      upperPrice: isChannelCond ? parseFloat(upperPriceVal) || undefined : undefined,
+      pctMove: isPctCond ? parseFloat(pctMoveVal) || 1 : undefined,
+      indicatorField: isIndCond ? indicatorField : undefined,
+      indicatorThreshold: isIndCond ? parseFloat(indicatorThreshold) || 70 : undefined,
+      drawingPoints: condition === 'DRAWING_CROSS' ? prefillDrawingPoints : undefined,
       condition,
-      message: message.trim() || `${targetSymbol} ${condition} ${priceNum}`,
+      message:
+        message.trim() ||
+        (isChannelCond
+          ? `${targetSymbol} ${condition} [${lowerPriceVal}..${upperPriceVal}]`
+          : isPctCond
+          ? `${targetSymbol} ${condition} ${pctMoveVal}% from ${priceNum}`
+          : `${targetSymbol} ${condition} ${priceNum}`),
       createdAt: Date.now(),
+      expiresAt: expMs && Number.isFinite(expMs) ? expMs : undefined,
+      neverExpires,
+      cooldownSeconds: Math.max(0, parseInt(cooldownSeconds, 10) || 0),
       isTriggered: false,
       webhookUrl: webhookUrl || undefined,
-      isPersistent: true,
+      isPersistent,
+      notifyInApp: true,
+      notifyBrowser,
     };
 
     setAlerts((prev) => [newAlert, ...prev]);
     setMessage('');
-    setAlertNotice(`Created alert for ${targetSymbol} ${condition} ${priceNum}.`);
+    setAlertNotice(`Created alert for ${targetSymbol} (${condition}).`);
   };
 
   const handleCreateWatchlistBulkAlert = () => {
@@ -176,9 +239,11 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
       condition,
       message: `Watchlist Bulk Alert: ${pair} ${condition} ${priceNum}`,
       createdAt: Date.now() + idx,
+      neverExpires,
+      cooldownSeconds: Math.max(0, parseInt(cooldownSeconds, 10) || 0),
       isTriggered: false,
       webhookUrl: webhookUrl || undefined,
-      isPersistent: true,
+      isPersistent,
     }));
 
     setAlerts((prev) => [...bulkAlerts, ...prev]);
@@ -221,6 +286,13 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
       }
       if (Array.isArray(data.logs) && data.logs.length > 0) {
         setWebhookHistory((prev) => [...data.logs, ...prev]);
+      }
+      if (data.triggeredCount > 0 && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification('ODIN Alert Triggered', {
+            body: `${data.triggeredCount} alert(s) triggered on live market feed.`,
+          });
+        } catch {}
       }
       setAlertNotice(`Evaluated ${alerts.length} alerts — ${data.triggeredCount ?? 0} triggered.`);
     } catch (err: any) {
@@ -306,7 +378,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                 Alert & Webhook Command Center
               </h2>
               <p className="text-xs text-slate-400">
-                Server-evaluated price alerts and HMAC-signed webhook delivery
+                Price, channel, indicator, &amp; trendline alerts with HMAC-signed webhook delivery
               </p>
             </div>
           </div>
@@ -458,20 +530,97 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                       <option value="TOUCHES">Touches Level (=)</option>
                       <option value="CROSS_UP">Crosses Upward</option>
                       <option value="CROSS_DOWN">Crosses Downward</option>
+                      <option value="ENTERS_CHANNEL">Enters Price Channel</option>
+                      <option value="EXITS_CHANNEL">Exits Price Channel</option>
+                      <option value="PCT_MOVE_UP">% Move Up From Ref</option>
+                      <option value="PCT_MOVE_DOWN">% Move Down From Ref</option>
+                      <option value="INDICATOR_CROSS_UP">Indicator Crosses Up</option>
+                      <option value="INDICATOR_CROSS_DOWN">Indicator Crosses Down</option>
+                      <option value="DRAWING_CROSS">Drawing / Trendline Cross</option>
                     </select>
                   </div>
 
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Target Price Level</label>
-                    <input
-                      type="number"
-                      step="0.00001"
-                      required
-                      value={targetPriceVal}
-                      onChange={(e) => setTargetPriceVal(e.target.value)}
-                      className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 focus:outline-none font-mono"
-                    />
-                  </div>
+                  {isChannelCond ? (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Lower</label>
+                        <input
+                          type="number"
+                          step="0.00001"
+                          value={lowerPriceVal}
+                          onChange={(e) => setLowerPriceVal(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Upper</label>
+                        <input
+                          type="number"
+                          step="0.00001"
+                          value={upperPriceVal}
+                          onChange={(e) => setUpperPriceVal(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 font-mono"
+                        />
+                      </div>
+                    </div>
+                  ) : isPctCond ? (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">% Delta</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={pctMoveVal}
+                          onChange={(e) => setPctMoveVal(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Ref Price</label>
+                        <input
+                          type="number"
+                          step="0.00001"
+                          value={targetPriceVal}
+                          onChange={(e) => setTargetPriceVal(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 font-mono"
+                        />
+                      </div>
+                    </div>
+                  ) : isIndCond ? (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Indicator</label>
+                        <input
+                          type="text"
+                          value={indicatorField}
+                          onChange={(e) => setIndicatorField(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Threshold</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={indicatorThreshold}
+                          onChange={(e) => setIndicatorThreshold(e.target.value)}
+                          className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 font-mono"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">Target Price Level</label>
+                      <input
+                        type="number"
+                        step="0.00001"
+                        required
+                        value={targetPriceVal}
+                        onChange={(e) => setTargetPriceVal(e.target.value)}
+                        className="w-full bg-black/40 border border-white/15 rounded-xl p-2 text-slate-200 focus:outline-none font-mono"
+                      />
+                    </div>
+                  )}
 
                   <div className="flex flex-col justify-end">
                     <button
@@ -482,6 +631,56 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                       Set Alert
                     </button>
                   </div>
+                </div>
+
+                {/* Expiration, Cooldown & Notification Options */}
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-[11px] text-slate-300 pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={neverExpires}
+                      onChange={(e) => setNeverExpires(e.target.checked)}
+                    />
+                    <span>Open-Ended (No Expiry)</span>
+                  </label>
+
+                  {!neverExpires && (
+                    <input
+                      type="datetime-local"
+                      value={expiresAtInput}
+                      onChange={(e) => setExpiresAtInput(e.target.value)}
+                      className="bg-black/40 border border-white/15 rounded-xl px-2 py-1 text-slate-200 font-mono"
+                    />
+                  )}
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400">Cooldown (s):</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={cooldownSeconds}
+                      onChange={(e) => setCooldownSeconds(e.target.value)}
+                      className="w-16 bg-black/40 border border-white/15 rounded-lg px-2 py-1 text-slate-200 font-mono"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isPersistent}
+                      onChange={(e) => setIsPersistent(e.target.checked)}
+                    />
+                    <span>Repeat Every Cross</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notifyBrowser}
+                      onChange={(e) => handleToggleBrowserNotify(e.target.checked)}
+                    />
+                    <span>Browser Push Notice</span>
+                  </label>
                 </div>
 
                 <div>
@@ -517,8 +716,9 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                         <tr className="border-b border-white/10 text-slate-400 text-[11px] uppercase">
                           <th className="py-2 px-3">Symbol</th>
                           <th className="py-2 px-3">Condition</th>
-                          <th className="py-2 px-3">Target Price</th>
+                          <th className="py-2 px-3">Target</th>
                           <th className="py-2 px-3">Message</th>
+                          <th className="py-2 px-3">Policy</th>
                           <th className="py-2 px-3">Status</th>
                           <th className="py-2 px-3 text-right">Action</th>
                         </tr>
@@ -532,8 +732,17 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                                 {alt.condition}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-amber-400 font-bold">{alt.targetPrice}</td>
+                            <td className="py-2.5 px-3 text-amber-400 font-bold">
+                              {alt.lowerPrice !== undefined && alt.upperPrice !== undefined
+                                ? `${alt.lowerPrice}–${alt.upperPrice}`
+                                : alt.pctMove !== undefined
+                                ? `${alt.pctMove}% @ ${alt.targetPrice}`
+                                : alt.targetPrice}
+                            </td>
                             <td className="py-2.5 px-3 text-slate-300 font-sans">{alt.message}</td>
+                            <td className="py-2.5 px-3 text-[10px] text-slate-400">
+                              {alt.neverExpires ? '∞' : 'Exp'} · {alt.cooldownSeconds ?? 0}s CD
+                            </td>
                             <td className="py-2.5 px-3 font-sans">
                               {alt.isTriggered ? (
                                 <span className="text-emerald-400 font-semibold">Triggered</span>

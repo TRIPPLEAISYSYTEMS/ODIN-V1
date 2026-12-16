@@ -212,7 +212,7 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
     });
   });
 
-  it('enforces UI declutter checklist: no logo or Database icon in Header, flaming up/down nav arrow, Database inside Settings, and ACTIVE/INACTIVE KillZoneBar without killzone name', async () => {
+  it('replaces the V nav toggle with the ODIN Logo in Header, keeps Database icon inside Settings, and shows ACTIVE/INACTIVE KillZoneBar without killzone name', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ configured: false, events: [] }), { status: 200 }))
@@ -229,26 +229,24 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
     const header = container.querySelector('header')!;
     expect(header).toBeTruthy();
 
-    // 1. Logo removed from Header
-    expect(header.querySelector('img[alt="ODIN Sigil"]')).toBeNull();
+    // 1. ODIN Logo image replaces the old V flaming arrow in Header
+    expect(header.querySelector('[data-testid="nav-flaming-arrow"]')).toBeNull();
+    expect(header.querySelector('img[src*="odin-sigil.png"]')).not.toBeNull();
 
-    // 2. Database icon removed from Header and placed inside Settings
+    // 2. Database icon remains removed from Header and placed inside Settings
     expect(header.querySelector('svg.lucide-database')).toBeNull();
     const settingsHeading = screen.getByRole('heading', { name: /System Settings/i });
     const settingsRoot = settingsHeading.closest('.space-y-6')!;
     expect(settingsRoot.querySelector('svg.lucide-database')).not.toBeNull();
 
-    // 3. Flaming iconic arrow replaces Nav text button and flips down -> up
+    // 3. ODIN Logo nav toggle expands and collapses navigation menu cleanly
     expect(header.textContent).not.toMatch(/\bNav\b/);
     const navToggle = screen.getByRole('button', { name: /Expand all navigation pages/i });
-    const arrowSvg = navToggle.querySelector('[data-testid="nav-flaming-arrow"]');
-    expect(arrowSvg).not.toBeNull();
-    expect(arrowSvg?.getAttribute('data-direction')).toBe('down');
+    expect(navToggle.querySelector('img[src*="odin-sigil.png"]')).not.toBeNull();
     expect(navToggle.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(navToggle);
     expect(navToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(arrowSvg?.getAttribute('data-direction')).toBe('up');
 
     // 4. KillZoneBar omits killzone name and displays strictly ACTIVE or INACTIVE
     const statusBadge = screen.getByLabelText(/Session status:/i);

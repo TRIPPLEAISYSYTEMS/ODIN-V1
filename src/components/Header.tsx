@@ -17,44 +17,11 @@ import {
   ChevronDown,
   Check,
   Wallet,
+  ScanSearch,
 } from 'lucide-react';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
-
-const FlamingArrowIcon: React.FC<{ expanded: boolean }> = ({ expanded }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    aria-hidden="true"
-    data-testid="nav-flaming-arrow"
-    data-direction={expanded ? 'up' : 'down'}
-    className={`w-5 h-5 transition-transform duration-300 ease-out ${
-      expanded ? 'rotate-180' : 'rotate-0'
-    }`}
-  >
-    <defs>
-      <linearGradient id="odinFlameArrowGrad" x1="12" y1="2" x2="12" y2="22" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#ef4444" />
-        <stop offset="48%" stopColor="#f97316" />
-        <stop offset="100%" stopColor="#fde047" />
-      </linearGradient>
-    </defs>
-    {/* Stylized flame aura rising behind the arrow */}
-    <path
-      d="M12 2c1.2 2 2.9 3.1 2.9 5.3 0 .8-.2 1.5-.6 2.1.7-.4 1.3-1.1 1.6-2 .9 1.2 1.5 2.7 1.5 4.2 0 1.4-.5 2.8-1.3 3.9l-1.4-1.4c.5-.7.8-1.6.8-2.5 0-.7-.2-1.4-.6-2-.2.8-.7 1.4-1.4 1.8V6.2L12 4.3l-1.5 1.9v5.2c-.7-.4-1.2-1-1.4-1.8-.4.6-.6 1.3-.6 2 0 .9.3 1.8.8 2.5l-1.4 1.4c-.8-1.1-1.3-2.5-1.3-3.9 0-1.5.6-3 1.5-4.2.3.9.9 1.6 1.6 2-.4-.6-.6-1.3-.6-2.1C9.1 5.1 10.8 4 12 2z"
-      fill="url(#odinFlameArrowGrad)"
-      opacity="0.92"
-    />
-    {/* Iconic directional arrow pointing down when collapsed, up when expanded */}
-    <path
-      d="M12 6.5v13m0 0l-5-5m5 5l5-5"
-      stroke="url(#odinFlameArrowGrad)"
-      strokeWidth="2.35"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+import { OdinSigil } from './OdinSigil';
 
 export const Header: React.FC = () => {
   const {
@@ -138,7 +105,7 @@ export const Header: React.FC = () => {
   };
 
   interface NavItem {
-    tab: 'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
+    tab: 'dashboard' | 'charts' | 'screener' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
     label: string;
     shortLabel: string;
     icon: React.ReactNode;
@@ -147,6 +114,7 @@ export const Header: React.FC = () => {
   const navItems: NavItem[] = [
     { tab: 'dashboard', label: 'Dashboard Overview', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
     { tab: 'charts', label: 'Live 16 Grid Charts', shortLabel: 'Charts', icon: <LineChart className="w-4 h-4 shrink-0" /> },
+    { tab: 'screener', label: 'Multi-Asset Screener & Heatmap', shortLabel: 'Screener', icon: <ScanSearch className="w-4 h-4 shrink-0" /> },
     { tab: 'analytics', label: 'Analytics & Strategy Edge', shortLabel: 'Analytics', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
     { tab: 'journal', label: 'Trade Executions Journal', shortLabel: 'Journal', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
     { tab: 'backtest', label: 'AI Backtesting Lab', shortLabel: 'Backtest', icon: <Sparkles className="w-4 h-4 shrink-0" /> },
@@ -164,106 +132,120 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 xl:gap-3 px-3 sm:px-4 py-2 sm:py-2.5 bg-black/80 backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
-        {/* Slot 1: Brand Wordmark */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('dashboard')}
-          aria-label="ODIN Terminal Dashboard"
-          title="ODIN Terminal Dashboard"
-          className="order-1 flex items-center gap-2 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-        >
-          <span className="text-xs font-black tracking-[0.22em] text-amber-300 font-mono uppercase whitespace-nowrap">
-            ODIN
-          </span>
-          {settings.username && (
-            <span className="hidden lg:inline text-[10px] font-mono font-semibold text-slate-400 uppercase whitespace-nowrap border-l border-white/10 pl-2 max-w-[110px] truncate">
-              {settings.username}
-            </span>
-          )}
-        </button>
-
-        {/* Slot 2: Right Actions (Auth, + Trade, Mobile Flaming Nav Toggle) */}
-        <div className="order-2 xl:order-4 flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto sm:ml-0">
-          {metrics.isDailyLossCapTripped && (
-            <div className="hidden lg:flex items-center gap-1 px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl text-xs font-semibold whitespace-nowrap">
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-mono text-[10px]">CAP TRIP</span>
-            </div>
-          )}
-
-          <PWAInstallButton />
-
+      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 xl:gap-4 px-3 sm:px-5 py-2 sm:py-2.5 bg-black/80 backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
+        {/* Mobile/Tablet Top Row: spread icons naturally across full width; xl+ unwraps into top-level flex slots */}
+        <div className="order-1 w-full flex items-center justify-between gap-2 sm:gap-4 xl:contents">
+          {/* Slot 1: Brand Wordmark (+ Logo on desktop where mobile logo menu trigger is hidden) */}
           <button
             type="button"
-            onClick={() => setActiveTab('login')}
-            aria-label={user ? `Account profile (${user.email})` : 'Sign in with Google or Email'}
-            title={
-              user
-                ? `Signed in as ${user.email}`
-                : isSupabaseActive
-                ? 'Sign in with Google or Email'
-                : 'Open Account & Cloud Sign-In'
-            }
-            className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-              user
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:border-emerald-400/60'
-                : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
-            }`}
+            onClick={() => setActiveTab('dashboard')}
+            aria-label="ODIN Terminal Dashboard"
+            title="ODIN Terminal Dashboard"
+            className="xl:order-1 flex items-center gap-2 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
-              <img
-                src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
-                alt={`${accountDisplayName} profile avatar`}
-                referrerPolicy="no-referrer"
-                className="w-4 h-4 rounded-full object-cover shrink-0"
-              />
-            ) : user ? (
-              <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-            ) : (
-              <LogIn className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            <OdinSigil
+              size="xs"
+              decorative
+              withGlow={false}
+              className="hidden xl:inline-flex border border-amber-400/40"
+            />
+            <span className="text-xs font-black tracking-[0.22em] text-amber-300 font-mono uppercase whitespace-nowrap">
+              ODIN
+            </span>
+            {settings.username && (
+              <span className="hidden lg:inline text-[10px] font-mono font-semibold text-slate-400 uppercase whitespace-nowrap border-l border-white/10 pl-2 max-w-[110px] truncate">
+                {settings.username}
+              </span>
             )}
-            <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap max-w-[110px] truncate">
-              {accountDisplayName}
-            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => openCreateTradeModal()}
-            disabled={metrics.isDailyLossCapTripped}
-            aria-label="Log New Trade Setup"
-            title={metrics.isDailyLossCapTripped ? 'Hard Gate: 3 losses reached today.' : 'Log new setup'}
-            className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-              metrics.isDailyLossCapTripped
-                ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'
-                : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.3)] active:scale-95'
-            }`}
-          >
-            <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="font-mono">+ Trade</span>
-          </button>
+          {/* Slot 2: Distributed Right Actions (Auth, + Trade, Logo Menu Toggle on < xl) */}
+          <div className="contents xl:order-4 xl:flex xl:items-center xl:gap-2.5 xl:shrink-0">
+            {metrics.isDailyLossCapTripped && (
+              <div className="hidden lg:flex items-center gap-1 px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl text-xs font-semibold whitespace-nowrap">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono text-[10px]">CAP TRIP</span>
+              </div>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setIsNavExpanded((prev) => !prev)}
-            aria-expanded={isNavExpanded}
-            aria-label={isNavExpanded ? 'Collapse navigation menu' : 'Expand all navigation pages'}
-            title={isNavExpanded ? 'Collapse sections menu' : 'Expand all sections'}
-            className={`xl:hidden flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-xl border transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-              isNavExpanded
-                ? 'bg-amber-500/20 border-amber-400/60 shadow-[0_0_14px_rgba(249,115,22,0.35)]'
-                : 'bg-white/[0.06] hover:bg-amber-500/15 border-white/10 hover:border-amber-400/40'
-            }`}
-          >
-            <FlamingArrowIcon expanded={isNavExpanded} />
-          </button>
+            <PWAInstallButton />
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('login')}
+              aria-label={user ? `Account profile (${user.email})` : 'Sign in with Google or Email'}
+              title={
+                user
+                  ? `Signed in as ${user.email}`
+                  : isSupabaseActive
+                  ? 'Sign in with Google or Email'
+                  : 'Open Account & Cloud Sign-In'
+              }
+              className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                user
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:border-emerald-400/60'
+                  : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
+              }`}
+            >
+              {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
+                <img
+                  src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
+                  alt={`${accountDisplayName} profile avatar`}
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 rounded-full object-cover shrink-0"
+                />
+              ) : user ? (
+                <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <LogIn className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap max-w-[110px] truncate">
+                {accountDisplayName}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openCreateTradeModal()}
+              disabled={metrics.isDailyLossCapTripped}
+              aria-label="Log New Trade Setup"
+              title={metrics.isDailyLossCapTripped ? 'Hard Gate: 3 losses reached today.' : 'Log new setup'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                metrics.isDailyLossCapTripped
+                  ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'
+                  : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.3)] active:scale-95'
+              }`}
+            >
+              <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="font-mono">+ Trade</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsNavExpanded((prev) => !prev)}
+              aria-expanded={isNavExpanded}
+              aria-label={isNavExpanded ? 'Collapse navigation menu' : 'Expand all navigation pages'}
+              title={isNavExpanded ? 'Collapse sections menu' : 'Expand all sections'}
+              className={`xl:hidden flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-xl border transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                isNavExpanded
+                  ? 'bg-amber-500/20 border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.4)] scale-105'
+                  : 'bg-white/[0.06] hover:bg-amber-500/15 border-white/15 hover:border-amber-400/50'
+              }`}
+            >
+              <OdinSigil
+                size="sm"
+                decorative
+                withGlow={isNavExpanded}
+                className="w-7 h-7 sm:w-6 sm:h-6 rounded-lg border border-amber-400/45"
+              />
+            </button>
+          </div>
         </div>
 
-        {/* Slot 3: Active Account Switcher (Full breathable row on mobile, inline on tablet/desktop) */}
+        {/* Slot 3: Active Account Switcher (Full breathable row on mobile/tablet, compact inline on xl+) */}
         <div
           ref={accountMenuRef}
-          className="order-3 xl:order-2 w-full sm:w-auto flex items-center gap-1.5 min-w-0 relative"
+          className="order-3 xl:order-2 w-full xl:w-auto flex items-center gap-2 min-w-0 relative"
         >
           <button
             ref={accountTriggerRef}
@@ -395,13 +377,13 @@ export const Header: React.FC = () => {
           )}
         </div>
 
-        {/* Slot 4: Primary Navigation (Hidden on mobile/tablet until Flaming Arrow toggled; always visible row on xl+) */}
+        {/* Slot 4: Primary Navigation (Hidden on mobile/tablet until ODIN Logo toggled; evenly distributed across xl+ bar) */}
         <nav
           aria-label="Primary Terminal Navigation"
           className={
             isNavExpanded
-              ? 'order-4 xl:order-3 w-full xl:w-auto grid grid-cols-2 sm:grid-cols-4 xl:flex xl:items-center gap-1.5 xl:gap-1 bg-white/[0.04] border border-white/10 rounded-2xl p-1.5 xl:p-1 backdrop-blur-md'
-              : 'order-4 xl:order-3 hidden xl:flex xl:items-center gap-1 bg-white/[0.03] border border-white/10 rounded-2xl p-1 backdrop-blur-md'
+              ? 'order-4 xl:order-3 w-full xl:w-auto xl:flex-1 xl:max-w-2xl grid grid-cols-2 sm:grid-cols-4 xl:flex xl:items-center xl:justify-evenly gap-1.5 xl:gap-2 bg-white/[0.04] border border-white/10 rounded-2xl p-1.5 xl:px-2.5 xl:py-1 backdrop-blur-md'
+              : 'order-4 xl:order-3 hidden xl:flex xl:flex-1 xl:max-w-2xl xl:items-center xl:justify-evenly gap-2 bg-white/[0.03] border border-white/10 rounded-2xl px-2.5 py-1 backdrop-blur-md'
           }
         >
           {navItems.map((item) => {

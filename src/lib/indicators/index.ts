@@ -434,3 +434,304 @@ export function calculateVWAP(candles: CandleData[]): (number | null)[] {
 
   return result;
 }
+
+export interface KeltnerResult {
+  middle: (number | null)[];
+  upper: (number | null)[];
+  lower: (number | null)[];
+}
+
+export function calculateKeltnerChannels(
+  candles: CandleData[],
+  period: number = 20,
+  atrMultiplier: number = 1.5
+): KeltnerResult {
+  const closes = candles.map((c) => c.close);
+  const middle = calculateEMA(closes, period);
+  const atr = calculateATR(candles, period);
+  const upper: (number | null)[] = new Array(candles.length).fill(null);
+  const lower: (number | null)[] = new Array(candles.length).fill(null);
+
+  for (let i = 0; i < candles.length; i++) {
+    if (middle[i] !== null && atr[i] !== null) {
+      upper[i] = (middle[i] as number) + atrMultiplier * (atr[i] as number);
+      lower[i] = (middle[i] as number) - atrMultiplier * (atr[i] as number);
+    }
+  }
+  return { middle, upper, lower };
+}
+
+export interface ADXResult {
+  adx: (number | null)[];
+  plusDI: (number | null)[];
+  minusDI: (number | null)[];
+}
+
+export function calculateADX(candles: CandleData[], period: number = 14): ADXResult {
+  const n = candles.length;
+  const adx: (number | null)[] = new Array(n).fill(null);
+  const plusDI: (number | null)[] = new Array(n).fill(null);
+  const minusDI: (number | null)[] = new Array(n).fill(null);
+  if (n < period * 2 || period <= 0) return { adx, plusDI, minusDI };
+
+  const tr: number[] = new Array(n).fill(0);
+  const dmPlus: number[] = new Array(n).fill(0);
+  const dmMinus: number[] = new Array(n).fill(0);
+
+  for (let i = 1; i < n; i++) {
+    const h = candles[i].high;
+    const l = candles[i].low;
+    const prevC = candles[i - 1].close;
+    tr[i] = Math.max(h - l, Math.abs(h - prevC), Math.abs(l - prevC));
+    const upMove = h - candles[i - 1].high;
+    const downMove = candles[i - 1].low - l;
+    dmPlus[i] = upMove > downMove && upMove > 0 ? upMove : 0;
+    dmMinus[i] = downMove > upMove && downMove > 0 ? downMove : 0;
+  }
+
+  let smTr = 0;
+  let smPlus = 0;
+  let smMinus = 0;
+  for (let i = 1; i <= period; i++) {
+    smTr += tr[i];
+    smPlus += dmPlus[i];
+    smMinus += dmMinus[i];
+  }
+
+  const dxArr: number[] = [];
+  for (let i = period; i < n; i++) {
+    if (i > period) {
+      smTr = smTr - smTr / period + tr[i];
+      smPlus = smPlus - smPlus / period + dmPlus[i];
+      smMinus = smMinus - smMinus / period + dmMinus[i];
+    }
+    const pdi = smTr > 0 ? (smPlus / smTr) * 100 : 0;
+    const mdi = smTr > 0 ? (smMinus / smTr) * 100 : 0;
+    plusDI[i] = pdi;
+    minusDI[i] = mdi;
+    const sumDi = pdi + mdi;
+    const dx = sumDi > 0 ? (Math.abs(pdi - mdi) / sumDi) * 100 : 0;
+    dxArr.push(dx);
+
+    if (dxArr.length === period) {
+      adx[i] = dxArr.reduce((a, b) => a + b, 0) / period;
+    } else if (dxArr.length > period && adx[i - 1] !== null) {
+      adx[i] = ((adx[i - 1] as number) * (period - 1) + dx) / period;
+    }
+  }
+
+  return { adx, plusDI, minusDI };
+}
+
+export function calculateCCI(candles: CandleData[], period: number = 20): (number | null)[] {
+  const result: (number | null)[] = new Array(candles.length).fill(null);
+  if (period <= 0 || candles.length < period) return result;
+  const tp = candles.map((c) => (c.high + c.low + c.close) / 3);
+  const sma = calculateSMA(tp, period);
+
+  for (let i = period - 1; i < candles.length; i++) {
+    const mean = sma[i];
+    if (mean === null) continue;
+    let devSum = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      devSum += Math.abs(tp[j] - mean);
+    }
+    const meanDev = devSum / period;
+    result[i] = meanDev === 0 ? 0 : (tp[i] - mean) / (0.015 * meanDev);
+  }
+  return result;
+}
+
+export function calculateOBV(candles: CandleData[]): number[] {
+  if (candles.length === 0) return [];
+  const obv: number[] = new Array(candles.length).fill(0);
+  obv[0] = candles[0].volume || 0;
+  for (let i = 1; i < candles.length; i++) {
+    if (candles[i].close > candles[i - 1].close) {
+      obv[i] = obv[i - 1] + (candles[i].volume || 0);
+    } else if (candles[i].close < candles[i - 1].close) {
+      obv[i] = obv[i - 1] - (candles[i].volume || 0);
+    } else {
+      obv[i] = obv[i - 1];
+    }
+  }
+  return obv;
+}
+
+export function calculateMFI(candles: CandleData[], period: number = 14): (number | null)[] {
+  const result: (number | null)[] = new Array(candles.length).fill(null);
+  if (period <= 0 || candles.length <= period) return result;
+
+  const tp = candles.map((c) => (c.high + c.low + c.close) / 3);
+  const posFlow: number[] = new Array(candles.length).fill(0);
+  const negFlow: number[] = new Array(candles.length).fill(0);
+
+  for (let i = 1; i < candles.length; i++) {
+    const mf = tp[i] * Math.max(1, candles[i].volume || 1);
+    if (tp[i] >= tp[i - 1]) posFlow[i] = mf;
+    else negFlow[i] = mf;
+  }
+
+  for (let i = period; i < candles.length; i++) {
+    let pSum = 0;
+    let nSum = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      pSum += posFlow[j];
+      nSum += negFlow[j];
+    }
+    if (nSum === 0) result[i] = 100;
+    else {
+      const mfr = pSum / nSum;
+      result[i] = 100 - 100 / (1 + mfr);
+    }
+  }
+  return result;
+}
+
+export interface IchimokuResult {
+  tenkan: (number | null)[];
+  kijun: (number | null)[];
+  senkouA: (number | null)[];
+  senkouB: (number | null)[];
+}
+
+function midpointHL(candles: CandleData[], endIdx: number, period: number): number | null {
+  if (endIdx < period - 1) return null;
+  let hh = -Infinity;
+  let ll = Infinity;
+  for (let j = endIdx - period + 1; j <= endIdx; j++) {
+    if (candles[j].high > hh) hh = candles[j].high;
+    if (candles[j].low < ll) ll = candles[j].low;
+  }
+  return (hh + ll) / 2;
+}
+
+export function calculateIchimoku(
+  candles: CandleData[],
+  tenkanPeriod: number = 9,
+  kijunPeriod: number = 26,
+  senkouBPeriod: number = 52
+): IchimokuResult {
+  const n = candles.length;
+  const tenkan: (number | null)[] = new Array(n).fill(null);
+  const kijun: (number | null)[] = new Array(n).fill(null);
+  const senkouA: (number | null)[] = new Array(n).fill(null);
+  const senkouB: (number | null)[] = new Array(n).fill(null);
+
+  for (let i = 0; i < n; i++) {
+    tenkan[i] = midpointHL(candles, i, tenkanPeriod);
+    kijun[i] = midpointHL(candles, i, kijunPeriod);
+    if (tenkan[i] !== null && kijun[i] !== null) {
+      senkouA[i] = ((tenkan[i] as number) + (kijun[i] as number)) / 2;
+    }
+    senkouB[i] = midpointHL(candles, i, senkouBPeriod);
+  }
+  return { tenkan, kijun, senkouA, senkouB };
+}
+
+export function calculatePSAR(
+  candles: CandleData[],
+  step: number = 0.02,
+  maxStep: number = 0.2
+): (number | null)[] {
+  const n = candles.length;
+  const psar: (number | null)[] = new Array(n).fill(null);
+  if (n < 2) return psar;
+
+  let isUp = candles[1].close >= candles[0].close;
+  let af = step;
+  let ep = isUp ? candles[0].high : candles[0].low;
+  let sar = isUp ? candles[0].low : candles[0].high;
+  psar[0] = sar;
+
+  for (let i = 1; i < n; i++) {
+    const c = candles[i];
+    sar = sar + af * (ep - sar);
+    if (isUp) {
+      if (i >= 2) sar = Math.min(sar, candles[i - 1].low, candles[i - 2].low);
+      if (c.low < sar) {
+        isUp = false;
+        sar = ep;
+        ep = c.low;
+        af = step;
+      } else if (c.high > ep) {
+        ep = c.high;
+        af = Math.min(maxStep, af + step);
+      }
+    } else {
+      if (i >= 2) sar = Math.max(sar, candles[i - 1].high, candles[i - 2].high);
+      if (c.high > sar) {
+        isUp = true;
+        sar = ep;
+        ep = c.high;
+        af = step;
+      } else if (c.low < ep) {
+        ep = c.low;
+        af = Math.min(maxStep, af + step);
+      }
+    }
+    psar[i] = sar;
+  }
+  return psar;
+}
+
+export interface PivotPointSeries {
+  pp: (number | null)[];
+  r1: (number | null)[];
+  s1: (number | null)[];
+  r2: (number | null)[];
+  s2: (number | null)[];
+}
+
+export function calculatePivotPoints(candles: CandleData[]): PivotPointSeries {
+  const n = candles.length;
+  const pp: (number | null)[] = new Array(n).fill(null);
+  const r1: (number | null)[] = new Array(n).fill(null);
+  const s1: (number | null)[] = new Array(n).fill(null);
+  const r2: (number | null)[] = new Array(n).fill(null);
+  const s2: (number | null)[] = new Array(n).fill(null);
+  if (n === 0) return { pp, r1, s1, r2, s2 };
+
+  let curDay = -1;
+  let dayHigh = -Infinity;
+  let dayLow = Infinity;
+  let dayClose = candles[0].close;
+
+  let prevP: { p: number; r1: number; s1: number; r2: number; s2: number } | null = null;
+
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    const utcDay = Math.floor(c.timestamp / 86_400_000);
+    if (utcDay !== curDay) {
+      if (curDay !== -1 && Number.isFinite(dayHigh) && Number.isFinite(dayLow)) {
+        const p = (dayHigh + dayLow + dayClose) / 3;
+        prevP = {
+          p,
+          r1: 2 * p - dayLow,
+          s1: 2 * p - dayHigh,
+          r2: p + (dayHigh - dayLow),
+          s2: p - (dayHigh - dayLow),
+        };
+      }
+      curDay = utcDay;
+      dayHigh = c.high;
+      dayLow = c.low;
+      dayClose = c.close;
+    } else {
+      if (c.high > dayHigh) dayHigh = c.high;
+      if (c.low < dayLow) dayLow = c.low;
+      dayClose = c.close;
+    }
+
+    if (prevP) {
+      pp[i] = prevP.p;
+      r1[i] = prevP.r1;
+      s1[i] = prevP.s1;
+      r2[i] = prevP.r2;
+      s2[i] = prevP.s2;
+    }
+  }
+
+  return { pp, r1, s1, r2, s2 };
+}
+
