@@ -44,6 +44,7 @@ import { TradingViewWidget } from '../../components/TradingViewWidget';
 import { LegalDocumentView, LegalDocTab } from '../../components/LegalDocumentView';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SupabaseAuthForm } from '../../components/SupabaseAuthForm';
+import { DashboardView } from '../../components/DashboardView';
 import {
   LEGAL_PLACEHOLDERS,
   MINIMUM_USER_AGE,
@@ -406,5 +407,56 @@ describe('Compliance, Privacy, Anti-Dark-Pattern & Accessibility Audit', () => {
       expect(screen.getByRole('status').textContent).toMatch(/deleted/i);
     });
     expect(localStorage.getItem('odin_vault_notice_v1')).toBeNull();
+  });
+
+  it('renders restored EquityCurveChart and BreakdownCharts inside DashboardView and filters by viewMode', async () => {
+    const DashboardProbe: React.FC = () => {
+      const { loadSampleTrades, trades } = useTrading();
+      return (
+        <div>
+          {trades.length === 0 && (
+            <button type="button" onClick={() => loadSampleTrades()}>
+              Seed Trades
+            </button>
+          )}
+          <DashboardView />
+        </div>
+      );
+    };
+
+    render(
+      <ConsentProvider>
+        <TradingProvider>
+          <DashboardProbe />
+        </TradingProvider>
+      </ConsentProvider>
+    );
+
+    const seedBtn = screen.queryByRole('button', { name: /^Seed Trades$/i });
+    if (seedBtn) {
+      fireEvent.click(seedBtn);
+    }
+
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: /Equity Curve Growth/i })).toBeTruthy();
+      expect(screen.getByText(/Edge Distribution & Asset Breakdown/i)).toBeTruthy();
+      expect(screen.getByText(/Macro News Blackout/i)).toBeTruthy();
+      expect(screen.getByText(/Recent Setups/i)).toBeTruthy();
+    });
+
+    const viewSelect = screen.getByLabelText(/Dashboard View Filter/i) as HTMLSelectElement;
+    fireEvent.change(viewSelect, { target: { value: 'JOURNAL' } });
+    expect(screen.queryByRole('region', { name: /Equity Curve Growth/i })).toBeNull();
+    expect(screen.queryByText(/Macro News Blackout/i)).toBeNull();
+    expect(screen.getByText(/Recent Setups/i)).toBeTruthy();
+
+    fireEvent.change(viewSelect, { target: { value: 'PERFORMANCE' } });
+    expect(screen.getByRole('region', { name: /Equity Curve Growth/i })).toBeTruthy();
+    expect(screen.getByText(/Edge Distribution & Asset Breakdown/i)).toBeTruthy();
+    expect(screen.queryByText(/Recent Setups/i)).toBeNull();
+
+    fireEvent.change(viewSelect, { target: { value: 'NEWS' } });
+    expect(screen.getByText(/Macro News Blackout/i)).toBeTruthy();
+    expect(screen.queryByText(/Edge Distribution & Asset Breakdown/i)).toBeNull();
   });
 });

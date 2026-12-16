@@ -1165,20 +1165,29 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const [serverVaultAvailable, setServerVaultAvailable] = useState<boolean>(true);
   const serverVaultAvailableRef = useRef<boolean>(true);
+  const healthzPromiseRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     setServerVaultEnabled(true);
     let cancelled = false;
-    if (typeof fetch !== 'function') return;
-    fetch('/api/healthz')
-      .then((res) => (res.ok ? res.json() : null))
+    if (typeof fetch !== 'function') {
+      healthzPromiseRef.current = Promise.resolve();
+      return;
+    }
+    const p = Promise.resolve(fetch('/api/healthz'))
+      .then((res) => (res && res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data || typeof data.serverVaultEnabled !== 'boolean') return;
+        const prevVault = serverVaultAvailableRef.current;
         serverVaultAvailableRef.current = data.serverVaultEnabled;
         setServerVaultAvailable(data.serverVaultEnabled);
         setServerVaultEnabled(data.serverVaultEnabled);
+        if (prevVault && !data.serverVaultEnabled && userRef.current) {
+          void refreshCalendar(settingsRef.current);
+        }
       })
       .catch(() => {});
+    healthzPromiseRef.current = p;
     return () => {
       cancelled = true;
     };
@@ -1266,6 +1275,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const refreshSecretsMetadata = async () => {
+    await healthzPromiseRef.current.catch(() => {});
     if (!userRef.current || !isSupabaseConfigured || !supabase || !serverVaultAvailableRef.current) return;
     try {
       const authHeaders = await getAuthHeadersAsync();
@@ -1346,6 +1356,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const migrateLegacyPlaintextToCloud = async () => {
+    await healthzPromiseRef.current.catch(() => {});
     if (!serverVaultAvailableRef.current) return;
     const legacy = initialLegacyRef.current;
     if (!legacy || !legacy.hasAnyLegacySecrets) return;
@@ -2688,14 +2699,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       );
 
       if (!res.ok) {
-        if (res.status === 501 || res.status === 400) {
+        const errBody = await res.json().catch(() => null);
+        const errMsg = String(errBody?.error || '');
+        if (
+          res.status === 501 ||
+          res.status === 400 ||
+          (res.status === 503 && /no .*provider configured/i.test(errMsg))
+        ) {
           setTrackerFeedStatus('UNCONFIGURED');
           setTrackerError(null);
           return;
         }
-        const errBody = await res.json().catch(() => null);
         setTrackerFeedStatus('ERROR');
-        setTrackerError(errBody?.error || `Quote feed error (${res.status})`);
+        setTrackerError(errMsg || `Quote feed error (${res.status})`);
         return;
       }
 

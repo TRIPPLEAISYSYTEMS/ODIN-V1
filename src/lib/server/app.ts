@@ -81,6 +81,97 @@ class HttpStatusError extends Error {
   }
 }
 
+function mapUpstreamHttpStatus(status: unknown, fallback = 502): number {
+  const num = typeof status === 'number' ? status : Number(status);
+  if (!Number.isFinite(num)) return fallback;
+  if (num === 400 || num === 401 || num === 403 || num === 404 || num === 422 || num === 429) {
+    return num;
+  }
+  if (num >= 500 && num < 600) {
+    return 502;
+  }
+  return fallback;
+}
+
+function inferUpstreamStatusFromError(err: any, fallback = 502): number {
+  if (err instanceof HttpStatusError || err instanceof SafeFetchError) {
+    return err.statusCode;
+  }
+  if (typeof err?.status === 'number' || typeof err?.statusCode === 'number') {
+    return mapUpstreamHttpStatus(err.status ?? err.statusCode, fallback);
+  }
+  const msg = String(err?.message || '');
+  const httpMatch = msg.match(/(?:HTTP Error|TwelveData Error)\s*\(?(4\d{2}|5\d{2})\)?/i);
+  if (httpMatch) {
+    return mapUpstreamHttpStatus(Number(httpMatch[1]), fallback);
+  }
+  return fallback;
+}
+
+function extractJsonFromAiText(rawText: string): any | null {
+  if (typeof rawText !== 'string' || !rawText.trim()) return null;
+  let cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
+    .trim();
+
+  const tryParse = (candidate: string): any | null => {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = tryParse(cleaned);
+  if (direct !== null) return direct;
+
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenceMatch?.[1]) {
+    const fenced = tryParse(fenceMatch[1].trim());
+    if (fenced !== null) return fenced;
+  }
+
+  cleaned = cleaned.replace(/```json/gi, '').replace(/```/g, '').trim();
+  const strippedDirect = tryParse(cleaned);
+  if (strippedDirect !== null) return strippedDirect;
+
+  for (let start = 0; start < cleaned.length; start++) {
+    const ch = cleaned[start];
+    if (ch !== '{' && ch !== '[') continue;
+    const closeCh = ch === '{' ? '}' : ']';
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < cleaned.length; i++) {
+      const c = cleaned[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (c === '\\' && inString) {
+        escaped = true;
+        continue;
+      }
+      if (c === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (c === ch) depth++;
+      else if (c === closeCh) {
+        depth--;
+        if (depth === 0) {
+          const parsedSlice = tryParse(cleaned.slice(start, i + 1));
+          if (parsedSlice !== null) return parsedSlice;
+          break;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
 
@@ -575,7 +666,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
         if (controller.signal.aborted) {
           throw new HttpStatusError(504, `AI request timed out after ${aiRouteTimeoutMs}ms`);
         }
-        throw new Error(`Gemini API Error: ${sanitizeSnippet(err?.message, 'Upstream request failed', 200)}`);
+        const upstreamStatus = mapUpstreamHttpStatus(err?.status ?? err?.statusCode, 502);
+        throw new HttpStatusError(
+          upstreamStatus,
+          `Gemini API Error: ${sanitizeSnippet(err?.message, 'Upstream request failed', 200)}`
+        );
       } finally {
         clearTimeout(abortTimer);
       }
@@ -596,7 +691,22 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
     // 2. Anthropic Claude
     if (provider === 'ANTHROPIC') {
-      const anthropicUrl = baseUrl || 'https://api.anthropic.com/v1/messages';
+      let anthropicUrl = 'https://api.anthropic.com/v1/messages';
+      if (baseUrl) {
+        const trimmedAnthropic = baseUrl.trim().replace(/\/+$/, '');
+        try {
+          const parsedAnthropic = new URL(trimmedAnthropic);
+          if (parsedAnthropic.pathname === '' || parsedAnthropic.pathname === '/') {
+            anthropicUrl = `${parsedAnthropic.origin}/v1/messages`;
+          } else if (parsedAnthropic.pathname.replace(/\/+$/, '') === '/v1') {
+            anthropicUrl = `${parsedAnthropic.origin}/v1/messages`;
+          } else {
+            anthropicUrl = trimmedAnthropic;
+          }
+        } catch {
+          anthropicUrl = trimmedAnthropic;
+        }
+      }
 
       const formattedMessages: any[] = [];
       if (messages.length > 0) {
@@ -607,7 +717,32 @@ export function createApp(options: CreateAppOptions = {}): Express {
           });
         }
       }
-      formattedMessages.push({ role: 'user', content: fullPromptText });
+
+      let lastUserContent: any = fullPromptText;
+      if (inlineData) {
+        const mediaBlocks: any[] = [];
+        if (inlineData.mimeType === 'application/pdf') {
+          mediaBlocks.push({
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: inlineData.data },
+          });
+        } else if (inlineData.mimeType.startsWith('image/')) {
+          mediaBlocks.push({
+            type: 'image',
+            source: { type: 'base64', media_type: inlineData.mimeType, data: inlineData.data },
+          });
+        } else {
+          throw new HttpStatusError(
+            400,
+            `Anthropic document parser supports PDF and image uploads (received "${inlineData.mimeType}").`
+          );
+        }
+        if (fullPromptText) {
+          mediaBlocks.push({ type: 'text', text: fullPromptText });
+        }
+        lastUserContent = mediaBlocks;
+      }
+      formattedMessages.push({ role: 'user', content: lastUserContent });
 
       const anthropicRes = await safeFetch(
         anthropicUrl,
@@ -622,7 +757,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
             model: selectedModel,
             system: systemInstruction || undefined,
             messages: formattedMessages,
-            max_tokens: 4096,
+            max_tokens: maxTokens ?? 4096,
             temperature,
           }),
         },
@@ -638,7 +773,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
       if (!anthropicRes.ok) {
         const errText = await anthropicRes.text().catch(() => '');
-        throw new Error(`Anthropic API Error (${anthropicRes.status}): ${sanitizeSnippet(errText, `HTTP ${anthropicRes.status}`, 240)}`);
+        throw new HttpStatusError(
+          mapUpstreamHttpStatus(anthropicRes.status, 502),
+          `Anthropic API Error (${anthropicRes.status}): ${sanitizeSnippet(errText, `HTTP ${anthropicRes.status}`, 240)}`
+        );
       }
 
       const data: any = await anthropicRes.json();
@@ -654,7 +792,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
     let normalizedBaseUrl = (baseUrl || defaultBaseUrl).trim().replace(/\/+$/, '');
     try {
       const parsedBase = new URL(normalizedBaseUrl);
-      if ((parsedBase.pathname === '' || parsedBase.pathname === '/') && !normalizedBaseUrl.endsWith('/v1')) {
+      const cleanPath = parsedBase.pathname.replace(/\/+$/, '');
+      if (provider === 'OPENROUTER' && parsedBase.hostname.toLowerCase() === 'openrouter.ai') {
+        if (cleanPath === '' || cleanPath === '/api') {
+          normalizedBaseUrl = `${parsedBase.origin}/api/v1`;
+        }
+      } else if (cleanPath === '' && !normalizedBaseUrl.endsWith('/v1')) {
         normalizedBaseUrl = `${parsedBase.origin}/v1`;
       }
     } catch {}
@@ -671,7 +814,25 @@ export function createApp(options: CreateAppOptions = {}): Express {
         });
       }
     }
-    formattedMessages.push({ role: 'user', content: fullPromptText });
+
+    let lastOpenAiContent: any = fullPromptText;
+    if (inlineData) {
+      if (/^image\/(png|jpe?g|webp|gif)$/i.test(inlineData.mimeType)) {
+        lastOpenAiContent = [
+          { type: 'text', text: fullPromptText || 'Analyze the attached image.' },
+          {
+            type: 'image_url',
+            image_url: { url: `data:${inlineData.mimeType};base64,${inlineData.data}` },
+          },
+        ];
+      } else {
+        throw new HttpStatusError(
+          400,
+          `Document extraction for ${inlineData.mimeType} requires Google Gemini or Anthropic Claude. Upload a PNG/JPG chart or switch AI Provider in Settings.`
+        );
+      }
+    }
+    formattedMessages.push({ role: 'user', content: lastOpenAiContent });
 
     const endpointUrl = normalizedBaseUrl.endsWith('/chat/completions')
       ? normalizedBaseUrl
@@ -706,17 +867,30 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
-      throw new Error(`${provider} API Error (${response.status}): ${sanitizeSnippet(errText, `HTTP ${response.status}`, 240)}`);
+      throw new HttpStatusError(
+        mapUpstreamHttpStatus(response.status, 502),
+        `${provider} API Error (${response.status}): ${sanitizeSnippet(errText, `HTTP ${response.status}`, 240)}`
+      );
     }
 
     const data: any = await response.json();
     const choiceMsg = data?.choices?.[0]?.message;
-    let text = typeof choiceMsg?.content === 'string' ? choiceMsg.content : '';
+    let text = '';
+    if (typeof choiceMsg?.content === 'string') {
+      text = choiceMsg.content;
+    } else if (Array.isArray(choiceMsg?.content)) {
+      text = choiceMsg.content
+        .map((part: any) => (typeof part?.text === 'string' ? part.text : ''))
+        .join('');
+    }
     const reasoning = typeof choiceMsg?.reasoning_content === 'string' ? choiceMsg.reasoning_content : '';
     if (!text.trim() && reasoning.trim()) {
       text = reasoning.trim();
     }
-    const strippedThink = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const strippedThink = text
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/<think>[\s\S]*$/gi, '')
+      .trim();
     if (strippedThink) {
       text = strippedThink;
     }
@@ -976,11 +1150,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
           return res.status(400).json({ error: 'Invalid market data configuration', details: parsed.error.format() });
         }
         const data = parsed.data;
+        let effectiveKey = (data.apiKey || '').trim();
+        if (!effectiveKey) {
+          const existing = await vault.getSecret(userId, 'marketdata');
+          if (existing?.payload?.apiKey && existing.payload.provider === data.provider) {
+            effectiveKey = String(existing.payload.apiKey);
+          } else {
+            return res.status(400).json({ error: `Market data API key is required for ${data.provider}.` });
+          }
+        }
         const metadata = await vault.saveSecret({
           userId,
           kind: 'marketdata',
-          secretPayload: data,
-          primarySecretForLast4: data.apiKey,
+          secretPayload: { ...data, apiKey: effectiveKey },
+          primarySecretForLast4: effectiveKey,
           meta: {
             provider: data.provider,
             accountId: data.accountId || '',
@@ -1001,12 +1184,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
           allowHttpLoopback: false,
           lookupFn: options.lookupImpl,
         });
+        const existing = data.apiKey === undefined ? await vault.getSecret(userId, 'calendar') : null;
+        const effectiveApiKey =
+          data.apiKey !== undefined ? data.apiKey.trim() : String(existing?.payload?.apiKey || '').trim();
         const metadata = await vault.saveSecret({
           userId,
           kind: 'calendar',
-          secretPayload: { provider: data.provider, url: urlObj.toString(), apiKey: data.apiKey },
-          primarySecretForLast4: data.apiKey || urlObj.toString(),
-          meta: { provider: data.provider, url: urlObj.toString(), hasApiKey: Boolean(data.apiKey) },
+          secretPayload: { provider: data.provider, url: urlObj.toString(), apiKey: effectiveApiKey },
+          primarySecretForLast4: effectiveApiKey || urlObj.toString(),
+          meta: { provider: data.provider, url: urlObj.toString(), hasApiKey: Boolean(effectiveApiKey) },
         });
         return res.json({ secret: metadata });
       }
@@ -1064,11 +1250,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
         allowHttpLoopback: false,
         lookupFn: options.lookupImpl,
       });
+      let effectiveAnonKey = (data.anonKey || '').trim();
+      if (!effectiveAnonKey) {
+        const existing = await vault.getSecret(userId, 'supabase_override');
+        if (existing?.payload?.anonKey) {
+          effectiveAnonKey = String(existing.payload.anonKey);
+        } else {
+          return res.status(400).json({ error: 'Supabase anon key is required.' });
+        }
+      }
       const metadata = await vault.saveSecret({
         userId,
         kind: 'supabase_override',
-        secretPayload: { url: urlObj.toString(), anonKey: data.anonKey },
-        primarySecretForLast4: data.anonKey,
+        secretPayload: { url: urlObj.toString(), anonKey: effectiveAnonKey },
+        primarySecretForLast4: effectiveAnonKey,
         meta: { url: urlObj.toString() },
       });
       return res.json({ secret: metadata });
@@ -1341,12 +1536,8 @@ CRITICAL VERIFICATION RULES:
         req,
       });
 
-      let newsData: any[] = [];
-      try {
-        const cleanJson = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-        const parsed = JSON.parse(cleanJson);
-        if (Array.isArray(parsed)) newsData = parsed;
-      } catch {}
+      const parsedNews = extractJsonFromAiText(text);
+      const newsData: any[] = Array.isArray(parsedNews) ? parsedNews : [];
 
       const nowIso = new Date().toISOString();
 
@@ -1682,11 +1873,7 @@ Respond in strict JSON with:
         req,
       });
 
-      let result: any = null;
-      try {
-        const cleanJson = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-        result = JSON.parse(cleanJson);
-      } catch {}
+      const result: any = extractJsonFromAiText(text);
 
       let finalStatus: string = 'UNVERIFIED_AI_ANALYSIS';
       let isFound = Boolean(result?.isFound);
@@ -1816,7 +2003,8 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
         candles: result.candles,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: `Market candle fetch failed: ${sanitizeSnippet(err?.message, 'Upstream error', 180)}` });
+      const status = inferUpstreamStatusFromError(err, 502);
+      return res.status(status).json({ error: `Market candle fetch failed: ${sanitizeSnippet(err?.message, 'Upstream error', 180)}` });
     }
   });
 
@@ -1846,7 +2034,8 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
       const symbols = await provider.fetchSymbols();
       return res.json({ symbols });
     } catch (err: any) {
-      return res.status(500).json({ error: sanitizeSnippet(err?.message, 'Failed to fetch symbols', 160) });
+      const status = inferUpstreamStatusFromError(err, 502);
+      return res.status(status).json({ error: sanitizeSnippet(err?.message, 'Failed to fetch symbols', 160) });
     }
   });
 
@@ -1885,7 +2074,8 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
       }
       return res.json({ quotes });
     } catch (err: any) {
-      return res.status(503).json({ error: `Market quotes error: ${sanitizeSnippet(err?.message, 'Upstream error', 180)}` });
+      const status = inferUpstreamStatusFromError(err, 503);
+      return res.status(status).json({ error: `Market quotes error: ${sanitizeSnippet(err?.message, 'Upstream error', 180)}` });
     }
   });
 
@@ -1897,16 +2087,30 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
       }
 
       const quotesMap: Record<string, { price: number; prevPrice?: number }> = {};
+      const quotesByUpperKey = new Map<string, { price: number; prevPrice?: number }>();
       if (prices && typeof prices === 'object') {
         for (const [sym, q] of Object.entries(prices as Record<string, any>)) {
           if (q && typeof q.price === 'number') {
-            quotesMap[sym] = { price: q.price, prevPrice: typeof q.prevPrice === 'number' ? q.prevPrice : undefined };
+            const entry = { price: q.price, prevPrice: typeof q.prevPrice === 'number' ? q.prevPrice : undefined };
+            quotesMap[sym] = entry;
+            quotesByUpperKey.set(sym.trim().toUpperCase(), entry);
           }
         }
       }
 
       const missingSymbols = Array.from(
-        new Set(alerts.map((a: PriceAlert) => a?.symbol).filter((s): s is string => Boolean(s) && !quotesMap[s]))
+        new Set(
+          alerts
+            .map((a: PriceAlert) => a?.symbol)
+            .filter((s): s is string => {
+              if (!s) return false;
+              const existing = quotesMap[s] ?? quotesByUpperKey.get(s.trim().toUpperCase());
+              if (existing && !quotesMap[s]) {
+                quotesMap[s] = existing;
+              }
+              return !existing;
+            })
+        )
       );
 
       if (missingSymbols.length > 0) {
@@ -1932,19 +2136,20 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
 
       if (webhookConfig?.isEnabled) {
         let vaultWebhook: Record<string, any> | null = null;
-        if (isCloudMode && vault) {
+        const useVaultWebhook = Boolean(isCloudMode && vault);
+        if (useVaultWebhook) {
           const userId = (req as any).user?.id as string | undefined;
-          const record = userId ? await vault.getSecret(userId, 'webhook') : null;
+          const record = userId ? await vault!.getSecret(userId, 'webhook') : null;
           vaultWebhook = record?.payload || null;
         }
 
-        const effectiveSecret = isCloudMode
+        const effectiveSecret = useVaultWebhook
           ? String(vaultWebhook?.secretToken || '')
           : String(webhookConfig.secretToken || '');
-        const defaultUrl = isCloudMode
+        const defaultUrl = useVaultWebhook
           ? String(vaultWebhook?.defaultWebhookUrl || '')
           : String(webhookConfig.defaultWebhookUrl || '');
-        const retryCount = isCloudMode
+        const retryCount = useVaultWebhook
           ? (typeof vaultWebhook?.retryCount === 'number' ? vaultWebhook.retryCount : 3)
           : (webhookConfig.retryCount ?? 3);
 
@@ -1976,7 +2181,8 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
         quotes: quotesMap,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: `Alert evaluation failed: ${sanitizeSnippet(err?.message, 'Internal error', 160)}` });
+      const status = inferUpstreamStatusFromError(err, 502);
+      return res.status(status).json({ error: `Alert evaluation failed: ${sanitizeSnippet(err?.message, 'Internal error', 160)}` });
     }
   });
 
@@ -2157,11 +2363,7 @@ OUTPUT MUST be strict JSON with this exact schema:
         req,
       });
 
-      let parsed = null;
-      try {
-        const cleanJson = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-        parsed = JSON.parse(cleanJson);
-      } catch {}
+      const parsed = extractJsonFromAiText(text);
 
       if (!parsed || !parsed.definition) {
         return res.status(502).json({ error: 'Could not translate text into a valid StrategyDefinition.' });
@@ -2208,11 +2410,7 @@ Return strict JSON with "strategyName", "category", "description", "minTargetRR"
         req,
       });
 
-      let parsedData = null;
-      try {
-        const cleanJson = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-        parsedData = JSON.parse(cleanJson);
-      } catch {}
+      const parsedData = extractJsonFromAiText(text);
 
       if (parsedData) {
         return res.json({
@@ -2229,6 +2427,11 @@ Return strict JSON with "strategyName", "category", "description", "minTargetRR"
         error: `Failed to process document: ${sanitizeSnippet(err?.message, 'Configure API Key in Settings', 200)}`,
       });
     }
+  });
+
+  // Unmatched /api/* routes return JSON 404 instead of falling through to SPA HTML
+  app.use('/api', (_req: Request, res: Response) => {
+    return res.status(404).json({ error: 'API endpoint not found.' });
   });
 
   // Explicit JSON error handler for body limits (413) & malformed JSON payloads (400)

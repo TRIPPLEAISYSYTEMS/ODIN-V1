@@ -153,7 +153,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
 
   if (points.length <= 1) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 text-sm">
+      <div className="flex items-center justify-center h-44 sm:h-56 px-4 text-center text-slate-400 text-xs sm:text-sm">
         No completed trade or ledger data available for this selection.
       </div>
     );
@@ -196,21 +196,21 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
 
   const chartContent = (
     <div
-      className={`flex flex-col w-full ${
+      className={`flex flex-col w-full min-w-0 ${
         isFullscreen
-          ? 'fixed inset-0 z-[999999] bg-[#070a12] p-8 overflow-y-auto w-screen h-screen'
+          ? 'fixed inset-0 z-[999999] bg-[#070a12] p-4 sm:p-8 overflow-y-auto w-screen h-screen'
           : ''
       }`}
     >
       {/* Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-        <div className="flex items-center gap-1.5 text-xs">
-          <span className="text-slate-400 mr-1 font-mono text-[11px]">Display:</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-3">
+        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs min-w-0">
+          <span className="text-slate-400 mr-0.5 font-mono text-[10px] sm:text-[11px] hidden sm:inline">Display:</span>
           <div className="inline-flex rounded-xl bg-black/40 p-0.5 border border-white/10 backdrop-blur-md">
             <button
               type="button"
               onClick={() => setMetricType('R')}
-              className={`px-3 py-1 rounded-lg cursor-pointer transition-all ${
+              className={`px-2 sm:px-3 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
                 metricType === 'R'
                   ? 'bg-amber-500/25 text-amber-300 font-semibold border border-amber-500/40 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
                   : 'text-slate-400 hover:text-slate-200'
@@ -221,7 +221,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
             <button
               type="button"
               onClick={() => setMetricType('USD')}
-              className={`px-3 py-1 rounded-lg cursor-pointer transition-all ${
+              className={`px-2 sm:px-3 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
                 metricType === 'USD'
                   ? 'bg-amber-500/25 text-amber-300 font-semibold border border-amber-500/40 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
                   : 'text-slate-400 hover:text-slate-200'
@@ -232,16 +232,16 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 text-[11px] sm:text-xs">
           <div className="flex items-center gap-1">
-            <span className="text-slate-400 mr-1 font-mono text-[11px]">Dataset:</span>
+            <span className="text-slate-400 mr-0.5 font-mono text-[10px] sm:text-[11px] hidden sm:inline">Dataset:</span>
             <div className="inline-flex rounded-xl bg-black/40 p-0.5 border border-white/10 backdrop-blur-md">
               {(['ALL', 'LIVE', 'BACKTEST'] as const).map((mode) => (
                 <button
                   type="button"
                   key={mode}
                   onClick={() => setFilterMode(mode)}
-                  className={`px-2.5 py-0.5 rounded-lg cursor-pointer transition-all ${
+                  className={`px-2 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap ${
                     filterMode === mode
                       ? 'bg-white/15 text-white font-medium shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
@@ -256,7 +256,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
           <button
             type="button"
             onClick={() => setIsFullscreen(!isFullscreen)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
               isFullscreen
                 ? 'bg-amber-500/25 text-amber-300 border-amber-400/60 shadow-[0_0_15px_rgba(245,158,11,0.35)]'
                 : 'text-slate-300 hover:text-white bg-white/[0.05] hover:bg-white/[0.1] border-white/10'
@@ -265,13 +265,13 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
           >
             {isFullscreen ? (
               <>
-                <Minimize2 className="w-3.5 h-3.5 text-amber-400" />
-                <span>Exit Fullscreen (ESC)</span>
+                <Minimize2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Exit (ESC)</span>
               </>
             ) : (
               <>
-                <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
-                <span>Fullscreen</span>
+                <Maximize2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="hidden xs:inline sm:inline">Fullscreen</span>
               </>
             )}
           </button>
@@ -279,7 +279,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
       </div>
 
       {/* SVG Canvas with Frosted Glass Container */}
-      <div className="relative w-full overflow-hidden glass-tile-subtle rounded-2xl p-3 border border-white/[0.08]">
+      <div className="relative w-full overflow-hidden glass-tile-subtle rounded-2xl p-2 sm:p-3 border border-white/[0.08]">
         <svg
           role="img"
           aria-label="Equity curve line chart"
@@ -452,7 +452,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
         )}
 
         {/* Axis Labels */}
-        <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mt-1 px-3">
+        <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-1 text-[10px] text-slate-400 font-mono mt-1.5 px-1 sm:px-3 tabular-nums">
           <span>Start ({points[1]?.dateLabel || 'Day 1'})</span>
           <span>
             Current:{' '}

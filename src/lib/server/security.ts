@@ -282,7 +282,7 @@ export const VaultAiSecretSchema = z.object({
 
 export const VaultMarketDataSecretSchema = z.object({
   provider: z.enum(['TWELVEDATA', 'OANDA']),
-  apiKey: z.string().trim().min(1, 'Market data API key is required').max(512),
+  apiKey: z.string().trim().max(512).optional(),
   accountId: z.string().trim().max(128).optional().default(''),
   oandaEnvironment: z.enum(['practice', 'live']).optional().default('practice'),
 }).strict();
@@ -290,7 +290,7 @@ export const VaultMarketDataSecretSchema = z.object({
 export const VaultCalendarSecretSchema = z.object({
   provider: z.string().trim().min(1, 'Calendar provider name is required').max(120),
   url: z.string().trim().url('Calendar URL must be valid HTTPS URL').max(1024),
-  apiKey: z.string().trim().max(512).optional().default(''),
+  apiKey: z.string().trim().max(512).optional(),
 }).strict();
 
 export const VaultWebhookSecretSchema = z.object({
@@ -303,5 +303,5 @@ export const VaultWebhookSecretSchema = z.object({
 
 export const VaultSupabaseOverrideSchema = z.object({
   url: z.string().trim().url('Supabase URL must be valid HTTPS URL').max(512),
-  anonKey: z.string().trim().min(1, 'Supabase anon key is required').max(1024),
+  anonKey: z.string().trim().max(1024).optional(),
 }).strict();
