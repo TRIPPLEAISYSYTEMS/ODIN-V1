@@ -1,0 +1,122 @@
+import React from 'react';
+import { ArrowLeft, ShieldCheck, Database, KeyRound } from 'lucide-react';
+import { useTrading } from '../context/TradingContext';
+import { useConsent } from '../context/ConsentContext';
+import { OdinSigil } from './OdinSigil';
+import { SupabaseAuthForm } from './SupabaseAuthForm';
+
+export const LoginPageView: React.FC = () => {
+  const { user, setActiveTab } = useTrading();
+  const { openPreferences } = useConsent();
+
+  return (
+    <div className="w-full max-w-5xl mx-auto py-2 sm:py-6 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Terminal Context & Return Escape */}
+        <section className="lg:col-span-5 glass-tile rounded-3xl p-6 sm:p-8 border border-white/15 space-y-6">
+          <div className="flex items-center gap-3.5">
+            <OdinSigil size="lg" className="border border-amber-400/40 shrink-0" />
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-amber-300">
+                ODIN Terminal Access
+              </div>
+              <h1 className="text-2xl font-bold text-white tracking-tight">
+                {user ? 'Cloud Account Active' : 'Cloud Sign In'}
+              </h1>
+            </div>
+          </div>
+
+          <p className="text-sm text-slate-200 leading-relaxed">
+            Sign in with Google or Email via Supabase to synchronize your trade journal, multi-account ledgers, and
+            integration preferences across sessions. No platform fee ($0.00); analytical software only.
+          </p>
+
+          <div className="space-y-3 pt-2 border-t border-white/10">
+            <div className="flex items-start gap-3 text-xs">
+              <Database className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <div className="font-semibold text-white">Row-Level Security Sync</div>
+                <p className="text-slate-300 leading-relaxed mt-0.5">
+                  Trades, accounts, and playbooks remain scoped exclusively to your authenticated Supabase user ID.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 text-xs">
+              <KeyRound className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <div className="font-semibold text-white">Server Vault &amp; BYO Routing</div>
+                <p className="text-slate-300 leading-relaxed mt-0.5">
+                  Connect TwelveData, OANDA v20, NVIDIA NIM, Gemini, OpenAI, or custom endpoints from Settings &rarr; Integrations.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 text-xs">
+              <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <div className="font-semibold text-white">Optional Local Mode</div>
+                <p className="text-slate-300 leading-relaxed mt-0.5">
+                  You can inspect charts, run backtests, and log journal entries locally without creating an account.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/20 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              <span>Return to Terminal</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-transparent hover:bg-white/[0.06] border border-white/15 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+            >
+              <span>Integration Settings</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Right: Dedicated Authentication Form */}
+        <section className="lg:col-span-7 glass-tile rounded-3xl p-6 sm:p-8 border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.65)]">
+          <SupabaseAuthForm
+            variant="page"
+            isActive={true}
+            onAuthComplete={() => setActiveTab('dashboard')}
+            onNavigateSettings={() => setActiveTab('settings')}
+          />
+        </section>
+      </div>
+
+      {/* Standalone Compliance Navigation Bar (intentionally avoids <footer> element to preserve isolated login shell) */}
+      <nav
+        aria-label="Login legal and privacy links"
+        className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-300 pt-2"
+      >
+        <button type="button" onClick={() => setActiveTab('privacy')} className="hover:text-amber-300 underline cursor-pointer">
+          Privacy Policy
+        </button>
+        <button type="button" onClick={() => setActiveTab('terms')} className="hover:text-amber-300 underline cursor-pointer">
+          Terms of Service
+        </button>
+        <button type="button" onClick={() => setActiveTab('refund')} className="hover:text-amber-300 underline cursor-pointer">
+          Refund Policy
+        </button>
+        <button type="button" onClick={() => setActiveTab('cookies')} className="hover:text-amber-300 underline cursor-pointer">
+          Cookie Policy
+        </button>
+        <button type="button" onClick={() => setActiveTab('legal')} className="hover:text-amber-300 underline cursor-pointer">
+          Business Details
+        </button>
+        <button type="button" onClick={openPreferences} className="text-amber-300 hover:text-amber-200 underline cursor-pointer">
+          Cookie Preferences
+        </button>
+      </nav>
+    </div>
+  );
+};

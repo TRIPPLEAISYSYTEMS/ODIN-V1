@@ -5,7 +5,7 @@ export const INITIAL_STRATEGIES: CustomStrategy[] = [
     id: 'strat-ict-smc',
     name: 'ICT / SMC Precision Playbook',
     category: 'ICT / SMC',
-    description: 'Institutional Liquidity Sweep, Fair Value Gap (FVG), Order Block mitigation & LTF MSS.',
+    description: 'Liquidity Sweep, Fair Value Gap (FVG), Order Block mitigation & LTF MSS.',
     preferredTimeframes: ['15m', '5m', '1m'],
     minTargetRR: 2.0,
     isDefault: true,

@@ -502,7 +502,7 @@ export const StrategyDefinitionEditor: React.FC<StrategyDefinitionEditorProps> =
                 type="button"
                 aria-label={`Remove rule ${idx + 1}`}
                 onClick={() => removeRule(idx)}
-                className="ml-auto p-1 text-slate-500 hover:text-red-400 rounded"
+                className="ml-auto p-1 text-slate-400 hover:text-red-400 rounded"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -682,7 +682,7 @@ export const StrategyDefinitionEditor: React.FC<StrategyDefinitionEditorProps> =
                 type="button"
                 aria-label={`Remove session ${idx + 1}`}
                 onClick={() => removeSession(idx)}
-                className="col-span-1 p-1 text-slate-500 hover:text-red-400 flex justify-center"
+                className="col-span-1 p-1 text-slate-400 hover:text-red-400 flex justify-center"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -780,7 +780,7 @@ export const StrategyDefinitionEditor: React.FC<StrategyDefinitionEditorProps> =
             <button
               type="button"
               onClick={() => removeManagement(idx)}
-              className="ml-auto p-1 text-slate-500 hover:text-red-400"
+              className="ml-auto p-1 text-slate-400 hover:text-red-400"
             >
               <Trash2 className="w-3 h-3" />
             </button>

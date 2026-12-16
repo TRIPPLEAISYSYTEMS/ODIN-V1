@@ -1487,7 +1487,7 @@ export const BacktestingView: React.FC = () => {
                     >
                       ${runResult.totalNetPnlUSD.toLocaleString()}
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                    <div className="text-[11px] font-mono tabular-nums text-slate-400">
                       {runResult.returnPercent}% return
                     </div>
                   </div>
@@ -1497,7 +1497,7 @@ export const BacktestingView: React.FC = () => {
                     <div className="text-lg font-bold font-mono tabular-nums text-white mt-0.5">
                       {runResult.winRatePercent}%
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                    <div className="text-[11px] font-mono tabular-nums text-slate-400">
                       {runResult.winningTrades}W / {runResult.losingTrades}L ({runResult.totalTrades})
                     </div>
                   </div>
@@ -1507,7 +1507,7 @@ export const BacktestingView: React.FC = () => {
                     <div className="text-lg font-bold font-mono tabular-nums text-amber-400 mt-0.5">
                       {runResult.profitFactor}
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                    <div className="text-[11px] font-mono tabular-nums text-slate-400">
                       Expectancy {runResult.expectancyR}R
                     </div>
                   </div>
@@ -1517,7 +1517,7 @@ export const BacktestingView: React.FC = () => {
                     <div className="text-lg font-bold font-mono tabular-nums text-red-400 mt-0.5">
                       {runResult.maxDrawdownPercent}%
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                    <div className="text-[11px] font-mono tabular-nums text-slate-400">
                       -${runResult.maxDrawdownUSD.toLocaleString()}
                     </div>
                   </div>

@@ -393,3 +393,35 @@ export async function saveBacktestRunToIDB(run: BacktestRunRecord): Promise<void
     console.error('Failed to save backtest run:', err);
   }
 }
+
+export async function clearAllLocalDataFromIDB(): Promise<void> {
+  try {
+    const db = await getDB();
+    const stores: Array<
+      | 'trades'
+      | 'accounts'
+      | 'strategies'
+      | 'blobs'
+      | 'instruments'
+      | 'market_candles'
+      | 'user_datasets'
+      | 'backtest_runs'
+    > = [
+      'trades',
+      'accounts',
+      'strategies',
+      'blobs',
+      'instruments',
+      'market_candles',
+      'user_datasets',
+      'backtest_runs',
+    ];
+    for (const storeName of stores) {
+      try {
+        await db.clear(storeName);
+      } catch {}
+    }
+  } catch (err) {
+    console.error('Failed to wipe IndexedDB stores:', err);
+  }
+}

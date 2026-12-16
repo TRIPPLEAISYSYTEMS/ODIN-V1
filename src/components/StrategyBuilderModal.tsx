@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { CustomStrategy, StrategyRule, StrategyAttachment } from '../types/trade';
 import {
@@ -24,6 +24,7 @@ import {
 import { getAiHeaders, getAiHeadersAsync } from '../lib/aiClient';
 import { storeMediaFile, resolveMediaDataUrl, removeMediaUrl } from '../lib/mediaStorage';
 import { ResolvedMediaImage, ResolvedMediaLink } from './MediaElements';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export const StrategyBuilderModal: React.FC = () => {
   const {
@@ -57,18 +58,9 @@ export const StrategyBuilderModal: React.FC = () => {
   const [attachments, setAttachments] = useState<StrategyAttachment[]>([]);
   const [isExtractingAi, setIsExtractingAi] = useState(false);
   const [extractStatusMsg, setExtractStatusMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    if (!isStrategyBuilderOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeStrategyBuilder();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isStrategyBuilderOpen, closeStrategyBuilder]);
+  useFocusTrap(dialogRef, isStrategyBuilderOpen, closeStrategyBuilder);
 
   if (!isStrategyBuilderOpen) return null;
 
@@ -276,9 +268,14 @@ export const StrategyBuilderModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Strategy Playbook Builder"
+      onClick={closeStrategyBuilder}
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md"
     >
-      <div className="relative w-full max-w-3xl glass-tile rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] max-h-[94vh] sm:max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-3xl glass-tile rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] max-h-[94vh] sm:max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95"
+      >
         {/* Close Button */}
         <button
           type="button"
@@ -335,7 +332,7 @@ export const StrategyBuilderModal: React.FC = () => {
                   }`}
                 >
                   <span className="font-bold">{strat.name}</span>
-                  <span className="ml-2 text-[10px] font-mono text-slate-500">({strat.category})</span>
+                  <span className="ml-2 text-[10px] font-mono text-slate-400">({strat.category})</span>
                 </button>
               ))}
             </div>
@@ -375,15 +372,15 @@ export const StrategyBuilderModal: React.FC = () => {
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-mono pt-2 border-t border-white/10">
                   <div>
-                    <span className="text-slate-500">Min RR Target:</span>
+                    <span className="text-slate-400">Min RR Target:</span>
                     <p className="text-amber-400 font-bold">1:{currentStrat.minTargetRR}</p>
                   </div>
                   <div>
-                    <span className="text-slate-500">Timeframes:</span>
+                    <span className="text-slate-400">Timeframes:</span>
                     <p className="text-slate-200">{currentStrat.preferredTimeframes.join(' · ')}</p>
                   </div>
                   <div>
-                    <span className="text-slate-500">Rules Count:</span>
+                    <span className="text-slate-400">Rules Count:</span>
                     <p className="text-slate-200">{currentStrat.rules?.length || 0} checklist items</p>
                   </div>
                 </div>
@@ -413,7 +410,7 @@ export const StrategyBuilderModal: React.FC = () => {
                             )}
                             <div className="truncate">
                               <span className="block text-slate-200 font-medium truncate">{att.name}</span>
-                              <span className="text-[10px] text-slate-500 font-mono">
+                              <span className="text-[10px] text-slate-400 font-mono">
                                 {att.type.toUpperCase()} · {att.size || 'Attachment'}
                               </span>
                             </div>
@@ -525,7 +522,7 @@ export const StrategyBuilderModal: React.FC = () => {
                           )}
                           <div className="truncate">
                             <span className="block text-slate-200 truncate">{att.name}</span>
-                            <span className="text-[9px] text-slate-500 font-mono">{att.size}</span>
+                            <span className="text-[9px] text-slate-400 font-mono">{att.size}</span>
                           </div>
                         </div>
 
@@ -640,7 +637,7 @@ export const StrategyBuilderModal: React.FC = () => {
               <div className="space-y-2">
                 {rules.map((rule, idx) => (
                   <div key={rule.id} className="flex items-center gap-2 p-2 rounded-xl bg-black/40 border border-white/10">
-                    <span className="text-xs font-mono text-slate-500 w-5 shrink-0">#{idx + 1}</span>
+                    <span className="text-xs font-mono text-slate-400 w-5 shrink-0">#{idx + 1}</span>
                     <input
                       type="text"
                       required

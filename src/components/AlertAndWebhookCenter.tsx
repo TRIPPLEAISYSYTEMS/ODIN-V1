@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { PriceAlert, WebhookExecutionLog } from '../types/charting';
 import { useTrading } from '../context/TradingContext';
 import { getAuthHeadersAsync, getMarketHeadersAsync } from '../lib/aiClient';
@@ -18,6 +18,7 @@ import {
   KeyRound,
   AlertCircle,
 } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 interface AlertAndWebhookCenterProps {
   isOpen: boolean;
@@ -86,6 +87,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
   const [message, setMessage] = useState('');
   const [alertNotice, setAlertNotice] = useState<string | null>(null);
   const [testWebhookStatus, setTestWebhookStatus] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -129,17 +131,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
     } catch {}
   }, [webhookHistory]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useFocusTrap(dialogRef, isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -295,9 +287,14 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Alert and Webhook Command Center"
+      onClick={onClose}
       className="fixed inset-0 z-[999999] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md"
     >
-      <div className="relative w-full max-w-4xl glass-tile rounded-3xl p-4 sm:p-6 shadow-2xl border border-white/15 max-h-[94vh] sm:max-h-[90vh] flex flex-col">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-4xl glass-tile rounded-3xl p-4 sm:p-6 shadow-2xl border border-white/15 max-h-[94vh] sm:max-h-[90vh] flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-white/10">
           <div className="flex items-center gap-3">
@@ -510,7 +507,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                 </div>
 
                 {alerts.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-6">
+                  <p className="text-xs text-slate-400 text-center py-6">
                     No price alerts configured yet.
                   </p>
                 ) : (
@@ -604,7 +601,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                       </>
                     ) : (
                       <>
-                        <AlertCircle className="w-3.5 h-3.5 text-slate-500" />
+                        <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
                         <span className="text-slate-400">Not set</span>
                       </>
                     )}
@@ -643,7 +640,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
               </h3>
 
               {webhookHistory.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">No webhook deliveries recorded yet.</p>
+                <p className="text-xs text-slate-400 text-center py-6">No webhook deliveries recorded yet.</p>
               ) : (
                 <div className="space-y-2">
                   {webhookHistory.map((log) => (
@@ -661,7 +658,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                       {log.responseSnippet && (
                         <div className="text-[10px] text-slate-400 truncate">{log.responseSnippet}</div>
                       )}
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-slate-400">
                         {new Date(log.timestamp).toLocaleTimeString()} · Price: {log.price}
                       </div>
                     </div>

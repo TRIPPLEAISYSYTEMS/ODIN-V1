@@ -131,7 +131,7 @@ const ActiveTradeCard: React.FC<ActiveTradeCardProps> = ({ trade, nowMs }) => {
                 ({unrealizedUsd >= 0 ? `+$${unrealizedUsd.toLocaleString()}` : `-$${Math.abs(unrealizedUsd).toLocaleString()}`})
               </span>
             </div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[10px] text-slate-400">
               Plan 1:{trade.projectedRR} · Progress {tracking.progressToTpPct ?? 0}%
             </div>
           </div>
@@ -150,21 +150,21 @@ const ActiveTradeCard: React.FC<ActiveTradeCardProps> = ({ trade, nowMs }) => {
       <div className="space-y-2">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
           <div className="bg-black/40 border border-white/[0.06] rounded-lg px-2.5 py-1.5">
-            <span className="text-slate-500 block text-[10px]">
+            <span className="text-slate-400 block text-[10px]">
               {tracking.breakevenMoved ? 'Stop Loss (BE)' : 'Stop Loss'}
             </span>
             <span className="text-rose-300 font-semibold">{formatPriceByPair(trade.pair, trade.stopLossPrice)}</span>
           </div>
           <div className="bg-black/40 border border-white/[0.06] rounded-lg px-2.5 py-1.5">
-            <span className="text-slate-500 block text-[10px]">Entry</span>
+            <span className="text-slate-400 block text-[10px]">Entry</span>
             <span className="text-slate-200 font-semibold">{formatPriceByPair(trade.pair, trade.entryPrice)}</span>
           </div>
           <div className="bg-black/40 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
-            <span className="text-amber-400/80 block text-[10px]">Tracked Price</span>
+            <span className="text-amber-400/90 block text-[10px]">Tracked Price</span>
             <span className="text-amber-300 font-bold">{formatPriceByPair(trade.pair, currentPrice)}</span>
           </div>
           <div className="bg-black/40 border border-white/[0.06] rounded-lg px-2.5 py-1.5">
-            <span className="text-slate-500 block text-[10px]">Take Profit</span>
+            <span className="text-slate-400 block text-[10px]">Take Profit</span>
             <span className="text-emerald-300 font-semibold">{formatPriceByPair(trade.pair, trade.takeProfitPrice)}</span>
           </div>
         </div>
@@ -223,7 +223,7 @@ const ActiveTradeCard: React.FC<ActiveTradeCardProps> = ({ trade, nowMs }) => {
             {recentMilestones.map((m) => (
               <div key={m.id} className="flex items-center justify-between gap-2 text-[11px] font-mono">
                 <span className="text-slate-300 truncate">{m.message}</span>
-                <span className="text-[10px] text-slate-500 shrink-0 tabular-nums">
+                <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
                   {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>

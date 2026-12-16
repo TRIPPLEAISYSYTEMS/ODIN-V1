@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { TradingProvider, useTrading } from './context/TradingContext';
+import { ConsentProvider, useConsent } from './context/ConsentContext';
 import { Header } from './components/Header';
 import { KillZoneBar } from './components/KillZoneBar';
 import { TradeModal } from './components/TradeModal';
@@ -12,8 +13,10 @@ import { StrategyBuilderModal } from './components/StrategyBuilderModal';
 import { GoldenConstellationCanvas } from './components/GoldenConstellationCanvas';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ConsentBanner } from './components/ConsentBanner';
 import { ODIN_SIGIL_IMAGE_PATH } from './components/OdinSigil';
 import { formatPriceByPair } from './lib/tradeTracker';
+import type { LegalDocTab } from './components/LegalDocumentView';
 
 // Route-level code splitting
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -24,9 +27,13 @@ const BacktestingView = lazy(() => import('./components/BacktestingView').then((
 const RiskRulesHub = lazy(() => import('./components/RiskRulesHub').then((m) => ({ default: m.RiskRulesHub })));
 const NewsAndAiFeedView = lazy(() => import('./components/NewsAndAiFeedView').then((m) => ({ default: m.NewsAndAiFeedView })));
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+const LoginPageView = lazy(() => import('./components/LoginPageView').then((m) => ({ default: m.LoginPageView })));
+const LegalDocumentView = lazy(() => import('./components/LegalDocumentView').then((m) => ({ default: m.LegalDocumentView })));
+
+const LEGAL_TABS: readonly LegalDocTab[] = ['privacy', 'terms', 'refund', 'cookies', 'legal', 'unsubscribe'];
 
 const ViewLoadingFallback = () => (
-  <div className="flex items-center justify-center min-h-[400px] text-amber-400 font-mono text-xs animate-pulse">
+  <div className="flex items-center justify-center min-h-[400px] text-amber-300 font-mono text-xs animate-pulse">
     <span>Loading ODIN Module...</span>
   </div>
 );
@@ -42,7 +49,10 @@ const AppContent: React.FC = () => {
     closeSettingsModal,
     recentAutoClosedNotices,
     dismissAutoClosedNotice,
+    accountDeletionNotice,
+    clearAccountDeletionNotice,
   } = useTrading();
+  const { openPreferences } = useConsent();
 
   const themeBg =
     settings.theme === 'obsidian-amber'
@@ -53,12 +63,9 @@ const AppContent: React.FC = () => {
       ? 'bg-[#0f172a]'
       : 'bg-black';
 
-  return (
-    <div
-      className={`relative min-h-screen ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-hidden transition-colors duration-300`}
-    >
+  const backgroundBackdrop = (
+    <>
       {settings.showConstellations && <GoldenConstellationCanvas />}
-
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
@@ -73,11 +80,57 @@ const AppContent: React.FC = () => {
           <div className="absolute inset-0 rounded-full bg-gradient-radial from-amber-500/10 via-amber-600/5 to-transparent blur-3xl pointer-events-none" />
         </div>
       </div>
+    </>
+  );
+
+  const isLegalTab = (LEGAL_TABS as readonly string[]).includes(activeTab);
+
+  if (activeTab === 'login') {
+    return (
+      <div
+        className={`relative min-h-screen ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-hidden transition-colors duration-300`}
+      >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[120] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-amber-400 focus:text-slate-950 focus:font-bold focus:text-xs"
+        >
+          Skip to main content
+        </a>
+        {backgroundBackdrop}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="relative z-10 flex-1 w-full flex items-center justify-center px-3 sm:px-6 py-6 sm:py-10 min-w-0 focus:outline-none"
+        >
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <LoginPageView />
+          </Suspense>
+        </main>
+        <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`relative min-h-screen ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-hidden transition-colors duration-300`}
+    >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[120] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-amber-400 focus:text-slate-950 focus:font-bold focus:text-xs"
+      >
+        Skip to main content
+      </a>
+      {backgroundBackdrop}
 
       <Header />
       <KillZoneBar />
 
-      <main className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 min-w-0">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 min-w-0 focus:outline-none"
+      >
         <Suspense fallback={<ViewLoadingFallback />}>
           {activeTab === 'dashboard' && <DashboardView />}
           {activeTab === 'charts' && <ChartsView />}
@@ -87,6 +140,7 @@ const AppContent: React.FC = () => {
           {activeTab === 'risk_rules' && <RiskRulesHub />}
           {activeTab === 'news_ai' && <NewsAndAiFeedView />}
           {activeTab === 'settings' && <SettingsView />}
+          {isLegalTab && <LegalDocumentView activeDoc={activeTab as LegalDocTab} />}
         </Suspense>
       </main>
 
@@ -98,6 +152,28 @@ const AppContent: React.FC = () => {
       <CashFlowModal />
       <StrategyBuilderModal />
       <OfflineIndicator />
+      <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
+
+      {accountDeletionNotice && (
+        <div
+          role={accountDeletionNotice.ok ? 'status' : 'alert'}
+          className={`fixed top-16 right-4 z-[92] max-w-md rounded-2xl border px-4 py-3 text-xs shadow-2xl backdrop-blur-xl flex items-start gap-3 ${
+            accountDeletionNotice.ok
+              ? 'bg-slate-950/95 border-emerald-500/45 text-emerald-100'
+              : 'bg-slate-950/95 border-rose-500/45 text-rose-100'
+          }`}
+        >
+          <span className="leading-relaxed flex-1">{accountDeletionNotice.message}</span>
+          <button
+            type="button"
+            onClick={clearAccountDeletionNotice}
+            aria-label="Dismiss account deletion notice"
+            className="px-2 py-0.5 rounded border border-white/20 text-slate-200 hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {recentAutoClosedNotices.length > 0 && (
         <div
@@ -123,7 +199,7 @@ const AppContent: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => dismissAutoClosedNotice(notice.id)}
-                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                  className="text-[11px] text-slate-300 hover:text-white cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -149,18 +225,46 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      <footer className="mt-auto border-t border-white/10 bg-black/30 backdrop-blur-2xl px-3 sm:px-6 py-3.5 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>
-          <span className="text-slate-600">·</span>
-          <span className="truncate">Institutional ICT / SMC Execution Framework</span>
+      <footer className="mt-auto border-t border-white/15 bg-black/40 backdrop-blur-2xl px-3 sm:px-6 py-4 text-xs text-slate-300 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <span>Quantitative ICT / SMC Journal &amp; Execution Framework</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <span className="text-slate-300">Analytical software only — not financial advice.</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+            <span>Session: {settings.sessionStartUTC}–{settings.sessionEndUTC} UTC</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span>$0 Platform Fee (BYO APIs billed by provider)</span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-4 text-[11px] font-mono min-w-0">
-          <span className="break-words">Assets: EUR/USD · GBP/USD · USD/JPY · XAU/USD (Gold) · XAG/USD (Silver) · +Custom</span>
-          <span className="hidden sm:inline">·</span>
-          <span>Session: {settings.sessionStartUTC}–{settings.sessionEndUTC} UTC ({settings.sessionName})</span>
-        </div>
+        <nav aria-label="Footer legal and privacy links" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] pt-1 border-t border-white/10">
+          <button type="button" onClick={() => setActiveTab('privacy')} className="text-slate-300 hover:text-amber-300 underline cursor-pointer">
+            Privacy Policy
+          </button>
+          <button type="button" onClick={() => setActiveTab('terms')} className="text-slate-300 hover:text-amber-300 underline cursor-pointer">
+            Terms of Service
+          </button>
+          <button type="button" onClick={() => setActiveTab('refund')} className="text-slate-300 hover:text-amber-300 underline cursor-pointer">
+            Refund Policy
+          </button>
+          <button type="button" onClick={() => setActiveTab('cookies')} className="text-slate-300 hover:text-amber-300 underline cursor-pointer">
+            Cookie Policy
+          </button>
+          <button type="button" onClick={() => setActiveTab('legal')} className="text-slate-300 hover:text-amber-300 underline cursor-pointer">
+            Business Details
+          </button>
+          <button type="button" onClick={() => setActiveTab('unsubscribe')} className="text-slate-300 hover:text-amber-300 underline cursor-pointer">
+            Email &amp; Unsubscribe
+          </button>
+          <button type="button" onClick={openPreferences} className="text-amber-300 hover:text-amber-200 underline cursor-pointer">
+            Cookie Preferences
+          </button>
+        </nav>
       </footer>
     </div>
   );
@@ -169,9 +273,11 @@ const AppContent: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <TradingProvider>
-        <AppContent />
-      </TradingProvider>
+      <ConsentProvider>
+        <TradingProvider>
+          <AppContent />
+        </TradingProvider>
+      </ConsentProvider>
     </ErrorBoundary>
   );
 }

@@ -179,13 +179,14 @@ export const NewsAndAiFeedView: React.FC = () => {
       {/* Search & Filter Toolbar */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="relative flex-1 min-w-0">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            aria-label="Search headlines, central banks, or publishers"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search headlines, central banks, or publishers..."
-            className="w-full h-9 bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+            className="w-full h-9 bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
           />
         </div>
 
@@ -264,7 +265,7 @@ export const NewsAndAiFeedView: React.FC = () => {
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center space-y-3">
-              <Radio className="w-6 h-6 text-slate-500 mx-auto" />
+              <Radio aria-hidden="true" className="w-6 h-6 text-slate-400 mx-auto" />
               <p className="text-xs text-slate-400">
                 {items.length === 0
                   ? 'No headlines currently loaded from the news wire.'
@@ -369,7 +370,7 @@ export const NewsAndAiFeedView: React.FC = () => {
               <div key={symbol} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-mono">
                   <span className="font-semibold text-white">{symbol}</span>
-                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span aria-hidden="true" className="text-slate-400">·</span>
                   <span className="text-slate-400 tabular-nums">{count} headline(s)</span>
                 </div>
                 <button

@@ -39,7 +39,7 @@ export default defineConfig(() => {
           name: 'ODIN Trading System',
           short_name: 'ODIN',
           description:
-            'Institutional ICT & SMC quantitative trading terminal, active trade tracker, and automated execution journal.',
+            'Quantitative ICT & SMC trading terminal, active trade tracker, and rule-based execution journal.',
           theme_color: '#0b0f17',
           background_color: '#0b0f17',
           display: 'standalone',

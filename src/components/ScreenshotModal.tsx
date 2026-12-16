@@ -1,24 +1,16 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { X, Download } from 'lucide-react';
 import { useResolvedMediaUrl } from './MediaElements';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export const ScreenshotModal: React.FC = () => {
   const { activeScreenshotModal, closeScreenshotModal } = useTrading();
   const rawUrl = activeScreenshotModal.screenshot?.url;
   const resolvedUrl = useResolvedMediaUrl(rawUrl);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!activeScreenshotModal.isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeScreenshotModal();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeScreenshotModal.isOpen, closeScreenshotModal]);
+  useFocusTrap(dialogRef, activeScreenshotModal.isOpen, closeScreenshotModal);
 
   if (!activeScreenshotModal.isOpen || !activeScreenshotModal.screenshot) return null;
 
@@ -33,6 +25,7 @@ export const ScreenshotModal: React.FC = () => {
       onClick={closeScreenshotModal}
     >
       <div
+        ref={dialogRef}
         className="relative max-w-5xl w-full glass-tile rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.9),0_0_40px_rgba(245,158,11,0.2)] flex flex-col border border-white/15"
         onClick={(e) => e.stopPropagation()}
       >

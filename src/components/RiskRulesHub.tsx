@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { Pair } from '../types/trade';
-import { OdinSigil } from './OdinSigil';
 import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
 import {
   ShieldAlert,
@@ -61,16 +60,15 @@ export const RiskRulesHub: React.FC = () => {
       <div className="glass-tile rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            <OdinSigil size="sm" className="border border-amber-400/40" />
             <h1 className="text-base font-bold text-white tracking-wide uppercase">
-              ODIN — Rules & Risk Architecture
+              Rules &amp; Risk Architecture
             </h1>
             <span className="text-xs px-2.5 py-0.5 bg-amber-500/15 text-amber-300 font-mono font-semibold rounded-xl border border-amber-500/30 backdrop-blur-md">
-              Institutional ICT / SMC Spec
+              Quantitative ICT / SMC Spec
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1 max-w-3xl leading-relaxed">
-            High-probability reversal entries at high-quality Points of Interest (POI) with HTF bias confluence, liquidity sweeps, and Market Structure Shifts (MSS). Enforced daily risk gates eliminate emotional drawdown.
+            High-probability reversal entries at structured Points of Interest (POI) with HTF bias confluence, liquidity sweeps, and Market Structure Shifts (MSS). Daily risk gates help limit emotional overtrading and enforce daily drawdown caps (educational journal only — not financial advice).
           </p>
         </div>
 

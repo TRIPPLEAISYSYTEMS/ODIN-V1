@@ -55,8 +55,8 @@ export const AnalyticsView: React.FC = () => {
           </div>
           <div className="min-w-0">
             <h1 className="text-sm sm:text-base font-bold text-white tracking-wide uppercase font-mono flex flex-wrap items-center gap-2">
-              <span>Institutional Quantitative Analytics</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 whitespace-nowrap">
+              <span>Quantitative Performance Analytics</span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
                 {activeAccount.name}
               </span>
             </h1>
@@ -145,9 +145,9 @@ export const AnalyticsView: React.FC = () => {
           </div>
           <div className="text-[11px] font-mono text-slate-400 mt-1 flex gap-1.5">
             <span className="text-emerald-400 font-bold">{winTrades.length}W</span>
-            <span className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-rose-400 font-bold">{lossTrades.length}L</span>
-            <span className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-slate-300">{beTrades.length}BE</span>
           </div>
         </div>
@@ -179,7 +179,7 @@ export const AnalyticsView: React.FC = () => {
           <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
             {metrics.ruleComplianceRate}%
           </div>
-          <div className="text-[11px] font-mono text-slate-400 mt-1 text-slate-400">
+          <div className="text-[11px] font-mono text-slate-400 mt-1">
             {closedTrades.filter(t => t.ruleComplianceScore >= 8).length} / {totalClosed} Followed Plan
           </div>
         </div>

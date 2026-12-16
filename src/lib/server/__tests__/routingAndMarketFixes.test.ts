@@ -1,0 +1,311 @@
+// @vitest-environment node
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import http from 'node:http';
+import { AddressInfo } from 'node:net';
+import { createApp, CreateAppOptions } from '../app';
+import { InMemorySecretStore } from '../vault';
+import { TwelveDataProvider } from '../marketProvider';
+import { safeFetch, SafeFetchError } from '../safeFetch';
+
+const KEY_V1 = Buffer.alloc(32, 0x33).toString('base64');
+
+function makeFakeSupabase(tokens: Record<string, { id: string; email?: string }>) {
+  return {
+    auth: {
+      getUser: async (token: string) => {
+        const user = tokens[token];
+        if (!user) return { data: { user: null }, error: new Error('invalid token') };
+        return { data: { user }, error: null };
+      },
+    },
+  };
+}
+
+async function withServer(options: CreateAppOptions, fn: (baseUrl: string) => Promise<void>) {
+  const app = createApp(options);
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    await fn(baseUrl);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
+}
+
+describe('TwelveData API Key, NVIDIA NIM Routing, Vault Draft Testing & IPv4 Pinning', () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.ODIN_MASTER_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.SUPABASE_URL;
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it('TwelveDataProvider trims keys, keeps slash in EUR/USD, converts underscores, uses bounded outputsize, and sends Authorization header', async () => {
+    const captured: Array<{ url: string; auth: string | null }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      captured.push({ url: input.toString(), auth: headers.get('Authorization') });
+      return new Response(
+        JSON.stringify({
+          status: 'ok',
+          values: [
+            { datetime: '2026-10-15 10:01:00', open: '1.085', high: '1.086', low: '1.084', close: '1.0855', volume: '50' },
+          ],
+        }),
+        { status: 200 }
+      );
+    };
+
+    const provider = new TwelveDataProvider('  td-live-token-xyz  ', {
+      fetchImpl: mockFetch,
+      lookupImpl: async () => ['104.18.10.20'],
+      isCloudMode: true,
+      retryDelaysMs: [],
+    });
+
+    await provider.fetchCandles({ symbol: 'EUR_USD', interval: '1m', limit: 5 });
+
+    expect(captured).toHaveLength(1);
+    const reqUrl = new URL(captured[0].url);
+    expect(reqUrl.searchParams.get('symbol')).toBe('EUR/USD');
+    expect(reqUrl.searchParams.get('outputsize')).toBe('5');
+    expect(reqUrl.searchParams.get('apikey')).toBeNull();
+    expect(captured[0].auth).toBe('apikey td-live-token-xyz');
+  });
+
+  it('safeFetch prefers IPv4 over IPv6 in dual-stack lookups while still blocking any private IP in the record set', async () => {
+    const publicFetch: typeof fetch = async () => new Response('ok', { status: 200 });
+    const res = await safeFetch(
+      'https://api.twelvedata.com/time_series',
+      undefined,
+      {
+        isCloudMode: true,
+        allowHttpLoopback: false,
+        fetchImpl: publicFetch,
+        lookupFn: async () => ['2606:4700::1', '104.18.10.20'],
+      }
+    );
+    expect(res.status).toBe(200);
+
+    await expect(
+      safeFetch(
+        'https://dualstack-evil.example/api',
+        undefined,
+        {
+          isCloudMode: true,
+          allowHttpLoopback: false,
+          fetchImpl: publicFetch,
+          lookupFn: async () => ['104.18.10.20', '::1'],
+        }
+      )
+    ).rejects.toThrow(SafeFetchError);
+  });
+
+  it('normalizes NVIDIA NIM endpoints, handles reasoning_content, strips <think> tags, and supports unsaved Cloud Vault draft testing', async () => {
+    const fakeSupabase = makeFakeSupabase({ 'tok-alice': { id: 'user-alice' } });
+    const store = new InMemorySecretStore();
+    const capturedAiCalls: Array<{ url: string; auth: string | null; body: any }> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      const auth = new Headers(init?.headers).get('Authorization');
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+
+      if (url.startsWith('https://integrate.api.nvidia.com/')) {
+        capturedAiCalls.push({ url, auth, body });
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '<think>checking ok</think>\nOK',
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url.startsWith('https://custom.nim.proxy.example/')) {
+        capturedAiCalls.push({ url, auth, body });
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: null,
+                  reasoning_content: 'Reasoning model verified OK.',
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url.includes('api.twelvedata.com/time_series')) {
+        capturedAiCalls.push({ url, auth, body });
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            values: [
+              { datetime: '2026-10-15 10:00:00', open: '1.084', high: '1.086', low: '1.083', close: '1.085', volume: '10' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      return new Response(JSON.stringify({ error: 'unexpected url' }), { status: 404 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        vaultMasterKey: KEY_V1,
+        secretStore: store,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['93.184.216.34'],
+      },
+      async (baseUrl) => {
+        // 1. Test unsaved NVIDIA draft with bare origin (should append /v1/chat/completions)
+        const nimDraftTest = await fetch(`${baseUrl}/api/secrets/ai/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-alice',
+          },
+          body: JSON.stringify({
+            provider: 'NVIDIA',
+            apiKey: 'nv-draft-test-token-1234',
+            model: 'meta/llama-3.3-70b-instruct',
+            baseUrl: 'https://integrate.api.nvidia.com',
+          }),
+        });
+        expect(nimDraftTest.status).toBe(200);
+        const nimJson: any = await nimDraftTest.json();
+        expect(nimJson.ok).toBe(true);
+        expect(capturedAiCalls[0].url).toBe('https://integrate.api.nvidia.com/v1/chat/completions');
+        expect(capturedAiCalls[0].auth).toBe('Bearer nv-draft-test-token-1234');
+        expect(capturedAiCalls[0].body.max_tokens).toBe(1024);
+
+        // 2. Test full /v1/chat/completions custom URL (must not double /chat/completions) + reasoning_content fallback
+        const customNimChat = await fetch(`${baseUrl}/api/secrets/ai/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-alice',
+            'x-ai-allowed-hosts': 'custom.nim.proxy.example',
+          },
+          body: JSON.stringify({
+            provider: 'NVIDIA',
+            apiKey: 'nv-draft-test-token-5678',
+            model: 'deepseek-ai/deepseek-r1',
+            baseUrl: 'https://custom.nim.proxy.example/v1/chat/completions',
+          }),
+        });
+        expect(customNimChat.status).toBe(200);
+        expect(capturedAiCalls[1].url).toBe('https://custom.nim.proxy.example/v1/chat/completions');
+
+        // 3. Test unsaved TwelveData draft directly via /api/secrets/marketdata/test
+        const tdDraftTest = await fetch(`${baseUrl}/api/secrets/marketdata/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-alice',
+          },
+          body: JSON.stringify({
+            provider: 'TWELVEDATA',
+            apiKey: 'td-draft-test-key-777',
+          }),
+        });
+        expect(tdDraftTest.status).toBe(200);
+        const tdJson: any = await tdDraftTest.json();
+        expect(tdJson.ok).toBe(true);
+        const tdUrl = new URL(capturedAiCalls[2].url);
+        expect(tdUrl.searchParams.get('symbol')).toBe('EUR/USD');
+        expect(tdUrl.searchParams.get('outputsize')).toBe('5');
+        expect(capturedAiCalls[2].auth).toBe('apikey td-draft-test-key-777');
+      }
+    );
+  });
+
+  it('supports authenticated BYO headers when cloud auth is active without a configured server vault (allowMissingVaultConfig)', async () => {
+    const fakeSupabase = makeFakeSupabase({ 'tok-alice': { id: 'user-alice' } });
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      if (url === 'https://integrate.api.nvidia.com/v1/chat/completions') {
+        const auth = new Headers(init?.headers).get('Authorization');
+        if (auth === 'Bearer nv-byo-user-key') {
+          return new Response(
+            JSON.stringify({ choices: [{ message: { content: 'BYO NVIDIA OK' } }] }),
+            { status: 200 }
+          );
+        }
+      }
+      if (url.includes('api.twelvedata.com/time_series')) {
+        const auth = new Headers(init?.headers).get('Authorization');
+        if (auth === 'apikey td-byo-user-key') {
+          return new Response(
+            JSON.stringify({
+              status: 'ok',
+              values: [{ datetime: '2026-10-15 10:00:00', open: '1.08', high: '1.09', low: '1.07', close: '1.085', volume: '1' }],
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      return new Response('nope', { status: 401 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        allowMissingVaultConfig: true,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['104.18.10.20'],
+      },
+      async (baseUrl) => {
+        const healthRes = await fetch(`${baseUrl}/api/healthz`);
+        const health: any = await healthRes.json();
+        expect(health.cloudAuthEnabled).toBe(true);
+        expect(health.serverVaultEnabled).toBe(false);
+
+        const aiRes = await fetch(`${baseUrl}/api/ai/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-alice',
+            'x-ai-provider': 'NVIDIA',
+            'x-ai-api-key': 'nv-byo-user-key',
+            'x-ai-model': 'meta/llama-3.3-70b-instruct',
+          },
+          body: JSON.stringify({ userMessage: 'ping' }),
+        });
+        expect(aiRes.status).toBe(200);
+        const aiJson: any = await aiRes.json();
+        expect(aiJson.reply).toContain('BYO NVIDIA OK');
+
+        const quoteRes = await fetch(`${baseUrl}/api/market/quotes?symbols=EUR/USD`, {
+          headers: {
+            Authorization: 'Bearer tok-alice',
+            'x-market-provider': 'TWELVEDATA',
+            'x-market-api-key': 'td-byo-user-key',
+          },
+        });
+        expect(quoteRes.status).toBe(200);
+        const quoteJson: any = await quoteRes.json();
+        expect(quoteJson.quotes[0].price).toBeCloseTo(1.085, 3);
+      }
+    );
+  });
+});

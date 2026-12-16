@@ -63,6 +63,7 @@ export interface CreateAppOptions {
     };
   };
   supabaseClient?: any;
+  supabaseAdminClient?: any;
   publicNewsFeeds?: Array<{ name: string; url: string }>;
   aiMaxConcurrency?: number;
   aiRouteTimeoutMs?: number;
@@ -108,6 +109,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   const isCloudMode = Boolean(supabase);
 
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const supabaseAdmin =
+    options.supabaseAdminClient !== undefined
+      ? options.supabaseAdminClient
+      : isCloudMode && supabaseUrl && serviceRoleKey
+        ? createClient(supabaseUrl, serviceRoleKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          })
+        : null;
+
   // Cloud mode requires a valid 256-bit ODIN_MASTER_KEY and SecretStore at startup (fail fast unless explicitly allowed).
   let vault: SecretsVault | null = null;
   if (isCloudMode) {
@@ -120,7 +131,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
       let store: SecretStore | undefined = options.secretStore;
       if (!store) {
-        const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
         if (!supabaseUrl || !serviceRoleKey) {
           throw new VaultConfigError(
             'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in cloud mode when no secretStore is configured.'
@@ -318,7 +328,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
   });
 
   app.get('/api/healthz', (_req: Request, res: Response) => {
-    res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+    res.status(200).json({
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      cloudAuthEnabled: isCloudMode,
+      serverVaultEnabled: Boolean(vault),
+    });
   });
 
   app.get('/api/public-config', (_req: Request, res: Response) => {
@@ -337,9 +352,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return options.marketProvider;
     }
 
-    if (isCloudMode) {
+    if (isCloudMode && vault) {
       const userId = (req as any).user?.id as string | undefined;
-      if (!userId || !vault) return null;
+      if (!userId) return null;
       const secret = await vault.getSecret(userId, 'marketdata');
       if (!secret) return null;
       const { provider, apiKey, accountId, oandaEnvironment } = secret.payload;
@@ -362,6 +377,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return null;
     }
 
+    if (isCloudMode && !vault && !options.allowMissingVaultConfig) {
+      return null;
+    }
+
     const headerProvider = (req.headers['x-market-provider'] || '').toString().trim().toUpperCase();
     const headerKey = (req.headers['x-market-api-key'] || '').toString().trim();
     if (headerKey) {
@@ -372,7 +391,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         return new OandaProvider(headerKey, accountId, {
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
-          isCloudMode: false,
+          isCloudMode,
           oandaEnvironment,
         });
       }
@@ -380,7 +399,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         return new TwelveDataProvider(headerKey, {
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
-          isCloudMode: false,
+          isCloudMode,
         });
       }
     }
@@ -394,13 +413,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
     model: string;
     baseUrl: string;
   }> {
-    if (isCloudMode) {
+    if (isCloudMode && vault) {
       const userId = (req as any).user?.id as string | undefined;
       if (!userId) {
         throw new HttpStatusError(401, 'Authentication required for AI credentials vault.');
-      }
-      if (!vault) {
-        throw new HttpStatusError(501, 'Server secrets vault requires ODIN_MASTER_KEY and SUPABASE_SERVICE_ROLE_KEY.');
       }
       const record = await vault.getSecret(userId, 'ai');
       if (!record) {
@@ -428,8 +444,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
       };
     }
 
+    if (isCloudMode && !vault && !options.allowMissingVaultConfig) {
+      throw new HttpStatusError(501, 'Server secrets vault requires ODIN_MASTER_KEY and SUPABASE_SERVICE_ROLE_KEY.');
+    }
+
     try {
-      return resolveLocalByoAiConfig(req, { isCloudMode: false });
+      return resolveLocalByoAiConfig(req, { isCloudMode });
     } catch (err: any) {
       throw new HttpStatusError(400, sanitizeSnippet(err?.message, 'Invalid AI configuration', 160));
     }
@@ -442,6 +462,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     systemInstruction?: string;
     messages?: any[];
     temperature?: number;
+    maxTokens?: number;
     responseMimeType?: string;
     enableSearch?: boolean;
     inlineData?: { mimeType: string; data: string };
@@ -453,12 +474,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
       systemInstruction = '',
       messages = [],
       temperature = 0.2,
+      maxTokens,
       responseMimeType,
       enableSearch = false,
       inlineData,
     } = params;
 
-    const { provider, apiKey, model, baseUrl } = config;
+    const provider = String(config.provider || 'GEMINI').trim().toUpperCase();
+    const apiKey = String(config.apiKey || '').trim();
+    const model = String(config.model || '').trim();
+    const baseUrl = String(config.baseUrl || '').trim();
 
     if (!apiKey && provider !== 'CUSTOM') {
       throw new HttpStatusError(
@@ -626,7 +651,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
     if (!baseUrl && !defaultBaseUrl) {
       throw new HttpStatusError(400, `Unsupported AI provider "${provider}".`);
     }
-    const targetBaseUrl = baseUrl || defaultBaseUrl;
+    let normalizedBaseUrl = (baseUrl || defaultBaseUrl).trim().replace(/\/+$/, '');
+    try {
+      const parsedBase = new URL(normalizedBaseUrl);
+      if ((parsedBase.pathname === '' || parsedBase.pathname === '/') && !normalizedBaseUrl.endsWith('/v1')) {
+        normalizedBaseUrl = `${parsedBase.origin}/v1`;
+      }
+    } catch {}
 
     const formattedMessages: any[] = [];
     if (systemInstruction) {
@@ -642,7 +673,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
     formattedMessages.push({ role: 'user', content: fullPromptText });
 
-    const endpointUrl = targetBaseUrl.endsWith('/') ? `${targetBaseUrl}chat/completions` : `${targetBaseUrl}/chat/completions`;
+    const endpointUrl = normalizedBaseUrl.endsWith('/chat/completions')
+      ? normalizedBaseUrl
+      : `${normalizedBaseUrl}/chat/completions`;
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -658,6 +691,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           model: selectedModel,
           messages: formattedMessages,
           temperature,
+          max_tokens: maxTokens ?? 4096,
         }),
       },
       {
@@ -676,7 +710,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
 
     const data: any = await response.json();
-    const text = data?.choices?.[0]?.message?.content || '';
+    const choiceMsg = data?.choices?.[0]?.message;
+    let text = typeof choiceMsg?.content === 'string' ? choiceMsg.content : '';
+    const reasoning = typeof choiceMsg?.reasoning_content === 'string' ? choiceMsg.reasoning_content : '';
+    if (!text.trim() && reasoning.trim()) {
+      text = reasoning.trim();
+    }
+    const strippedThink = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (strippedThink) {
+      text = strippedThink;
+    }
     return { text };
   }
 
@@ -717,6 +760,140 @@ export function createApp(options: CreateAppOptions = {}): Express {
     const k = String(rawKind || '').trim();
     return (SECRET_KINDS as readonly string[]).includes(k) ? (k as SecretKind) : null;
   }
+
+  app.post('/api/account/preferences', async (req: Request, res: Response) => {
+    const marketingOptInRaw = req.body?.marketingOptIn;
+    if (typeof marketingOptInRaw !== 'boolean') {
+      return res.status(400).json({ error: 'marketingOptIn boolean is required.' });
+    }
+    const nowIso = new Date().toISOString();
+    const unsubscribedAt = marketingOptInRaw ? null : nowIso;
+
+    if (!isCloudMode) {
+      return res.json({
+        ok: true,
+        marketingOptIn: marketingOptInRaw,
+        consentUpdatedAt: nowIso,
+        unsubscribedAt,
+      });
+    }
+
+    const userId = (req as any).user?.id as string | undefined;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const dbClient = supabaseAdmin || supabase;
+    try {
+      if (dbClient && typeof dbClient.from === 'function') {
+        const { error: profileErr } = await dbClient
+          .from('profiles')
+          .update({
+            marketing_opt_in: marketingOptInRaw,
+            consent_updated_at: nowIso,
+            unsubscribed_at: unsubscribedAt,
+            updated_at: nowIso,
+          })
+          .eq('id', userId);
+        if (profileErr) {
+          return res.status(500).json({
+            error: sanitizeSnippet(profileErr.message, 'Failed to update profile preferences', 160),
+          });
+        }
+      }
+      if (supabaseAdmin?.auth?.admin && typeof supabaseAdmin.auth.admin.updateUserById === 'function') {
+        await supabaseAdmin.auth.admin.updateUserById(userId, {
+          user_metadata: { marketing_opt_in: marketingOptInRaw },
+        });
+      }
+      return res.json({
+        ok: true,
+        marketingOptIn: marketingOptInRaw,
+        consentUpdatedAt: nowIso,
+        unsubscribedAt,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: sanitizeSnippet(err?.message, 'Failed to save communication preferences', 160),
+      });
+    }
+  });
+
+  app.delete('/api/account', async (req: Request, res: Response) => {
+    const deletedTables: string[] = [];
+
+    if (!isCloudMode) {
+      return res.json({
+        ok: true,
+        mode: 'local',
+        deletedTables,
+        message: 'Local server session cleared. Clear browser IndexedDB and localStorage to remove local device data.',
+      });
+    }
+
+    const userId = (req as any).user?.id as string | undefined;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    if (!supabaseAdmin) {
+      return res.status(501).json({
+        error: 'Cloud account deletion requires SUPABASE_SERVICE_ROLE_KEY on the server.',
+      });
+    }
+
+    try {
+      if (vault) {
+        for (const kind of SECRET_KINDS) {
+          await vault.deleteSecret(userId, kind);
+        }
+        deletedTables.push('user_secrets');
+      }
+
+      if (typeof supabaseAdmin.from === 'function') {
+        const userIdTables = [
+          'ai_reviews',
+          'performance_metrics',
+          'journal_entries',
+          'trades',
+          'backtest_runs',
+          'backtest_results',
+          'strategies',
+          'trading_accounts',
+          'user_instruments',
+          'user_settings',
+        ];
+        for (const tbl of userIdTables) {
+          const { error: tblErr } = await supabaseAdmin.from(tbl).delete().eq('user_id', userId);
+          if (!tblErr) {
+            deletedTables.push(tbl);
+          }
+        }
+        const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
+        if (!profErr) {
+          deletedTables.push('profiles');
+        }
+      }
+
+      if (supabaseAdmin.auth?.admin && typeof supabaseAdmin.auth.admin.deleteUser === 'function') {
+        const { error: authDelErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
+        if (authDelErr) {
+          return res.status(500).json({
+            error: sanitizeSnippet(authDelErr.message, 'Failed to delete Supabase authentication user', 160),
+          });
+        }
+        deletedTables.push('auth.users');
+      }
+
+      return res.json({
+        ok: true,
+        mode: 'cloud',
+        deletedUserId: userId,
+        deletedTables,
+        message: 'Your account and associated cloud records have been permanently deleted.',
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: sanitizeSnippet(err?.message, 'Account deletion failed', 160),
+      });
+    }
+  });
 
   app.get('/api/secrets', async (req: Request, res: Response) => {
     if (!isCloudMode || !vault) {
@@ -936,57 +1113,131 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return res.status(400).json({ error: 'Test supports ai, marketdata, calendar, and webhook.' });
     }
 
-    const record = await vault.getSecret(userId, kind);
-    if (!record) {
+    const existing = await vault.getSecret(userId, kind);
+    const draft = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+    const hasDraftFields = Boolean(draft && Object.keys(draft).length > 0);
+    if (!existing && !hasDraftFields) {
       return res.status(404).json({ ok: false, error: `No saved ${kind} secret found.` });
     }
 
     try {
       if (kind === 'ai') {
+        const savedProvider = String(existing?.payload?.provider || '').trim().toUpperCase();
+        const provider = String(draft?.provider || savedProvider || 'GEMINI').trim().toUpperCase();
+        const draftKey = typeof draft?.apiKey === 'string' ? draft.apiKey.trim() : '';
+        const savedKey =
+          existing && savedProvider === provider ? String(existing.payload.apiKey || '').trim() : '';
+        const apiKey = draftKey || savedKey;
+
+        const draftModel = typeof draft?.model === 'string' ? draft.model.trim() : undefined;
+        const savedModel =
+          existing && savedProvider === provider ? String(existing.payload.model || '').trim() : '';
+        const model = draftModel !== undefined ? draftModel : savedModel;
+
+        const draftBaseUrl = typeof draft?.baseUrl === 'string' ? draft.baseUrl.trim() : undefined;
+        const savedBaseUrl =
+          existing && savedProvider === provider ? String(existing.payload.baseUrl || '').trim() : '';
+        const rawBaseUrl = draftBaseUrl !== undefined ? draftBaseUrl : savedBaseUrl;
+
+        let validatedBaseUrl = '';
+        if (rawBaseUrl) {
+          validatedBaseUrl =
+            validateAiBaseUrl(rawBaseUrl, provider, {
+              userAllowedHosts: parseAllowedAiHostsHeader(req.headers['x-ai-allowed-hosts']),
+              isCloudMode: true,
+            }) || '';
+          await validateSafeUrl(validatedBaseUrl, {
+            isCloudMode: true,
+            allowHttpLoopback: false,
+            lookupFn: options.lookupImpl,
+          });
+        }
+
         const result = await executeAiWithConfig({
           config: {
-            provider: String(record.payload.provider || 'GEMINI').toUpperCase(),
-            apiKey: String(record.payload.apiKey || ''),
-            model: String(record.payload.model || ''),
-            baseUrl: String(record.payload.baseUrl || ''),
+            provider,
+            apiKey,
+            model,
+            baseUrl: validatedBaseUrl,
           },
           prompt: 'Reply with OK.',
           temperature: 0,
+          maxTokens: 1024,
         });
         const msg = sanitizeSnippet(result.text || 'AI connection verified.', 'AI connection verified.', 120);
-        await vault.updateTestStatus(userId, 'ai', 'PASSED', msg);
+        if (existing) {
+          await vault.updateTestStatus(userId, 'ai', 'PASSED', msg);
+        }
         return res.json({ ok: true, status: 'PASSED', message: 'AI provider verified.' });
       }
 
       if (kind === 'marketdata') {
+        const savedProvider = String(existing?.payload?.provider || '').trim().toUpperCase();
+        const rawProvider = String(draft?.provider || savedProvider || '').trim().toUpperCase();
+        if (rawProvider !== 'TWELVEDATA' && rawProvider !== 'OANDA') {
+          throw new HttpStatusError(400, 'Select TwelveData or OANDA as Market Data provider before testing.');
+        }
+
+        const draftKey = typeof draft?.apiKey === 'string' ? draft.apiKey.trim() : '';
+        const savedKey =
+          existing && savedProvider === rawProvider ? String(existing.payload.apiKey || '').trim() : '';
+        const apiKey = draftKey || savedKey;
+        if (!apiKey) {
+          throw new HttpStatusError(400, `API key is required to test ${rawProvider}.`);
+        }
+
+        const accountId =
+          typeof draft?.accountId === 'string'
+            ? draft.accountId.trim()
+            : String(existing?.payload?.accountId || '').trim();
+        const rawEnv = draft?.oandaEnvironment ?? existing?.payload?.oandaEnvironment;
+        const oandaEnvironment = rawEnv === 'live' ? 'live' : 'practice';
+
         const provider =
-          record.payload.provider === 'OANDA'
-            ? new OandaProvider(record.payload.apiKey, record.payload.accountId || '', {
+          rawProvider === 'OANDA'
+            ? new OandaProvider(apiKey, accountId, {
                 fetchImpl: options.fetchImpl,
                 lookupImpl: options.lookupImpl,
                 isCloudMode: true,
-                oandaEnvironment: record.payload.oandaEnvironment === 'live' ? 'live' : 'practice',
+                oandaEnvironment,
                 retryDelaysMs: [],
               })
-            : new TwelveDataProvider(record.payload.apiKey, {
+            : new TwelveDataProvider(apiKey, {
                 fetchImpl: options.fetchImpl,
                 lookupImpl: options.lookupImpl,
                 isCloudMode: true,
                 retryDelaysMs: [],
               });
-        const { candles } = await provider.fetchCandles({ symbol: 'EUR/USD', interval: '1m' });
+        const { candles } = await provider.fetchCandles({ symbol: 'EUR/USD', interval: '1m', limit: 5 });
         const msg = `Received ${candles.length} candle(s) from ${provider.name}.`;
-        await vault.updateTestStatus(userId, 'marketdata', 'PASSED', msg);
+        if (existing) {
+          await vault.updateTestStatus(userId, 'marketdata', 'PASSED', msg);
+        }
         return res.json({ ok: true, status: 'PASSED', message: msg });
       }
 
       if (kind === 'calendar') {
+        const rawUrl =
+          typeof draft?.url === 'string' && draft.url.trim()
+            ? draft.url.trim()
+            : String(existing?.payload?.url || '').trim();
+        if (!rawUrl) {
+          throw new HttpStatusError(400, 'Calendar Feed HTTPS URL is required.');
+        }
+        const safeUrl = await validateSafeUrl(rawUrl, {
+          isCloudMode: true,
+          allowHttpLoopback: false,
+          lookupFn: options.lookupImpl,
+        });
+        const draftKey = typeof draft?.apiKey === 'string' ? draft.apiKey.trim() : '';
+        const apiKey = draftKey || String(existing?.payload?.apiKey || '').trim();
+
         const headers: Record<string, string> = {};
-        if (record.payload.apiKey) {
-          headers['Authorization'] = `Bearer ${record.payload.apiKey}`;
+        if (apiKey) {
+          headers['Authorization'] = `Bearer ${apiKey}`;
         }
         const resp = await safeFetch(
-          record.payload.url,
+          safeUrl.toString(),
           { headers },
           {
             timeoutMs: 8000,
@@ -1006,26 +1257,41 @@ export function createApp(options: CreateAppOptions = {}): Express {
           throw new Error('Calendar feed response did not contain an events JSON array');
         }
         const msg = `Calendar feed verified (${events.length} event(s)).`;
-        await vault.updateTestStatus(userId, 'calendar', 'PASSED', msg);
+        if (existing) {
+          await vault.updateTestStatus(userId, 'calendar', 'PASSED', msg);
+        }
         return res.json({ ok: true, status: 'PASSED', message: msg });
       }
 
       // webhook
+      const defaultWebhookUrl =
+        typeof draft?.defaultWebhookUrl === 'string' && draft.defaultWebhookUrl.trim()
+          ? draft.defaultWebhookUrl.trim()
+          : String(existing?.payload?.defaultWebhookUrl || '').trim();
+      const draftSecret = typeof draft?.secretToken === 'string' ? draft.secretToken.trim() : '';
+      const secretToken = draftSecret || String(existing?.payload?.secretToken || '').trim();
+      const retryCount =
+        typeof draft?.retryCount === 'number'
+          ? Math.min(3, Math.max(0, draft.retryCount))
+          : (existing?.payload?.retryCount ?? 1);
+
       const log = await deliverSignedWebhook({
-        url: record.payload.defaultWebhookUrl,
+        url: defaultWebhookUrl,
         alertId: 'vault-test',
         symbol: 'EUR/USD',
         price: 1.0,
         payload: { event: 'VAULT_WEBHOOK_TEST', timestamp: new Date().toISOString() },
-        secretToken: record.payload.secretToken,
-        retryCount: Math.min(1, record.payload.retryCount ?? 1),
+        secretToken,
+        retryCount: Math.min(1, retryCount),
         retryBaseDelayMs: 50,
         fetchFn: options.fetchImpl,
         lookupFn: options.lookupImpl,
         isCloudMode: true,
       });
       if (log.status !== 'SUCCESS') {
-        await vault.updateTestStatus(userId, 'webhook', 'FAILED', log.responseSnippet || 'Webhook test failed');
+        if (existing) {
+          await vault.updateTestStatus(userId, 'webhook', 'FAILED', log.responseSnippet || 'Webhook test failed');
+        }
         return res.status(log.blockedBySecurityPolicy ? 400 : 502).json({
           ok: false,
           status: 'FAILED',
@@ -1033,11 +1299,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
         });
       }
       const msg = `Webhook delivered (HTTP ${log.statusCode ?? 200}).`;
-      await vault.updateTestStatus(userId, 'webhook', 'PASSED', msg);
+      if (existing) {
+        await vault.updateTestStatus(userId, 'webhook', 'PASSED', msg);
+      }
       return res.json({ ok: true, status: 'PASSED', message: msg });
     } catch (err: any) {
       const safeErr = sanitizeSnippet(err?.message, `${kind} verification failed`, 140);
-      await vault.updateTestStatus(userId, kind, 'FAILED', safeErr);
+      if (existing) {
+        await vault.updateTestStatus(userId, kind, 'FAILED', safeErr);
+      }
       const status = err instanceof SafeFetchError || err instanceof HttpStatusError ? err.statusCode : 502;
       return res.status(status).json({ ok: false, status: 'FAILED', message: safeErr });
     }
@@ -1117,7 +1387,7 @@ CRITICAL VERIFICATION RULES:
                 sourceExcerpt: item.sourceFactsExcerpt || item.summary || 'Excerpt from reporting.',
               },
               aiInterpretation: {
-                analysis: item.aiAnalysis || 'Institutional AI analysis.',
+                analysis: item.aiAnalysis || 'Structured market analysis.',
                 macroImpact: item.impact || 'MEDIUM',
                 confidenceScore: typeof item.confidenceScore === 'number' ? item.confidenceScore : 70,
               },
@@ -1600,7 +1870,7 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
         : ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'XAG/USD'];
       const quotes: any[] = [];
       for (const sym of symbols) {
-        const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m' });
+        const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
         if (candles.length > 0) {
           const last = candles[candles.length - 1];
           quotes.push({
@@ -1647,7 +1917,7 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
           }
         } else {
           for (const sym of missingSymbols) {
-            const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m' });
+            const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
             if (candles.length > 0) {
               const last = candles[candles.length - 1];
               const prev = candles.length > 1 ? candles[candles.length - 2] : undefined;
@@ -1790,7 +2060,7 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
         providerName = String(record.payload.provider || 'Custom Calendar Feed').trim();
         apiKey = String(record.payload.apiKey || '').trim();
       }
-    } else if (!isCloudMode) {
+    } else if (!isCloudMode || (options.allowMissingVaultConfig && !vault)) {
       feedUrl = (req.headers['x-calendar-url'] || '').toString().trim();
       providerName = (req.headers['x-calendar-provider'] || '').toString().trim() || 'Custom Calendar Feed';
       apiKey = (req.headers['x-calendar-api-key'] || '').toString().trim();

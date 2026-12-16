@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { BacktestTrade } from '../../lib/backtest/engine';
 import { Candle } from '../../lib/marketData/qualityReport';
 import { detectFairValueGap, detectSwings } from '../../lib/detectors';
 import { calculateEMA } from '../../lib/indicators';
 import { X } from 'lucide-react';
+import { useFocusTrap } from '../../lib/useFocusTrap';
 
 interface TradeReplayModalProps {
   trade: BacktestTrade;
@@ -20,17 +21,9 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
 }) => {
   const [showFvg, setShowFvg] = useState(true);
   const [showEma, setShowEma] = useState(true);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useFocusTrap(dialogRef, true, onClose);
 
   const replayWindow = useMemo(() => {
     if (!candles || candles.length === 0) return { slice: [] as Candle[], entryOffset: -1, exitOffset: -1 };
@@ -244,9 +237,14 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Trade Replay ${trade.symbol}`}
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-5xl w-full max-h-[88vh] flex flex-col shadow-2xl space-y-4">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-5xl w-full max-h-[88vh] flex flex-col shadow-2xl space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-3 gap-3">
           <div>
             <h3 className="text-sm font-bold text-white">

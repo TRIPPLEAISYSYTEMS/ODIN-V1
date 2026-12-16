@@ -5,21 +5,14 @@ import { BreakdownCharts } from './charts/BreakdownCharts';
 import { PropFirmEngineView } from './PropFirmEngineView';
 import { ActiveTradesTracker } from './ActiveTradesTracker';
 import {
-  TrendingUp,
-  Award,
-  ShieldCheck,
   ShieldAlert,
-  Percent,
   BarChart3,
-  Calendar,
   ExternalLink,
   PlusCircle,
-  Eye,
   Clock,
-  Sparkles,
   Wallet,
   BookOpen,
-  Database,
+  Coins,
   ChevronDown,
   Wrench,
   Filter,
@@ -37,12 +30,10 @@ export const DashboardView: React.FC = () => {
     setActiveTab,
     openCreateTradeModal,
     openEditTradeModal,
-    openScreenshotModal,
     activeAccount,
     openCashFlowModal,
     openStrategyBuilder,
-    openAuthModal,
-    user,
+    openAddPairModal,
     calendarEvents,
     calendarConfigured,
     calendarProviderName,
@@ -204,18 +195,16 @@ export const DashboardView: React.FC = () => {
                 <span>Build Strategy Playbook</span>
               </button>
 
-              {!user && (
-                <button
-                  onClick={() => {
-                    openAuthModal();
-                    setShowActionsDropdown(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 flex items-center gap-2 font-medium cursor-pointer"
-                >
-                  <Database className="w-4 h-4 text-emerald-400" />
-                  <span>Sync Supabase Cloud DB</span>
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  openAddPairModal();
+                  setShowActionsDropdown(false);
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl bg-white/5 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 flex items-center gap-2 font-medium cursor-pointer"
+              >
+                <Coins className="w-4 h-4 text-amber-400" />
+                <span>Manage Currency Pairs</span>
+              </button>
             </div>
           )}
         </div>
@@ -241,9 +230,9 @@ export const DashboardView: React.FC = () => {
           <div className="text-base font-bold font-mono tabular-nums text-white mt-0.5">{metrics.winRate}%</div>
           <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex gap-1">
             <span className="text-emerald-400">{metrics.winCount}W</span>
-            <span className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-rose-400">{metrics.lossCount}L</span>
-            <span className="text-slate-600">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-slate-400">{metrics.beCount}BE</span>
           </div>
         </div>
@@ -335,14 +324,6 @@ export const DashboardView: React.FC = () => {
               </div>
             </div>
           </div>
-
-          <button
-            onClick={() => setActiveTab('analytics')}
-            className="w-full mt-2 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-amber-500/20 hover:from-amber-500/30 hover:to-amber-500/30 border border-amber-500/40 text-amber-300 font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_0_12px_rgba(245,158,11,0.15)] active:scale-95"
-          >
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>Open Equity Curve & Breakdowns</span>
-          </button>
         </div>
 
         {/* Col 2: Red Folder News Radar (Dated Calendar Events) */}
@@ -435,7 +416,7 @@ export const DashboardView: React.FC = () => {
                       ? `Connected (${calendarProviderName || 'Provider'}) — no dated events`
                       : 'Economic calendar not configured'}
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-400">
                     Add dated news events manually above or configure a calendar feed in Settings → Integrations &amp; Secrets.
                   </p>
                 </div>
@@ -487,55 +468,61 @@ export const DashboardView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              {recentTrades.slice(0, 4).map((t) => (
-                <div
-                  key={t.id}
-                  onClick={() => openEditTradeModal(t)}
-                  className="glass-tile-subtle p-2 rounded-xl cursor-pointer hover:border-amber-500/30 transition-all text-xs font-mono flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${t.direction === 'BUY' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-blue-500/20 text-blue-400'}`}>
-                      {t.direction}
-                    </span>
-                    <span className="text-white font-bold">{t.pair}</span>
-                    <span className="text-slate-500 text-[10px]">{t.timeUTC}</span>
-                  </div>
-                  <span
-                    className={`font-bold ${
-                      t.status === 'WIN'
-                        ? 'text-emerald-400'
-                        : t.status === 'LOSS'
-                        ? 'text-rose-400'
-                        : t.status === 'OPEN'
-                        ? 'text-amber-400'
-                        : 'text-slate-400'
-                    }`}
+              {recentTrades.length === 0 ? (
+                <div className="glass-tile-subtle p-4 rounded-xl text-center space-y-2">
+                  <p className="text-xs text-slate-400">No trade setups logged yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => openCreateTradeModal()}
+                    disabled={metrics.isDailyLossCapTripped}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-50"
                   >
-                    {t.status === 'OPEN'
-                      ? t.tracking?.currentR !== undefined
-                        ? `${t.tracking.currentR >= 0 ? '+' : ''}${t.tracking.currentR}R`
-                        : 'ACTIVE'
-                      : t.status === 'WIN'
-                      ? `+${t.realizedR ?? t.projectedRR}R`
-                      : t.status === 'LOSS'
-                      ? `${t.realizedR ?? -1.0}R`
-                      : t.realizedR && t.realizedR !== 0
-                      ? `${t.realizedR > 0 ? '+' : ''}${t.realizedR}R`
-                      : 'BE'}
-                  </span>
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    <span>Log First Setup</span>
+                  </button>
                 </div>
-              ))}
+              ) : (
+                recentTrades.slice(0, 4).map((t) => (
+                  <div
+                    key={t.id}
+                    onClick={() => openEditTradeModal(t)}
+                    className="glass-tile-subtle p-2 rounded-xl cursor-pointer hover:border-amber-500/30 transition-all text-xs font-mono flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${t.direction === 'BUY' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-blue-500/20 text-blue-400'}`}>
+                        {t.direction}
+                      </span>
+                      <span className="text-white font-bold">{t.pair}</span>
+                      <span className="text-slate-400 text-[10px]">{t.timeUTC}</span>
+                    </div>
+                    <span
+                      className={`font-bold tabular-nums ${
+                        t.status === 'WIN'
+                          ? 'text-emerald-400'
+                          : t.status === 'LOSS'
+                          ? 'text-rose-400'
+                          : t.status === 'OPEN'
+                          ? 'text-amber-400'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {t.status === 'OPEN'
+                        ? t.tracking?.currentR !== undefined
+                          ? `${t.tracking.currentR >= 0 ? '+' : ''}${t.tracking.currentR}R`
+                          : 'ACTIVE'
+                        : t.status === 'WIN'
+                        ? `+${t.realizedR ?? t.projectedRR}R`
+                        : t.status === 'LOSS'
+                        ? `${t.realizedR ?? -1.0}R`
+                        : t.realizedR && t.realizedR !== 0
+                        ? `${t.realizedR > 0 ? '+' : ''}${t.realizedR}R`
+                        : 'BE'}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
-
-          <button
-            onClick={() => openCreateTradeModal()}
-            disabled={metrics.isDailyLossCapTripped}
-            className="w-full mt-2 py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-            <span>Log Another Setup</span>
-          </button>
         </div>
       </div>
     </div>

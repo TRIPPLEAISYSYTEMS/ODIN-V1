@@ -30,6 +30,7 @@ export interface MarketDataProvider {
     interval: string;
     start?: string;
     end?: string;
+    limit?: number;
   }): Promise<FetchCandlesResult>;
   fetchSymbols(): Promise<Array<{ symbol: string; name: string }>>;
 }
@@ -399,7 +400,7 @@ export class TwelveDataProvider implements MarketDataProvider {
   private options: ProviderRuntimeOptions;
 
   constructor(apiKey: string, options: ProviderRuntimeOptions = {}) {
-    this.apiKey = apiKey;
+    this.apiKey = apiKey.trim();
     this.options = options;
   }
 
@@ -408,9 +409,14 @@ export class TwelveDataProvider implements MarketDataProvider {
     interval: string;
     start?: string;
     end?: string;
+    limit?: number;
   }): Promise<FetchCandlesResult> {
     const retryDelaysMs = this.options.retryDelaysMs ?? [250, 750, 1500];
     const barCap = this.options.providerBarCap ?? PROVIDER_MAX_BARS;
+    const requestedLimit =
+      !params.start && !params.end && typeof params.limit === 'number' && Number.isFinite(params.limit)
+        ? Math.min(barCap, Math.max(1, Math.floor(params.limit)))
+        : barCap;
 
     const intervalMap: Record<string, string> = {
       '1m': '1min',
@@ -422,7 +428,8 @@ export class TwelveDataProvider implements MarketDataProvider {
       '1D': '1day',
     };
     const tdInterval = intervalMap[params.interval] || '5min';
-    const tdSymbol = params.symbol.replace('/', '');
+    // TwelveData forex/metal pairs require slash notation (e.g. "EUR/USD", "XAU/USD").
+    const tdSymbol = params.symbol.trim().replace(/_/g, '/');
 
     return fetchPagedAndCache({
       providerKey: 'twelvedata',
@@ -434,7 +441,7 @@ export class TwelveDataProvider implements MarketDataProvider {
       end: params.end,
       options: this.options,
       fetchWindow: async (wStartMs, wEndMs) => {
-        let url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(tdSymbol)}&interval=${tdInterval}&outputsize=${barCap}&order=asc&timezone=UTC`;
+        let url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(tdSymbol)}&interval=${tdInterval}&outputsize=${requestedLimit}&order=asc&timezone=UTC`;
         if (wStartMs !== undefined) url += `&start_date=${encodeURIComponent(formatUtcDatetime(wStartMs))}`;
         if (wEndMs !== undefined) url += `&end_date=${encodeURIComponent(formatUtcDatetime(wEndMs))}`;
 
@@ -446,11 +453,12 @@ export class TwelveDataProvider implements MarketDataProvider {
           'TwelveData'
         );
         const data: any = await res.json();
-        if (data.status === 'error') {
-          throw new Error(`TwelveData Error: ${sanitizeSnippet(data.message, 'Unknown error', 200)}`);
+        if (data?.status === 'error' || (typeof data?.code === 'number' && data.code >= 400)) {
+          const codeLabel = data?.code ? ` (${data.code})` : '';
+          throw new Error(`TwelveData Error${codeLabel}: ${sanitizeSnippet(data?.message, 'Unknown error', 200)}`);
         }
 
-        const rawValues = data.values || [];
+        const rawValues = data?.values || [];
         return rawValues
           .map((v: any) => ({
             timestamp: Date.parse(String(v.datetime).replace(' ', 'T').replace(/Z$/i, '') + 'Z'),
@@ -494,8 +502,8 @@ export class OandaProvider implements MarketDataProvider {
   private options: ProviderRuntimeOptions;
 
   constructor(apiKey: string, accountId: string = '', options: ProviderRuntimeOptions = {}) {
-    this.apiKey = apiKey;
-    this.accountId = accountId;
+    this.apiKey = apiKey.trim();
+    this.accountId = accountId.trim();
     this.options = options;
   }
 
@@ -504,9 +512,14 @@ export class OandaProvider implements MarketDataProvider {
     interval: string;
     start?: string;
     end?: string;
+    limit?: number;
   }): Promise<FetchCandlesResult> {
     const retryDelaysMs = this.options.retryDelaysMs ?? [250, 750, 1500];
     const barCap = this.options.providerBarCap ?? PROVIDER_MAX_BARS;
+    const requestedLimit =
+      !params.start && !params.end && typeof params.limit === 'number' && Number.isFinite(params.limit)
+        ? Math.min(barCap, Math.max(1, Math.floor(params.limit)))
+        : barCap;
 
     const oandaSymbol = params.symbol.replace('/', '_');
     const intervalMap: Record<string, string> = {
@@ -540,7 +553,7 @@ export class OandaProvider implements MarketDataProvider {
         if (wStartMs !== undefined && wEndMs !== undefined) {
           url += `&from=${encodeURIComponent(new Date(wStartMs).toISOString())}&to=${encodeURIComponent(new Date(wEndMs).toISOString())}`;
         } else {
-          url += `&count=${barCap}`;
+          url += `&count=${requestedLimit}`;
         }
 
         const res = await fetchWithRetry(

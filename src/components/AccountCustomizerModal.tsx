@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { AccountType } from '../types/trade';
 import { X, Wallet, Check, Sliders, Shield, BookOpen, DollarSign } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 interface AccountCustomizerModalProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface AccountCustomizerModalProps {
 
 export const AccountCustomizerModal: React.FC<AccountCustomizerModalProps> = ({ isOpen, onClose }) => {
   const { activeAccount, updateAccount, strategies } = useTrading();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const [name, setName] = useState(activeAccount.name);
   const [type, setType] = useState<AccountType>(activeAccount.type);
@@ -40,17 +42,7 @@ export const AccountCustomizerModal: React.FC<AccountCustomizerModalProps> = ({ 
     }
   }, [activeAccount, strategies]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useFocusTrap(dialogRef, isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -94,9 +86,14 @@ export const AccountCustomizerModal: React.FC<AccountCustomizerModalProps> = ({ 
       role="dialog"
       aria-modal="true"
       aria-label="Account Details and Parameters"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in"
     >
-      <div className="relative w-full max-w-lg glass-tile rounded-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)] flex flex-col max-h-[90vh] overflow-hidden">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-lg glass-tile rounded-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)] flex flex-col max-h-[90vh] overflow-hidden"
+      >
         {/* Top Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-black/40 backdrop-blur-xl shrink-0">
           <div className="flex items-center gap-3">

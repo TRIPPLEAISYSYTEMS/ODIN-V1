@@ -388,7 +388,8 @@ async function validateHopTarget(rawUrl: string, opts: SafeFetchOptions): Promis
         throw new SafeFetchError('SSRF_BLOCKED', `Blocked private DNS resolution for ${hostname}`, 400);
       }
     }
-    return { urlObj, hostname, port, pinnedIp: ips[0] };
+    const ipv4 = ips.find((ip) => net.isIP(ip) === 4);
+    return { urlObj, hostname, port, pinnedIp: ipv4 || ips[0] };
   }
 
   if (!opts.fetchImpl) {

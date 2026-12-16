@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { X, Upload, AlertTriangle, CheckCircle2, FileWarning } from 'lucide-react';
 import type { ImportMode, ImportPreview } from '../lib/importExport';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 interface ImportBackupModalProps {
   file: File;
@@ -20,6 +21,7 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
   const [mode, setMode] = useState<ImportMode>('merge');
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const canSubmit =
     !isSubmitting &&
@@ -35,25 +37,21 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
     }
   };
 
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useFocusTrap(dialogRef, true, onClose);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Import Backup Preview"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
     >
-      <div className="relative w-full max-w-lg glass-tile rounded-3xl p-6 space-y-5 border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)]">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-lg glass-tile rounded-3xl p-6 space-y-5 border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)]"
+      >
         <button
           type="button"
           onClick={onClose}

@@ -64,21 +64,21 @@ export const BacktestAnalyticsPanel: React.FC<BacktestAnalyticsPanelProps> = ({
           <div className="text-xl font-bold text-white font-mono tabular-nums mt-1">
             {analytics.sharpeRatio.toFixed(2)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Daily UTC returns · rf = 0</div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Daily UTC returns · rf = 0</div>
         </div>
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
           <div className="text-[11px] font-medium text-slate-400">Sortino Ratio (Ann.)</div>
           <div className="text-xl font-bold text-amber-400 font-mono tabular-nums mt-1">
             {analytics.sortinoRatio.toFixed(2)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Downside deviation &lt; 0%</div>
+          <div className="text-[11px] text-slate-400 mt-0.5">Downside deviation &lt; 0%</div>
         </div>
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
           <div className="text-[11px] font-medium text-slate-400">Positions Analyzed</div>
           <div className="text-xl font-bold text-slate-100 font-mono tabular-nums mt-1">
             {analytics.positionCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-slate-400 mt-0.5">
             {analytics.dailyReturns.length} active UTC day(s)
           </div>
         </div>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback, ReactNode } from 'react';
 import {
   Trade,
   StrategyPerformanceMetrics,
@@ -53,6 +53,7 @@ import {
   mergeCalendarEvents,
   createCalendarNewsBlackoutHook,
 } from '../lib/calendar/economicCalendar';
+import * as dbMod from '../lib/db';
 import {
   getAllTradesFromIDB,
   saveTradeToIDB,
@@ -78,7 +79,13 @@ import {
   sanitizeStrategiesForLocalStorage,
   offloadLegacyTradeMediaToIDB,
 } from '../lib/mediaStorage';
-import { getAuthHeadersAsync, getAiHeadersAsync, getMarketHeadersAsync, getCalendarHeadersAsync } from '../lib/aiClient';
+import {
+  getAuthHeadersAsync,
+  getAiHeadersAsync,
+  getMarketHeadersAsync,
+  getCalendarHeadersAsync,
+  setServerVaultEnabled,
+} from '../lib/aiClient';
 import {
   getLocalSecrets,
   setLocalSecretsInMemory,
@@ -240,8 +247,40 @@ interface TradingContextType {
   refreshCalendar: () => Promise<void>;
   
   // Navigation & UI state
-  activeTab: 'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
-  setActiveTab: (tab: 'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings') => void;
+  activeTab:
+    | 'dashboard'
+    | 'charts'
+    | 'analytics'
+    | 'journal'
+    | 'backtest'
+    | 'risk_rules'
+    | 'news_ai'
+    | 'settings'
+    | 'login'
+    | 'privacy'
+    | 'terms'
+    | 'refund'
+    | 'cookies'
+    | 'legal'
+    | 'unsubscribe';
+  setActiveTab: (
+    tab:
+      | 'dashboard'
+      | 'charts'
+      | 'analytics'
+      | 'journal'
+      | 'backtest'
+      | 'risk_rules'
+      | 'news_ai'
+      | 'settings'
+      | 'login'
+      | 'privacy'
+      | 'terms'
+      | 'refund'
+      | 'cookies'
+      | 'legal'
+      | 'unsubscribe'
+  ) => void;
   selectedPair: Pair;
   setSelectedPair: (pair: Pair) => void;
   availablePairs: string[];
@@ -263,6 +302,14 @@ interface TradingContextType {
   authErrorMessage: string | null;
   clearAuthErrorMessage: () => void;
   syncLocalTradesToSupabase: () => Promise<number>;
+  marketingOptIn: boolean;
+  updateCommunicationPreferences: (
+    optIn: boolean,
+    emailOverride?: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  accountDeletionNotice: { ok: boolean; message: string } | null;
+  clearAccountDeletionNotice: () => void;
+  requestAccountAndDataDeletion: (skipConfirm?: boolean) => Promise<{ ok: boolean; message: string }>;
 
   // Add Pair Modal
   isAddPairModalOpen: boolean;
@@ -779,7 +826,79 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   });
 
   // UI state
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings'>('dashboard');
+  type AppTab =
+    | 'dashboard'
+    | 'charts'
+    | 'analytics'
+    | 'journal'
+    | 'backtest'
+    | 'risk_rules'
+    | 'news_ai'
+    | 'settings'
+    | 'login'
+    | 'privacy'
+    | 'terms'
+    | 'refund'
+    | 'cookies'
+    | 'legal'
+    | 'unsubscribe';
+
+  const TAB_PATH_MAP: Partial<Record<AppTab, string>> = {
+    login: '/login',
+    privacy: '/privacy',
+    terms: '/terms',
+    refund: '/refund-policy',
+    cookies: '/cookies',
+    legal: '/legal',
+    unsubscribe: '/unsubscribe',
+  };
+
+  const resolveTabFromLocation = (): AppTab | null => {
+    if (typeof window === 'undefined') return null;
+    const p = window.location.pathname;
+    const h = window.location.hash;
+    if (p === '/login' || h === '#/login') return 'login';
+    if (p === '/privacy' || h === '#/privacy') return 'privacy';
+    if (p === '/terms' || h === '#/terms') return 'terms';
+    if (p === '/refund-policy' || p === '/refund' || h === '#/refund') return 'refund';
+    if (p === '/cookies' || h === '#/cookies') return 'cookies';
+    if (p === '/legal' || h === '#/legal') return 'legal';
+    if (p === '/unsubscribe' || h === '#/unsubscribe') return 'unsubscribe';
+    return null;
+  };
+
+  const [activeTab, setActiveTabState] = useState<AppTab>(() => {
+    return resolveTabFromLocation() || 'dashboard';
+  });
+
+  const setActiveTab = useCallback((tab: AppTab) => {
+    setActiveTabState(tab);
+    if (typeof window !== 'undefined') {
+      try {
+        const currentPath = window.location.pathname;
+        const targetPath = TAB_PATH_MAP[tab] || '/';
+        if (currentPath !== targetPath) {
+          window.history.pushState({ tab }, '', targetPath);
+        }
+      } catch {
+        // Ignore history pushState restrictions in non-browser environments
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const matched = resolveTabFromLocation();
+      if (matched) {
+        setActiveTabState(matched);
+      } else {
+        setActiveTabState((prev) => (TAB_PATH_MAP[prev] ? 'dashboard' : prev));
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [selectedPair, setSelectedPair] = useState<Pair>('EUR/USD');
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [isAddPairModalOpen, setIsAddPairModalOpen] = useState(false);
@@ -1044,7 +1163,28 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const dismissMigrationNotice = () => setMigrationNotice(null);
 
-  const isCloudVaultMode = Boolean(user && isSupabaseConfigured && supabase);
+  const [serverVaultAvailable, setServerVaultAvailable] = useState<boolean>(true);
+  const serverVaultAvailableRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    setServerVaultEnabled(true);
+    let cancelled = false;
+    if (typeof fetch !== 'function') return;
+    fetch('/api/healthz')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data || typeof data.serverVaultEnabled !== 'boolean') return;
+        serverVaultAvailableRef.current = data.serverVaultEnabled;
+        setServerVaultAvailable(data.serverVaultEnabled);
+        setServerVaultEnabled(data.serverVaultEnabled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isCloudVaultMode = Boolean(user && isSupabaseConfigured && supabase && serverVaultAvailable);
 
   const clearCloudSyncError = () => setCloudSyncError(null);
   const sanitizeClientErrorText = (raw: any): string =>
@@ -1068,8 +1208,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     const activeUser = userRef.current;
     const merged: UserSettings = { ...settingsRef.current, ...updates };
 
-    // Keep volatile local vault in sync when NOT in Cloud Vault mode
-    if (!activeUser || !supabaseMod.isSupabaseConfigured) {
+    // Keep volatile local vault in sync when NOT in Server Vault mode
+    if (!activeUser || !supabaseMod.isSupabaseConfigured || !serverVaultAvailableRef.current) {
       const nextMem = setLocalSecretsInMemory({
         ...(updates.aiConfig !== undefined ? { aiApiKey: merged.aiConfig?.apiKey || '' } : {}),
         ...(updates.marketDataConfig !== undefined ? { marketApiKey: merged.marketDataConfig?.apiKey || '' } : {}),
@@ -1126,11 +1266,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const refreshSecretsMetadata = async () => {
-    if (!userRef.current || !isSupabaseConfigured || !supabase) return;
+    if (!userRef.current || !isSupabaseConfigured || !supabase || !serverVaultAvailableRef.current) return;
     try {
       const authHeaders = await getAuthHeadersAsync();
       if (!authHeaders.Authorization) return;
       const res = await fetch('/api/secrets', { headers: authHeaders });
+      if (res.status === 501) {
+        serverVaultAvailableRef.current = false;
+        setServerVaultAvailable(false);
+        setServerVaultEnabled(false);
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
       if (Array.isArray(data?.secrets)) {
@@ -1200,6 +1346,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const migrateLegacyPlaintextToCloud = async () => {
+    if (!serverVaultAvailableRef.current) return;
     const legacy = initialLegacyRef.current;
     if (!legacy || !legacy.hasAnyLegacySecrets) return;
 
@@ -1231,6 +1378,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify(payload),
         });
+        if (res.status === 501) {
+          serverVaultAvailableRef.current = false;
+          setServerVaultAvailable(false);
+          setServerVaultEnabled(false);
+          return;
+        }
         if (!res.ok) {
           allSucceeded = false;
         }
@@ -1276,22 +1429,28 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           headers,
           body: JSON.stringify(payload),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          return { ok: false, error: data?.error || `Failed to save ${kind} (HTTP ${res.status})` };
+        if (res.status === 501) {
+          serverVaultAvailableRef.current = false;
+          setServerVaultAvailable(false);
+          setServerVaultEnabled(false);
+        } else {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            return { ok: false, error: data?.error || `Failed to save ${kind} (HTTP ${res.status})` };
+          }
+          await refreshSecretsMetadata();
+          if (kind === 'supabase_override') {
+            void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.({
+              url: typeof payload.url === 'string' ? payload.url : '',
+              anonKey: typeof payload.anonKey === 'string' ? payload.anonKey : '',
+            });
+          }
+          return {
+            ok: true,
+            generatedSecret: data?.generatedSecret,
+            secret: data?.secret,
+          };
         }
-        await refreshSecretsMetadata();
-        if (kind === 'supabase_override') {
-          void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.({
-            url: typeof payload.url === 'string' ? payload.url : '',
-            anonKey: typeof payload.anonKey === 'string' ? payload.anonKey : '',
-          });
-        }
-        return {
-          ok: true,
-          generatedSecret: data?.generatedSecret,
-          secret: data?.secret,
-        };
       } catch (err: any) {
         return { ok: false, error: err?.message || 'Network failure saving secret.' };
       }
@@ -1391,24 +1550,30 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           method: 'DELETE',
           headers: authHeaders,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          return { ok: false, error: data?.error || `Failed to clear ${kind}` };
+        if (res.status === 501) {
+          serverVaultAvailableRef.current = false;
+          setServerVaultAvailable(false);
+          setServerVaultEnabled(false);
+        } else {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            return { ok: false, error: data?.error || `Failed to clear ${kind}` };
+          }
+          setCloudSecretsMetadata((prev) => {
+            const next = { ...prev };
+            delete next[kind];
+            return next;
+          });
+          if (kind === 'ai') updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
+          if (kind === 'marketdata') updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
+          if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
+          if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
+          if (kind === 'supabase_override') {
+            updateSettings({ supabaseOverride: { url: '', anonKey: '' } });
+            void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.(undefined);
+          }
+          return { ok: true };
         }
-        setCloudSecretsMetadata((prev) => {
-          const next = { ...prev };
-          delete next[kind];
-          return next;
-        });
-        if (kind === 'ai') updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
-        if (kind === 'marketdata') updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
-        if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
-        if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
-        if (kind === 'supabase_override') {
-          updateSettings({ supabaseOverride: { url: '', anonKey: '' } });
-          void getSupabaseOptionalFn<typeof supabaseMod.reinitializeSupabase>('reinitializeSupabase')?.(undefined);
-        }
-        return { ok: true };
       } catch (err: any) {
         return { ok: false, error: err?.message || 'Network failure clearing secret.' };
       }
@@ -1427,6 +1592,51 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     return { ok: true };
   };
 
+  const buildCloudDraftPayload = (
+    kind: Exclude<CloudSecretKind, 'supabase_override'>,
+    overrideDraft?: Partial<UserSettings>
+  ): Record<string, any> | undefined => {
+    if (!overrideDraft) return undefined;
+    if (kind === 'ai' && overrideDraft.aiConfig) {
+      return {
+        provider: overrideDraft.aiConfig.provider,
+        model: overrideDraft.aiConfig.model ?? '',
+        baseUrl: overrideDraft.aiConfig.baseUrl ?? '',
+        ...(overrideDraft.aiConfig.apiKey?.trim() ? { apiKey: overrideDraft.aiConfig.apiKey.trim() } : {}),
+      };
+    }
+    if (kind === 'marketdata' && overrideDraft.marketDataConfig) {
+      return {
+        provider: overrideDraft.marketDataConfig.provider,
+        ...(overrideDraft.marketDataConfig.apiKey?.trim()
+          ? { apiKey: overrideDraft.marketDataConfig.apiKey.trim() }
+          : {}),
+        accountId: overrideDraft.marketDataConfig.oandaAccountId ?? '',
+        oandaEnvironment: overrideDraft.marketDataConfig.oandaEnv === 'live' ? 'live' : 'practice',
+      };
+    }
+    if (kind === 'calendar' && overrideDraft.calendarConfig) {
+      return {
+        provider: overrideDraft.calendarConfig.providerName ?? '',
+        url: overrideDraft.calendarConfig.feedUrl ?? '',
+        ...(overrideDraft.calendarConfig.apiKey?.trim()
+          ? { apiKey: overrideDraft.calendarConfig.apiKey.trim() }
+          : {}),
+      };
+    }
+    if (kind === 'webhook' && overrideDraft.webhookConfig) {
+      return {
+        defaultWebhookUrl: overrideDraft.webhookConfig.defaultWebhookUrl ?? '',
+        ...(overrideDraft.webhookConfig.secretToken?.trim()
+          ? { secretToken: overrideDraft.webhookConfig.secretToken.trim() }
+          : {}),
+        retryCount: overrideDraft.webhookConfig.retryCount ?? 3,
+        isEnabled: Boolean(overrideDraft.webhookConfig.isEnabled ?? true),
+      };
+    }
+    return undefined;
+  };
+
   const testIntegrationSecret = async (
     kind: Exclude<CloudSecretKind, 'supabase_override'>,
     overrideDraft?: Partial<UserSettings>
@@ -1434,21 +1644,32 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (isCloudVaultMode) {
       const authHeaders = await getAuthHeadersAsync();
       try {
+        const draftPayload = buildCloudDraftPayload(kind, overrideDraft);
         const headers: Record<string, string> = { ...authHeaders };
+        if (draftPayload) {
+          headers['Content-Type'] = 'application/json';
+        }
         if (kind === 'ai' && Array.isArray(settingsRef.current.allowedAiHosts) && settingsRef.current.allowedAiHosts.length > 0) {
           headers['x-ai-allowed-hosts'] = settingsRef.current.allowedAiHosts.join(',');
         }
         const res = await fetch(`/api/secrets/${kind}/test`, {
           method: 'POST',
           headers,
+          ...(draftPayload ? { body: JSON.stringify(draftPayload) } : {}),
         });
-        const data = await res.json().catch(() => ({}));
-        await refreshSecretsMetadata();
-        return {
-          ok: Boolean(res.ok && data?.ok),
-          status: res.ok && data?.ok ? 'PASSED' : 'FAILED',
-          message: data?.message || data?.error || `HTTP ${res.status}`,
-        };
+        if (res.status === 501) {
+          serverVaultAvailableRef.current = false;
+          setServerVaultAvailable(false);
+          setServerVaultEnabled(false);
+        } else {
+          const data = await res.json().catch(() => ({}));
+          await refreshSecretsMetadata();
+          return {
+            ok: Boolean(res.ok && data?.ok),
+            status: res.ok && data?.ok ? 'PASSED' : 'FAILED',
+            message: data?.message || data?.error || `HTTP ${res.status}`,
+          };
+        }
       } catch (err: any) {
         return { ok: false, status: 'FAILED', message: err?.message || 'Connection test failed.' };
       }
@@ -1514,9 +1735,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       // webhook
       const wh = effSettings.webhookConfig;
+      const authHeaders = await getAuthHeadersAsync();
       const res = await fetch('/api/alerts/webhook-test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
           webhookUrl: wh?.defaultWebhookUrl || '',
           secretToken: wh?.secretToken || getLocalSecrets().webhookSecretToken || '',
@@ -2690,6 +2912,158 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   };
 
+  const MARKETING_PREF_KEY = 'odin_marketing_opt_in_v1';
+  const [marketingOptInState, setMarketingOptInState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(MARKETING_PREF_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [accountDeletionNotice, setAccountDeletionNotice] = useState<{ ok: boolean; message: string } | null>(null);
+  const clearAccountDeletionNotice = useCallback(() => setAccountDeletionNotice(null), []);
+
+  useEffect(() => {
+    if (typeof userProfile?.marketing_opt_in === 'boolean') {
+      setMarketingOptInState(userProfile.marketing_opt_in);
+    } else if (typeof user?.user_metadata?.marketing_opt_in === 'boolean') {
+      setMarketingOptInState(user.user_metadata.marketing_opt_in);
+    }
+  }, [userProfile?.marketing_opt_in, user?.user_metadata?.marketing_opt_in]);
+
+  const updateCommunicationPreferences = async (
+    optIn: boolean,
+    _emailOverride?: string
+  ): Promise<{ ok: boolean; message: string }> => {
+    setMarketingOptInState(optIn);
+    try {
+      localStorage.setItem(MARKETING_PREF_KEY, optIn ? 'true' : 'false');
+    } catch {}
+
+    if (user && supabase) {
+      try {
+        const authHeaders = await getAuthHeadersAsync();
+        if (authHeaders.Authorization) {
+          const res = await fetch('/api/account/preferences', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
+            body: JSON.stringify({ marketingOptIn: optIn }),
+          });
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            return {
+              ok: false,
+              message: data?.error || `Failed to save email preference (HTTP ${res.status}).`,
+            };
+          }
+        }
+        if (typeof supabase.auth?.updateUser === 'function') {
+          await supabase.auth.updateUser({ data: { marketing_opt_in: optIn } });
+        }
+      } catch (err: any) {
+        return { ok: false, message: err?.message || 'Network error saving communication preference.' };
+      }
+    }
+
+    return {
+      ok: true,
+      message: optIn
+        ? 'Opted in to optional product updates. You can unsubscribe anytime.'
+        : 'You have been unsubscribed from product update and marketing emails.',
+    };
+  };
+
+  const executeFullAccountAndDataDeletion = async (): Promise<{ ok: boolean; message: string }> => {
+    if (user && isSupabaseConfigured) {
+      try {
+        const authHeaders = await getAuthHeadersAsync();
+        if (!authHeaders.Authorization) {
+          const msg = 'Active session token missing. Please re-authenticate before deleting your cloud account.';
+          setAccountDeletionNotice({ ok: false, message: msg });
+          return { ok: false, message: msg };
+        }
+        const res = await fetch('/api/account', {
+          method: 'DELETE',
+          headers: authHeaders,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data?.error || `Cloud account deletion failed (HTTP ${res.status}).`;
+          setAccountDeletionNotice({ ok: false, message: msg });
+          return { ok: false, message: msg };
+        }
+      } catch (err: any) {
+        const msg = err?.message || 'Network error while deleting cloud account.';
+        setAccountDeletionNotice({ ok: false, message: msg });
+        return { ok: false, message: msg };
+      }
+    }
+
+    // Wipe IndexedDB object stores & localStorage app data
+    try {
+      const clearAllFn = (dbMod as Record<string, any>).clearAllLocalDataFromIDB;
+      if (typeof clearAllFn === 'function') {
+        await clearAllFn();
+      } else {
+        await clearAllTradesFromIDB();
+      }
+    } catch {}
+
+    clearLocalVaultNow();
+    commitTrades([]);
+    commitAccounts(INITIAL_ACCOUNTS);
+    setActiveAccountId(INITIAL_ACCOUNTS[0]?.id || 'acc-demo-1');
+    setStrategies(INITIAL_STRATEGIES);
+    setSettings(DEFAULT_USER_SETTINGS);
+
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('odin_') || k.startsWith('sb-'))) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+
+    if (user && supabase && typeof supabase.auth?.signOut === 'function') {
+      try {
+        await supabase.auth.signOut();
+      } catch {}
+    }
+
+    setUserProfile(null);
+    setMarketingOptInState(false);
+
+    const completionMsg = user
+      ? 'Your cloud account, encrypted credentials, and local browser storage have been permanently deleted.'
+      : 'All local journal trades, strategies, vaults, and browser storage data have been deleted.';
+    setAccountDeletionNotice({ ok: true, message: completionMsg });
+    return { ok: true, message: completionMsg };
+  };
+
+  const requestAccountAndDataDeletion = async (
+    skipConfirm: boolean = false
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (skipConfirm) {
+      return executeFullAccountAndDataDeletion();
+    }
+    return new Promise((resolve) => {
+      setPendingConfirm({
+        title: user ? 'Permanently Delete Account & Data' : 'Delete All Local Browser Data',
+        message: user
+          ? `This permanently deletes your Supabase account (${user.email}), synced trades, encrypted API keys, and local browser data. This action cannot be undone.`
+          : 'This permanently deletes all local trades, accounts, strategies, API vaults, and preferences stored in this browser. This action cannot be undone.',
+        confirmLabel: user ? 'Delete My Account & Data' : 'Delete All Local Data',
+        onConfirm: async () => {
+          const result = await executeFullAccountAndDataDeletion();
+          resolve(result);
+        },
+      });
+    });
+  };
+
   const exportJSON = () => {
     const payload = buildSafeExportPayload({
       trades,
@@ -2893,6 +3267,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         authErrorMessage,
         clearAuthErrorMessage,
         syncLocalTradesToSupabase,
+        marketingOptIn: marketingOptInState,
+        updateCommunicationPreferences,
+        accountDeletionNotice,
+        clearAccountDeletionNotice,
+        requestAccountAndDataDeletion,
         // Data actions
         addTrade,
         batchAddTrades,

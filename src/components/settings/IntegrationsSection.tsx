@@ -12,7 +12,7 @@ import {
   UserSettings,
 } from '../../types/trade';
 import { maskSecretValue } from '../../lib/localVault';
-import { AI_PROVIDER_PRESETS, DEFAULT_AI_MODELS } from '../../lib/config/defaults';
+import { AI_PROVIDER_PRESETS, DEFAULT_AI_MODELS, PROVIDER_BASE_URL_DEFAULTS } from '../../lib/config/defaults';
 export { AI_PROVIDER_PRESETS };
 import {
   CheckCircle2,
@@ -117,7 +117,7 @@ const SecretStatusLine: React.FC<SecretStatusLineProps> = ({
 
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-400 whitespace-nowrap shrink-0">
-      <AlertCircle className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+      <AlertCircle aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
       <span>Not set</span>
     </span>
   );
@@ -235,25 +235,43 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [newHostInput, setNewHostInput] = useState('');
   const [hostFeedback, setHostFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Keep non-secret metadata in sync when settings load from cloud/context
+  // Keep non-secret metadata in sync when the specific integration slice loads from cloud/context
   useEffect(() => {
     setAiProvider(settings.aiConfig?.provider || 'GEMINI');
     setAiModel(settings.aiConfig?.model || DEFAULT_AI_MODELS.GEMINI);
     setAiBaseUrl(settings.aiConfig?.baseUrl || '');
+  }, [settings.aiConfig]);
+
+  useEffect(() => {
     setMarketProvider(settings.marketDataConfig?.provider || 'NONE');
     setOandaAccountId(settings.marketDataConfig?.oandaAccountId || '');
     setOandaEnv(settings.marketDataConfig?.oandaEnv || 'practice');
+  }, [settings.marketDataConfig]);
+
+  useEffect(() => {
     setCalProviderName(settings.calendarConfig?.providerName || '');
     setCalFeedUrl(settings.calendarConfig?.feedUrl || '');
+  }, [settings.calendarConfig]);
+
+  useEffect(() => {
     setWebhookUrl(settings.webhookConfig?.defaultWebhookUrl || '');
     setWebhookRetries(settings.webhookConfig?.retryCount ?? 3);
     setWebhookEnabled(settings.webhookConfig?.isEnabled ?? true);
+  }, [settings.webhookConfig]);
+
+  useEffect(() => {
     setSupabaseUrl(settings.supabaseOverride?.url || '');
+  }, [settings.supabaseOverride]);
+
+  useEffect(() => {
     setNewsFeeds(
       settings.newsFeeds && settings.newsFeeds.length > 0 ? settings.newsFeeds : DEFAULT_NEWS_FEEDS
     );
+  }, [settings.newsFeeds]);
+
+  useEffect(() => {
     setAllowedHosts(settings.allowedAiHosts || []);
-  }, [settings]);
+  }, [settings.allowedAiHosts]);
 
   const isDirty = Boolean(
     aiKeyDraft.trim() ||
@@ -387,24 +405,24 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const buildLocalDraftOverride = (): Partial<UserSettings> => ({
     aiConfig: {
       provider: aiProvider,
-      apiKey: aiKeyDraft.trim() || settings.aiConfig?.apiKey || '',
+      apiKey: aiKeyDraft.trim() || (isCloudVaultMode ? '' : settings.aiConfig?.apiKey || ''),
       model: aiModel.trim(),
       baseUrl: aiBaseUrl.trim(),
     },
     marketDataConfig: {
       provider: marketProvider,
-      apiKey: marketKeyDraft.trim() || settings.marketDataConfig?.apiKey || '',
+      apiKey: marketKeyDraft.trim() || (isCloudVaultMode ? '' : settings.marketDataConfig?.apiKey || ''),
       oandaAccountId: oandaAccountId.trim(),
       oandaEnv,
     },
     calendarConfig: {
       providerName: calProviderName.trim(),
       feedUrl: calFeedUrl.trim(),
-      apiKey: calKeyDraft.trim() || settings.calendarConfig?.apiKey || '',
+      apiKey: calKeyDraft.trim() || (isCloudVaultMode ? '' : settings.calendarConfig?.apiKey || ''),
     },
     webhookConfig: {
       defaultWebhookUrl: webhookUrl.trim(),
-      secretToken: webhookSecretDraft.trim() || settings.webhookConfig?.secretToken || '',
+      secretToken: webhookSecretDraft.trim() || (isCloudVaultMode ? '' : settings.webhookConfig?.secretToken || ''),
       retryCount: Math.min(3, Math.max(0, Number(webhookRetries) || 0)),
       isEnabled: webhookEnabled,
     },
@@ -465,7 +483,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const handleTestAi = async () => {
     setIsTestingAi(true);
     setAiFeedback(null);
-    const res = await testIntegrationSecret('ai', isCloudVaultMode ? undefined : buildLocalDraftOverride());
+    const res = await testIntegrationSecret('ai', buildLocalDraftOverride());
     setIsTestingAi(false);
     setAiFeedback({ ok: res.ok, text: res.message });
   };
@@ -490,12 +508,13 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   };
 
   const handleTestMarket = async () => {
+    if (marketProvider === 'NONE') {
+      setMarketFeedback({ ok: false, text: 'Select TwelveData or OANDA before testing.' });
+      return;
+    }
     setIsTestingMarket(true);
     setMarketFeedback(null);
-    const res = await testIntegrationSecret(
-      'marketdata',
-      isCloudVaultMode ? undefined : buildLocalDraftOverride()
-    );
+    const res = await testIntegrationSecret('marketdata', buildLocalDraftOverride());
     setIsTestingMarket(false);
     setMarketFeedback({ ok: res.ok, text: res.message });
   };
@@ -525,10 +544,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const handleTestCalendar = async () => {
     setIsTestingCal(true);
     setCalFeedback(null);
-    const res = await testIntegrationSecret(
-      'calendar',
-      isCloudVaultMode ? undefined : buildLocalDraftOverride()
-    );
+    const res = await testIntegrationSecret('calendar', buildLocalDraftOverride());
     setIsTestingCal(false);
     setCalFeedback({ ok: res.ok, text: res.message });
   };
@@ -567,10 +583,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const handleTestWebhook = async () => {
     setIsTestingWebhook(true);
     setWebhookFeedback(null);
-    const res = await testIntegrationSecret(
-      'webhook',
-      isCloudVaultMode ? undefined : buildLocalDraftOverride()
-    );
+    const res = await testIntegrationSecret('webhook', buildLocalDraftOverride());
     setIsTestingWebhook(false);
     setWebhookFeedback({ ok: res.ok, text: res.message });
   };
@@ -833,10 +846,16 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
               key={p.id}
               type="button"
               onClick={() => {
-                setAiProvider(p.id);
-                setAiModel(p.defaultModel);
-                if (p.defaultBaseUrl) setAiBaseUrl(p.defaultBaseUrl);
-                else if (aiProvider === 'CUSTOM') setAiBaseUrl('');
+                if (p.id !== aiProvider) {
+                  setAiProvider(p.id);
+                  setAiModel(p.defaultModel);
+                  setAiBaseUrl(p.defaultBaseUrl || '');
+                } else {
+                  setAiModel(p.defaultModel);
+                  if (p.defaultBaseUrl && !aiBaseUrl) {
+                    setAiBaseUrl(p.defaultBaseUrl);
+                  }
+                }
               }}
               className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                 aiProvider === p.id
@@ -950,7 +969,13 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
                 type="url"
                 value={aiBaseUrl}
                 onChange={(e) => setAiBaseUrl(e.target.value)}
-                placeholder={aiProvider === 'CUSTOM' ? 'https://... or http://localhost:11434/v1' : 'https://...'}
+                placeholder={
+                  aiProvider === 'CUSTOM'
+                    ? 'https://... or http://localhost:11434/v1'
+                    : PROVIDER_BASE_URL_DEFAULTS[aiProvider]
+                      ? `${PROVIDER_BASE_URL_DEFAULTS[aiProvider]} (default)`
+                      : 'https://...'
+                }
                 className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
               />
             </div>

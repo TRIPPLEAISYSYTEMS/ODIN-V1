@@ -12,7 +12,6 @@ export const ChartsView: React.FC = () => {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 glass-tile rounded-xl text-xs border border-emerald-500/30 bg-emerald-950/20 shadow-[0_0_15px_rgba(16,185,129,0.1)]">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
               <span className="font-bold text-emerald-300 font-mono truncate">
                 LIVE MARKET FEED (TradingView Interactive Chart)
               </span>

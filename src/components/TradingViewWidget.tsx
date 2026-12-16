@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pair, Timeframe } from '../types/trade';
 import { useTrading } from '../context/TradingContext';
-import { Maximize2, Minimize2, PlusCircle, CheckSquare, Layers, Clock, TrendingUp } from 'lucide-react';
+import { useConsent } from '../context/ConsentContext';
+import { Maximize2, Minimize2, PlusCircle, CheckSquare, Layers, Clock, TrendingUp, Shield } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
 
 interface TradingViewWidgetProps {
@@ -58,6 +59,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   showQuickLog = true,
 }) => {
   const { selectedPair, setSelectedPair, availablePairs, openAddPairModal, openCreateTradeModal } = useTrading();
+  const { consent, updateThirdPartyEmbeds, openPreferences } = useConsent();
   const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>('15m');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showRuleHelper, setShowRuleHelper] = useState(false);
@@ -111,6 +113,10 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   }, [isFullscreen]);
 
   useEffect(() => {
+    if (!consent.thirdPartyEmbeds) {
+      return;
+    }
+
     let script: HTMLScriptElement | null = null;
     let isCancelled = false;
 
@@ -188,7 +194,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
       isCancelled = true;
       clearTimeout(mountTimer);
     };
-  }, [currentPair, activeTimeframe, isFullscreen, reloadNonce]);
+  }, [consent.thirdPartyEmbeds, currentPair, activeTimeframe, isFullscreen, reloadNonce]);
 
   const handleQuickLog = () => {
     const isLtf = activeTimeframe === '1m' || activeTimeframe === '5m';
@@ -359,7 +365,39 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
       {/* Main Chart Area */}
       <div className="relative flex-1 min-h-0 w-full h-full bg-black/60">
-        {widgetLoadError ? (
+        {!consent.thirdPartyEmbeds ? (
+          <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center p-6 text-center space-y-4">
+            <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300">
+              <Shield className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5 max-w-md">
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+                TradingView External Embed Paused
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                External TradingView charts load scripts and cookies from{' '}
+                <code className="text-amber-300 font-mono">s3.tradingview.com</code>. Grant Third-Party Embed consent to
+                enable live embeds, or switch to Multi-Chart Canvas.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => updateThirdPartyEmbeds(true)}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+              >
+                Enable TradingView Charts
+              </button>
+              <button
+                type="button"
+                onClick={openPreferences}
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 font-semibold text-xs cursor-pointer"
+              >
+                Cookie Preferences
+              </button>
+            </div>
+          </div>
+        ) : widgetLoadError ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
             <p className="text-xs font-mono text-amber-300 max-w-md">{widgetLoadError}</p>
             <button
@@ -388,7 +426,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
           >
             <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
             <span className="font-semibold text-white">Exit Fullscreen</span>
-            <span className="text-slate-500 hidden sm:inline">·</span>
+            <span className="text-slate-400 hidden sm:inline">·</span>
             <kbd className="hidden sm:inline px-1.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded text-[10px] font-bold">
               ESC
             </kbd>

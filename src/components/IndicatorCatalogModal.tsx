@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { IndicatorType, ActiveIndicator } from '../types/charting';
 import { X, Search, Plus, Check, Layers, Sparkles, Sliders } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 interface IndicatorCatalogModalProps {
   isOpen: boolean;
@@ -47,7 +48,7 @@ export const INDICATOR_CATALOG: CatalogItem[] = [
     type: 'VWAP',
     name: 'Volume Weighted Average Price (VWAP)',
     category: 'Trend',
-    description: 'Volume-weighted intraday institutional benchmark price level.',
+    description: 'Volume-weighted intraday benchmark price level.',
     isSubPane: false,
     defaultColor: '#a855f7',
   },
@@ -119,7 +120,7 @@ export const INDICATOR_CATALOG: CatalogItem[] = [
     type: 'SMC_FVG',
     name: 'Smart Money Fair Value Gaps (FVG)',
     category: 'SMC / ICT',
-    description: 'Highlights 3-bar imbalance gaps engineered by institutional order flow.',
+    description: 'Highlights 3-bar imbalance gaps derived from candle OHLC structure.',
     isSubPane: false,
     defaultColor: '#eab308',
   },
@@ -127,7 +128,7 @@ export const INDICATOR_CATALOG: CatalogItem[] = [
     type: 'SMC_OB',
     name: 'Smart Money Order Blocks (OB)',
     category: 'SMC / ICT',
-    description: 'Renders institutional supply and demand accumulation zones.',
+    description: 'Highlights structural supply and demand reference zones.',
     isSubPane: false,
     defaultColor: '#3b82f6',
   },
@@ -149,18 +150,9 @@ export const IndicatorCatalogModal: React.FC<IndicatorCatalogModalProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useFocusTrap(dialogRef, isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -177,21 +169,26 @@ export const IndicatorCatalogModal: React.FC<IndicatorCatalogModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Indicator Engine Catalog"
+      onClick={onClose}
       className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
     >
-      <div className="relative w-full max-w-2xl glass-tile rounded-3xl p-6 shadow-2xl border border-white/15 max-h-[85vh] flex flex-col">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl glass-tile rounded-3xl p-6 shadow-2xl border border-white/15 max-h-[85vh] flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">
-              <Layers className="w-5 h-5" />
+              <Layers className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <h2 className="text-base font-bold text-white tracking-wide">
                 High-Capacity Indicator Engine Catalog
               </h2>
               <p className="text-xs text-slate-400">
-                Stack up to 50 concurrent technical indicators & institutional overlays
+                Stack up to 50 concurrent technical indicators &amp; SMC/ICT overlays
               </p>
             </div>
           </div>
@@ -202,21 +199,21 @@ export const IndicatorCatalogModal: React.FC<IndicatorCatalogModalProps> = ({
             aria-label="Close Indicator Catalog"
             className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 transition-all cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Search & Category Filter */}
         <div className="py-4 space-y-3">
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" aria-hidden="true" />
             <input
               type="text"
               aria-label="Search indicators"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search indicators (e.g., EMA, RSI, Volume Profile, FVG, Order Blocks)..."
-              className="w-full bg-black/40 border border-white/15 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
+              className="w-full bg-black/40 border border-white/15 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
             />
           </div>
 

@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
 import {
   PlusCircle,
   ShieldAlert,
-  Coins,
   Sparkles,
-  Database,
   Settings as SettingsIcon,
   LayoutDashboard,
   LineChart,
@@ -14,35 +12,130 @@ import {
   Shield,
   Radio,
   Sliders,
+  LogIn,
+  User,
   ChevronDown,
-  ChevronUp,
+  Check,
+  Wallet,
 } from 'lucide-react';
-import { OdinSigil } from './OdinSigil';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
+
+const FlamingArrowIcon: React.FC<{ expanded: boolean }> = ({ expanded }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden="true"
+    data-testid="nav-flaming-arrow"
+    data-direction={expanded ? 'up' : 'down'}
+    className={`w-5 h-5 transition-transform duration-300 ease-out ${
+      expanded ? 'rotate-180' : 'rotate-0'
+    }`}
+  >
+    <defs>
+      <linearGradient id="odinFlameArrowGrad" x1="12" y1="2" x2="12" y2="22" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#ef4444" />
+        <stop offset="48%" stopColor="#f97316" />
+        <stop offset="100%" stopColor="#fde047" />
+      </linearGradient>
+    </defs>
+    {/* Stylized flame aura rising behind the arrow */}
+    <path
+      d="M12 2c1.2 2 2.9 3.1 2.9 5.3 0 .8-.2 1.5-.6 2.1.7-.4 1.3-1.1 1.6-2 .9 1.2 1.5 2.7 1.5 4.2 0 1.4-.5 2.8-1.3 3.9l-1.4-1.4c.5-.7.8-1.6.8-2.5 0-.7-.2-1.4-.6-2-.2.8-.7 1.4-1.4 1.8V6.2L12 4.3l-1.5 1.9v5.2c-.7-.4-1.2-1-1.4-1.8-.4.6-.6 1.3-.6 2 0 .9.3 1.8.8 2.5l-1.4 1.4c-.8-1.1-1.3-2.5-1.3-3.9 0-1.5.6-3 1.5-4.2.3.9.9 1.6 1.6 2-.4-.6-.6-1.3-.6-2.1C9.1 5.1 10.8 4 12 2z"
+      fill="url(#odinFlameArrowGrad)"
+      opacity="0.92"
+    />
+    {/* Iconic directional arrow pointing down when collapsed, up when expanded */}
+    <path
+      d="M12 6.5v13m0 0l-5-5m5 5l5-5"
+      stroke="url(#odinFlameArrowGrad)"
+      strokeWidth="2.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 export const Header: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
     openCreateTradeModal,
-    openAddPairModal,
     metrics,
     user,
     userProfile,
     isSupabaseActive,
-    openAuthModal,
     settings,
-    openSettingsModal,
     accounts,
     activeAccountId,
     activeAccount,
     switchAccount,
-    openCashFlowModal,
   } = useTrading();
 
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
   const [isNavExpanded, setIsNavExpanded] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const accountListboxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isAccountMenuOpen) return;
+    const closeAndRestore = () => {
+      setIsAccountMenuOpen(false);
+      window.requestAnimationFrame(() => accountTriggerRef.current?.focus());
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setIsAccountMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAndRestore();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    const focusTimer = window.requestAnimationFrame(() => {
+      const options = Array.from(
+        accountListboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []
+      );
+      if (options.length > 0) {
+        const activeOption = options.find((el) => el.getAttribute('aria-selected') === 'true');
+        (activeOption || options[0]).focus();
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isAccountMenuOpen]);
+
+  const handleListboxKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const options = Array.from(
+      accountListboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []
+    );
+    if (options.length === 0) return;
+    const currentIdx = options.findIndex((el) => el === document.activeElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      options[(currentIdx + 1) % options.length].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      options[(currentIdx - 1 + options.length) % options.length].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      options[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      options[options.length - 1].focus();
+    } else if (e.key === 'Tab') {
+      setIsAccountMenuOpen(false);
+    }
+  };
 
   interface NavItem {
     tab: 'dashboard' | 'charts' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
@@ -62,132 +155,36 @@ export const Header: React.FC = () => {
     { tab: 'settings', label: 'System & Playbook Settings', shortLabel: 'Settings', icon: <SettingsIcon className="w-4 h-4 shrink-0" /> },
   ];
 
+  const accountDisplayName = user
+    ? userProfile?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Account'
+    : 'Sign In';
+
+  const formatAccountType = (type: string) =>
+    type === 'PROP_FIRM' ? 'Prop Firm' : type === 'LIVE' ? 'Live' : 'Demo';
+
   return (
     <>
-      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-2.5 bg-black/75 backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
-        {/* Zone 1: Sideways-scrollable ODIN Sigil + Trader Profile + Account Selector on narrow viewports */}
-        <div className="order-1 flex items-center gap-2 min-w-0 flex-1 xl:flex-initial overflow-x-auto scroll-strip pb-0.5 sm:pb-0">
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('dashboard');
-            }}
-            aria-label="ODIN Terminal Dashboard"
-            title="ODIN Terminal Dashboard"
-            className="group flex items-center justify-center p-0.5 hover:scale-105 transition-all shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <OdinSigil size="sm" className="border border-amber-400/40 group-hover:border-amber-400/80 group-hover:shadow-[0_0_20px_rgba(245,158,11,0.5)] transition-all" />
-          </a>
-
-          {/* TRADER PROFILE PLACARD */}
-          <button
-            type="button"
-            onClick={openSettingsModal}
-            aria-label="Trader Settings and Identity"
-            title="Trader Settings & Identity"
-            className="group relative flex items-center gap-2 px-2.5 py-1.5 min-h-[36px] rounded-xl bg-gradient-to-r from-amber-500/15 via-black/80 to-amber-500/15 hover:from-amber-500/25 border border-amber-400/40 shadow-[0_0_15px_rgba(245,158,11,0.2)] backdrop-blur-xl transition-all cursor-pointer select-none shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <div className="flex flex-col text-left leading-none font-mono">
-              <span className="text-[11px] font-extrabold tracking-wider bg-gradient-to-r from-amber-200 via-amber-300 to-amber-100 bg-clip-text text-transparent uppercase whitespace-nowrap">
-                {settings.username || 'TRADER'}
-              </span>
-              <span className="text-[8px] text-amber-300/80 tracking-tight mt-0.5 whitespace-nowrap">
-                {settings.title || 'ICT SPEC'}
-              </span>
-            </div>
-            <SettingsIcon className="w-3 h-3 text-amber-400/70 group-hover:text-amber-300 group-hover:rotate-45 transition-all ml-0.5 shrink-0" />
-          </button>
-
-          {/* Customizable Account Dropdown & Balance Widget */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 min-h-[36px] rounded-xl bg-white/[0.04] border border-white/10 hover:border-amber-400/40 backdrop-blur-xl transition-all shrink-0">
-            <select
-              aria-label="Active Trading Account"
-              value={activeAccountId}
-              onChange={(e) => switchAccount(e.target.value)}
-              className="bg-transparent text-xs font-bold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded cursor-pointer font-mono max-w-[140px] sm:max-w-none"
-            >
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id} className="bg-slate-900 text-slate-200">
-                  {acc.type === 'LIVE' ? '⚡' : acc.type === 'PROP_FIRM' ? '🏆' : '🎮'} {acc.name}
-                </option>
-              ))}
-            </select>
-
-            <span className="text-xs font-black font-mono text-emerald-400 tracking-tight whitespace-nowrap tabular-nums">
-              ${activeAccount.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 xl:gap-3 px-3 sm:px-4 py-2 sm:py-2.5 bg-black/80 backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
+        {/* Slot 1: Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => setActiveTab('dashboard')}
+          aria-label="ODIN Terminal Dashboard"
+          title="ODIN Terminal Dashboard"
+          className="order-1 flex items-center gap-2 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          <span className="text-xs font-black tracking-[0.22em] text-amber-300 font-mono uppercase whitespace-nowrap">
+            ODIN
+          </span>
+          {settings.username && (
+            <span className="hidden lg:inline text-[10px] font-mono font-semibold text-slate-400 uppercase whitespace-nowrap border-l border-white/10 pl-2 max-w-[110px] truncate">
+              {settings.username}
             </span>
+          )}
+        </button>
 
-            {/* Customize Account Parameters Gear/Sliders */}
-            <button
-              type="button"
-              onClick={() => setIsCustomizerOpen(true)}
-              aria-label="Customize Account Parameters"
-              title="Customize Account Parameters (Balance, Mode, Strategy)"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-amber-500/20 text-slate-400 hover:text-amber-300 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer ml-0.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            >
-              <Sliders className="w-3 h-3" />
-            </button>
-
-            <button
-              type="button"
-              onClick={openCashFlowModal}
-              aria-label="Deposit or Withdraw Cash"
-              title="Deposit or Withdraw Cash"
-              className="text-[10px] font-mono font-bold px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            >
-              + Cash
-            </button>
-          </div>
-        </div>
-
-        {/* Zone 3: Quick Action Buttons & Nav Expand Toggle */}
-        <div className="order-2 xl:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={openAuthModal}
-            aria-label={user ? `Cloud Sync connected as ${user.email}` : 'Sign in with Google or Email'}
-            title={
-              user
-                ? `Connected to Supabase (${user.email}).`
-                : isSupabaseActive
-                ? 'Sign in with Google or Email via Supabase.'
-                : 'Connect Supabase for Google & Email Sign-In.'
-            }
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-              user
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
-            }`}
-          >
-            {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
-              <img
-                src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
-                alt={userProfile?.display_name || user.email || 'Account'}
-                referrerPolicy="no-referrer"
-                className="w-4 h-4 rounded-full object-cover shrink-0"
-              />
-            ) : (
-              <Database className={`w-3.5 h-3.5 shrink-0 ${user ? 'text-emerald-400' : 'text-amber-400'}`} />
-            )}
-            <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap max-w-[110px] truncate">
-              {user
-                ? userProfile?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0]
-                : 'Sign In'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openAddPairModal}
-            aria-label="Manage Watchlist Currency Pairs"
-            title="Add Watchlist Currency Pair"
-            className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-mono font-semibold rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-amber-300 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>+ Pair</span>
-          </button>
-
+        {/* Slot 2: Right Actions (Auth, + Trade, Mobile Flaming Nav Toggle) */}
+        <div className="order-2 xl:order-4 flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto sm:ml-0">
           {metrics.isDailyLossCapTripped && (
             <div className="hidden lg:flex items-center gap-1 px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl text-xs font-semibold whitespace-nowrap">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
@@ -199,17 +196,51 @@ export const Header: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setActiveTab('login')}
+            aria-label={user ? `Account profile (${user.email})` : 'Sign in with Google or Email'}
+            title={
+              user
+                ? `Signed in as ${user.email}`
+                : isSupabaseActive
+                ? 'Sign in with Google or Email'
+                : 'Open Account & Cloud Sign-In'
+            }
+            className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              user
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:border-emerald-400/60'
+                : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
+            }`}
+          >
+            {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
+              <img
+                src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
+                alt={`${accountDisplayName} profile avatar`}
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 rounded-full object-cover shrink-0"
+              />
+            ) : user ? (
+              <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+            ) : (
+              <LogIn className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            )}
+            <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap max-w-[110px] truncate">
+              {accountDisplayName}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => openCreateTradeModal()}
             disabled={metrics.isDailyLossCapTripped}
             aria-label="Log New Trade Setup"
-            title={metrics.isDailyLossCapTripped ? "Hard Gate: 3 losses reached today." : "Log new setup"}
-            className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+            title={metrics.isDailyLossCapTripped ? 'Hard Gate: 3 losses reached today.' : 'Log new setup'}
+            className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               metrics.isDailyLossCapTripped
-                ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
+                ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'
                 : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.3)] active:scale-95'
             }`}
           >
-            <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+            <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span className="font-mono">+ Trade</span>
           </button>
 
@@ -218,21 +249,159 @@ export const Header: React.FC = () => {
             onClick={() => setIsNavExpanded((prev) => !prev)}
             aria-expanded={isNavExpanded}
             aria-label={isNavExpanded ? 'Collapse navigation menu' : 'Expand all navigation pages'}
-            title={isNavExpanded ? 'Collapse navigation strip' : 'Expand all navigation pages'}
-            className="xl:hidden flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/10 transition-all cursor-pointer whitespace-nowrap"
+            title={isNavExpanded ? 'Collapse sections menu' : 'Expand all sections'}
+            className={`xl:hidden flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-xl border transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              isNavExpanded
+                ? 'bg-amber-500/20 border-amber-400/60 shadow-[0_0_14px_rgba(249,115,22,0.35)]'
+                : 'bg-white/[0.06] hover:bg-amber-500/15 border-white/10 hover:border-amber-400/40'
+            }`}
           >
-            {isNavExpanded ? <ChevronUp className="w-3.5 h-3.5 text-amber-400" /> : <ChevronDown className="w-3.5 h-3.5 text-amber-400" />}
-            <span className="text-[11px] font-mono">Nav</span>
+            <FlamingArrowIcon expanded={isNavExpanded} />
           </button>
         </div>
 
-        {/* Zone 2: Horizontal Sideways-Scrollable Navbar (expands downward when toggled on smaller screens) */}
+        {/* Slot 3: Active Account Switcher (Full breathable row on mobile, inline on tablet/desktop) */}
+        <div
+          ref={accountMenuRef}
+          className="order-3 xl:order-2 w-full sm:w-auto flex items-center gap-1.5 min-w-0 relative"
+        >
+          <button
+            ref={accountTriggerRef}
+            type="button"
+            onClick={() => setIsAccountMenuOpen((prev) => !prev)}
+            onKeyDown={(e) => {
+              if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !isAccountMenuOpen) {
+                e.preventDefault();
+                setIsAccountMenuOpen(true);
+              }
+            }}
+            aria-label="Active Trading Account"
+            aria-haspopup="listbox"
+            aria-expanded={isAccountMenuOpen}
+            className="flex-1 sm:flex-initial min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-amber-400/40 backdrop-blur-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Wallet className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-bold text-amber-300 font-mono truncate max-w-[150px] sm:max-w-[140px]">
+                {activeAccount.name}
+              </span>
+            </span>
+
+            <span className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs font-black font-mono text-emerald-400 tracking-tight whitespace-nowrap tabular-nums">
+                ${activeAccount.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                  isAccountMenuOpen ? 'rotate-180 text-amber-300' : ''
+                }`}
+              />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsCustomizerOpen(true)}
+            aria-label="Customize Account Parameters"
+            title="Customize Account Parameters (Balance, Mode, Strategy)"
+            className="flex items-center justify-center min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] p-2 rounded-xl bg-white/[0.04] hover:bg-amber-500/20 text-slate-400 hover:text-amber-300 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          {/* ODIN-themed Account Selection Popup */}
+          {isAccountMenuOpen && (
+            <>
+              <div
+                aria-hidden="true"
+                onClick={() => setIsAccountMenuOpen(false)}
+                className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] sm:hidden"
+              />
+              <div
+                ref={accountListboxRef}
+                role="listbox"
+                aria-label="Trading Accounts"
+                onKeyDown={handleListboxKeyDown}
+                className="fixed inset-x-3 top-28 sm:inset-x-auto sm:absolute sm:top-full sm:left-0 sm:mt-2 sm:w-72 z-50 rounded-2xl bg-[#090d16]/95 backdrop-blur-2xl border border-amber-400/35 shadow-[0_24px_60px_rgba(0,0,0,0.92)] p-2 space-y-1"
+              >
+                <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-white/10 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                  <span>Trading Accounts</span>
+                  <span className="text-amber-300 font-bold">{accounts.length}</span>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto space-y-1 py-0.5">
+                  {accounts.map((acc) => {
+                    const isSelected = acc.id === activeAccountId;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          switchAccount(acc.id);
+                          setIsAccountMenuOpen(false);
+                          window.requestAnimationFrame(() => accountTriggerRef.current?.focus());
+                        }}
+                        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 min-h-[44px] rounded-xl text-left transition-all cursor-pointer border ${
+                          isSelected
+                            ? 'bg-amber-500/15 border-amber-400/45 text-white'
+                            : 'bg-white/[0.02] hover:bg-white/[0.07] border-transparent text-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">{acc.name}</div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {formatAccountType(acc.type)}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-bold font-mono text-emerald-400 tabular-nums">
+                            ${acc.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                          </span>
+                          {isSelected && <Check className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAccountMenuOpen(false);
+                      setIsCustomizerOpen(true);
+                    }}
+                    className="flex-1 px-2.5 py-2 rounded-xl bg-white/[0.04] hover:bg-amber-500/15 border border-white/10 hover:border-amber-400/35 text-[11px] font-semibold text-amber-300 text-center transition-colors cursor-pointer"
+                  >
+                    Customize Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAccountMenuOpen(false);
+                      setActiveTab('settings');
+                    }}
+                    className="flex-1 px-2.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-slate-300 text-center transition-colors cursor-pointer"
+                  >
+                    Manage All
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Slot 4: Primary Navigation (Hidden on mobile/tablet until Flaming Arrow toggled; always visible row on xl+) */}
         <nav
           aria-label="Primary Terminal Navigation"
           className={
             isNavExpanded
-              ? 'order-3 xl:order-2 w-full xl:w-auto grid grid-cols-2 sm:grid-cols-4 xl:flex xl:items-center gap-1.5 xl:gap-1 bg-white/[0.04] border border-white/10 rounded-2xl p-1.5 xl:p-1 backdrop-blur-md'
-              : 'order-3 xl:order-2 w-full xl:w-auto min-w-0 flex items-center gap-1 bg-white/[0.03] border border-white/10 rounded-2xl p-1 backdrop-blur-md overflow-x-auto scroll-strip'
+              ? 'order-4 xl:order-3 w-full xl:w-auto grid grid-cols-2 sm:grid-cols-4 xl:flex xl:items-center gap-1.5 xl:gap-1 bg-white/[0.04] border border-white/10 rounded-2xl p-1.5 xl:p-1 backdrop-blur-md'
+              : 'order-4 xl:order-3 hidden xl:flex xl:items-center gap-1 bg-white/[0.03] border border-white/10 rounded-2xl p-1 backdrop-blur-md'
           }
         >
           {navItems.map((item) => {
@@ -242,13 +411,13 @@ export const Header: React.FC = () => {
                 key={item.tab}
                 type="button"
                 onClick={() => {
-                  setActiveTab(item.tab as any);
+                  setActiveTab(item.tab);
                   setIsNavExpanded(false);
                 }}
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
                 title={item.label}
-                className={`flex items-center gap-1.5 px-2.5 xl:p-2 py-2 min-h-[36px] rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`flex items-center gap-1.5 px-2.5 xl:p-2 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   isActive
                     ? 'bg-amber-500/25 text-amber-300 border border-amber-400/60 shadow-[0_0_12px_rgba(245,158,11,0.3)]'
                     : 'text-slate-300 xl:text-slate-400 hover:text-white hover:bg-white/10 border border-transparent'
@@ -262,7 +431,6 @@ export const Header: React.FC = () => {
         </nav>
       </header>
 
-      {/* Account Customization Modal */}
       <AccountCustomizerModal
         isOpen={isCustomizerOpen}
         onClose={() => setIsCustomizerOpen(false)}

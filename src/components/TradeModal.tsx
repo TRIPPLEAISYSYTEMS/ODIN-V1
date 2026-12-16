@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   Trade,
   Pair,
@@ -57,6 +58,7 @@ export const TradeModal: React.FC = () => {
     calendarEvents,
     user,
   } = useTrading();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Form states
   const [selectedStrategyId, setSelectedStrategyId] = useState<string>(activeStrategyId);
@@ -207,17 +209,7 @@ export const TradeModal: React.FC = () => {
     [timeUTC, date, pair, calculatedProjectedRR, riskPercentage, minTargetRR, settings, calendarEvents]
   );
 
-  useEffect(() => {
-    if (!isTradeModalOpen) return;
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        closeTradeModal();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTradeModalOpen, closeTradeModal]);
+  useFocusTrap(dialogRef, isTradeModalOpen, closeTradeModal);
 
   if (!isTradeModalOpen) return null;
 
@@ -381,9 +373,14 @@ export const TradeModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label={editingTrade ? 'Edit Trade Setup' : 'Log New ODIN Trade'}
+      onClick={closeTradeModal}
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
     >
-      <div className="relative w-full max-w-4xl glass-tile rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.85),0_0_35px_rgba(245,158,11,0.18)] overflow-hidden my-2 sm:my-6 max-h-[94vh] sm:max-h-[90vh] flex flex-col border border-white/15">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-4xl glass-tile rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.85),0_0_35px_rgba(245,158,11,0.18)] overflow-hidden my-2 sm:my-6 max-h-[94vh] sm:max-h-[90vh] flex flex-col border border-white/15"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/40 backdrop-blur-xl shrink-0">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">

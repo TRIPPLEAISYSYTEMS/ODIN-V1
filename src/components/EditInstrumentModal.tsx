@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Instrument, AssetClass } from '../lib/instruments/registry';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { X, Check, Sliders, AlertCircle, Save, Trash2 } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 interface EditInstrumentModalProps {
   instrument: Instrument;
@@ -15,6 +16,7 @@ export const EditInstrumentModal: React.FC<EditInstrumentModalProps> = ({
   trades = [],
 }) => {
   const { updateInstrument, archiveInstrument, deleteInstrument } = useInstruments();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const [symbol, setSymbol] = useState(instrument.symbol);
   const [displayName, setDisplayName] = useState(instrument.displayName || instrument.symbol);
@@ -66,25 +68,21 @@ export const EditInstrumentModal: React.FC<EditInstrumentModalProps> = ({
     }
   };
 
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useFocusTrap(dialogRef, true, onClose);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Edit Instrument Specs: ${instrument.symbol}`}
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
     >
-      <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-slate-200">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-slate-900 border border-amber-500/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-slate-200"
+      >
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Sliders className="w-5 h-5 text-amber-400" />

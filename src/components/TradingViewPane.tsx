@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useConsent } from '../context/ConsentContext';
 
 interface TradingViewPaneProps {
   paneId: string;
@@ -58,8 +59,11 @@ export const TradingViewPane: React.FC<TradingViewPaneProps> = ({
   hideSideToolbar = true,
 }) => {
   const containerId = useRef(`tv_grid_pane_${paneId.replace(/[^a-zA-Z0-9_]/g, '_')}`);
+  const { consent, updateThirdPartyEmbeds } = useConsent();
 
   useEffect(() => {
+    if (!consent.thirdPartyEmbeds) return;
+
     let script: HTMLScriptElement | null = null;
     let isCancelled = false;
 
@@ -124,11 +128,29 @@ export const TradingViewPane: React.FC<TradingViewPaneProps> = ({
       isCancelled = true;
       clearTimeout(mountTimer);
     };
-  }, [paneId, pair, timeframe, hideSideToolbar]);
+  }, [consent.thirdPartyEmbeds, paneId, pair, timeframe, hideSideToolbar]);
 
   return (
-    <div className="relative w-full h-full min-h-[220px] rounded-xl overflow-hidden bg-[#0b0f17] border border-white/10 shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
-      <div id={containerId.current} className="w-full h-full min-h-[220px]" />
+    <div className="relative w-full h-full min-h-[220px] rounded-xl overflow-hidden bg-[#0b0f17] border border-white/15 shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
+      {!consent.thirdPartyEmbeds ? (
+        <div className="w-full h-full min-h-[220px] flex flex-col items-center justify-center p-4 text-center space-y-2.5">
+          <div className="text-xs font-mono font-bold text-amber-300">
+            {pair} · TradingView Embed Blocked
+          </div>
+          <p className="text-[11px] text-slate-300 max-w-xs">
+            Enable third-party chart embeds to load external TradingView scripts.
+          </p>
+          <button
+            type="button"
+            onClick={() => updateThirdPartyEmbeds(true)}
+            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+          >
+            Enable TradingView
+          </button>
+        </div>
+      ) : (
+        <div id={containerId.current} className="w-full h-full min-h-[220px]" />
+      )}
     </div>
   );
 };

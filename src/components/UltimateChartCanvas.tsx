@@ -730,7 +730,7 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
         <div className="px-3 sm:px-4 py-2 bg-black/90 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200">
           <div className="flex items-center gap-2">
             <span className="font-bold text-amber-400 font-mono">BAR REPLAY ACTIVE</span>
-            <span className="text-slate-500">·</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-slate-300 font-mono text-[11px]">
               Bar {replay.currentBarIndex + 1} / {computedCandles.length}
             </span>

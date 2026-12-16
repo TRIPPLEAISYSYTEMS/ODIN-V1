@@ -1,21 +1,13 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { PairManager } from './PairManager';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export const AddPairModal: React.FC = () => {
   const { isAddPairModalOpen, closeAddPairModal, trades } = useTrading();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!isAddPairModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeAddPairModal();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAddPairModalOpen, closeAddPairModal]);
+  useFocusTrap(dialogRef, isAddPairModalOpen, closeAddPairModal);
 
   if (!isAddPairModalOpen) return null;
 
@@ -24,9 +16,14 @@ export const AddPairModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Watchlist Currency Pair Manager"
+      onClick={closeAddPairModal}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
     >
-      <div className="relative max-w-2xl w-full">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative max-w-2xl w-full"
+      >
         <PairManager
           onClose={closeAddPairModal}
           trades={trades}

@@ -10,17 +10,10 @@ import {
   Trash2,
   Edit2,
   CheckCircle2,
-  XCircle,
-  Layers,
   LayoutGrid,
   List,
-  Sparkles,
-  Zap,
-  Check,
-  Database,
   ShieldCheck,
 } from 'lucide-react';
-import { OdinSigil } from './OdinSigil';
 import { ImportBackupModal } from './ImportBackupModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ResolvedMediaImage } from './MediaElements';
@@ -36,17 +29,12 @@ export const JournalView: React.FC = () => {
     deleteTrade,
     openScreenshotModal,
     exportCSV,
-    exportJSON,
     previewImportJSON,
     importJSON,
     autoLogTradeOutcome,
     availablePairs,
-    user,
-    openAuthModal,
-    accountEquity,
     activeAccount,
     settings,
-    defaultRiskPercent,
     metrics,
   } = useTrading();
 
@@ -100,12 +88,11 @@ export const JournalView: React.FC = () => {
       {/* Journal Header Bar */}
       <div className="glass-tile rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-sm sm:text-base font-bold text-white tracking-wide uppercase flex items-center gap-2.5">
-            <OdinSigil size="sm" className="border border-amber-400/40 shrink-0" />
-            <span>ODIN Trade Journal & Execution Log</span>
+          <h1 className="text-sm sm:text-base font-bold text-white tracking-wide uppercase">
+            Trade Journal &amp; Execution Log
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Documenting setups, entry confluences, screenshots, rule adherence, and automated outcome execution logs
+            Setups, entry confluences, screenshots, rule adherence, and execution outcomes
           </p>
         </div>
 
@@ -133,14 +120,6 @@ export const JournalView: React.FC = () => {
           </div>
 
           <button
-            onClick={() => openCreateTradeModal()}
-            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs rounded-xl shadow-[0_0_15px_rgba(245,158,11,0.35)] transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>New Trade</span>
-          </button>
-
-          <button
             onClick={exportCSV}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -165,15 +144,6 @@ export const JournalView: React.FC = () => {
             <span>Import JSON</span>
             <input type="file" accept=".json" onChange={handleFileUpload} className="hidden" />
           </label>
-
-          <button
-            onClick={openAuthModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
-            title={user ? `Logged into Supabase PostgreSQL as ${user.email}` : 'Connect Supabase Cloud Database'}
-          >
-            <Database className={`w-3.5 h-3.5 ${user ? 'text-emerald-400' : 'text-amber-400'}`} />
-            <span>{user ? 'Cloud DB Active' : 'Cloud DB'}</span>
-          </button>
         </div>
       </div>
 
@@ -271,8 +241,29 @@ export const JournalView: React.FC = () => {
         </div>
       </div>
 
-      {/* Trades Content: Table View vs Card View */}
-      {viewMode === 'table' ? (
+      {/* Trades Content: Empty State / Table View vs Card View */}
+      {filteredTrades.length === 0 ? (
+        <div className="glass-tile rounded-2xl p-8 border border-white/10 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-200">
+            {trades.length === 0 ? 'No trades logged yet' : 'No trades match the active filters'}
+          </p>
+          <p className="text-xs text-slate-400">
+            {trades.length === 0
+              ? 'Log your first ICT / SMC setup or import a JSON backup to populate your journal.'
+              : 'Clear or adjust search and filter selections above.'}
+          </p>
+          {trades.length === 0 && (
+            <button
+              type="button"
+              onClick={() => openCreateTradeModal()}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs rounded-xl cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Log First Trade</span>
+            </button>
+          )}
+        </div>
+      ) : viewMode === 'table' ? (
         <div className="glass-tile rounded-2xl overflow-hidden border border-white/[0.08]">
           <div className="overflow-x-auto scroll-strip">
             <table className="w-full min-w-[820px] text-xs text-left">
@@ -300,7 +291,7 @@ export const JournalView: React.FC = () => {
                   >
                     <td className="py-2.5 px-3 text-slate-300">
                       <div>{t.date}</div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-slate-400">
                         {t.timeUTC} UTC · {t.isBacktest ? 'Backtest' : 'Live'}
                       </div>
                     </td>
@@ -316,22 +307,22 @@ export const JournalView: React.FC = () => {
                         </span>
                         <span className="font-semibold text-white">{t.pair}</span>
                       </div>
-                      <div className="text-[10px] text-slate-500">{t.htfBias} Bias</div>
+                      <div className="text-[10px] text-slate-400">{t.htfBias} Bias</div>
                     </td>
 
                     <td className="py-2.5 px-3 text-slate-300">
                       <div>{t.poiType}</div>
-                      <div className="text-[10px] text-slate-500">{t.zone}</div>
+                      <div className="text-[10px] text-slate-400">{t.zone}</div>
                     </td>
 
                     <td className="py-2.5 px-3 text-slate-400">
                       <div>LTF: {t.timeframeLTF}</div>
-                      <div className="text-[10px] text-slate-500">MTF: {t.timeframeMTF}</div>
+                      <div className="text-[10px] text-slate-400">MTF: {t.timeframeMTF}</div>
                     </td>
 
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-300">
                       <div>{t.entryPrice.toFixed(4)}</div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] text-slate-400">
                         SL: {t.stopLossPrice.toFixed(4)} · TP: {t.takeProfitPrice.toFixed(4)}
                       </div>
                     </td>
@@ -405,7 +396,7 @@ export const JournalView: React.FC = () => {
                             </span>
                           )}
                           {t.tracking && (
-                            <span className="block text-[9px] text-slate-500 font-mono">
+                            <span className="block text-[9px] text-slate-400 font-mono">
                               MFE +{t.tracking.mfeR}R · MAE {t.tracking.maeR}R
                             </span>
                           )}
@@ -451,7 +442,7 @@ export const JournalView: React.FC = () => {
                           <span>{t.screenshots.length}</span>
                         </button>
                       ) : (
-                        <span className="text-slate-600">—</span>
+                        <span className="text-slate-400">—</span>
                       )}
                     </td>
 
@@ -505,7 +496,7 @@ export const JournalView: React.FC = () => {
                       {t.direction}
                     </span>
                     <span className="font-bold text-white text-sm">{t.pair}</span>
-                    <span className="text-slate-500 font-mono text-[11px]">
+                    <span className="text-slate-400 font-mono text-[11px]">
                       {t.timeframeLTF}
                     </span>
                   </div>
@@ -574,7 +565,7 @@ export const JournalView: React.FC = () => {
                         </span>
                       )}
                       {t.tracking && (
-                        <span className="block text-[9px] text-slate-500 font-mono">
+                        <span className="block text-[9px] text-slate-400 font-mono">
                           MFE +{t.tracking.mfeR}R · MAE {t.tracking.maeR}R
                         </span>
                       )}
@@ -584,19 +575,19 @@ export const JournalView: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-400 my-3">
                   <div>
-                    <span className="text-slate-500 block">POI / Zone</span>
+                    <span className="text-slate-400 block">POI / Zone</span>
                     <span className="text-slate-200 font-medium">{t.poiType} ({t.zone})</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Date / UTC</span>
+                    <span className="text-slate-400 block">Date / UTC</span>
                     <span className="text-slate-200">{t.date} {t.timeUTC}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Planned RR</span>
+                    <span className="text-slate-400 block">Planned RR</span>
                     <span className="text-slate-200">{t.projectedRR}R</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Rule Score</span>
+                    <span className="text-slate-400 block">Rule Score</span>
                     <span
                       className={
                         t.ruleComplianceScore === 10
@@ -647,7 +638,7 @@ export const JournalView: React.FC = () => {
                 <span>P&L: <strong className={t.pnlUSD && t.pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                   {t.pnlUSD && t.pnlUSD >= 0 ? `+$${t.pnlUSD}` : `-$${Math.abs(t.pnlUSD || 0)}`}
                 </strong></span>
-                <span className="text-slate-500">{t.mindset}</span>
+                <span className="text-slate-400">{t.mindset}</span>
               </div>
             </div>
           ))}

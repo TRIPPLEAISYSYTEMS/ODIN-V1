@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTrading } from '../context/TradingContext';
+import { useConsent } from '../context/ConsentContext';
 import { ThemeId, LayoutDensity, AccountType } from '../types/trade';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { Instrument } from '../lib/instruments/registry';
@@ -17,16 +18,16 @@ import {
   Check,
   Sparkles,
   Sliders,
-  Eye,
   Cpu,
-  CheckCircle2,
   Wallet,
   BookOpen,
   Database,
   Trash2,
   FileText,
   UploadCloud,
-  ShieldCheck,
+  Scale,
+  Cookie,
+  Mail,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
@@ -83,7 +84,8 @@ export type SettingsTabId =
   | 'pairs'
   | 'risk'
   | 'supabase'
-  | 'data';
+  | 'data'
+  | 'legal';
 
 export interface SettingsPanelProps {
   mode: 'modal' | 'page';
@@ -91,6 +93,7 @@ export interface SettingsPanelProps {
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) => {
+  const { openPreferences: openCookiePreferences } = useConsent();
   const {
     settings,
     updateSettings,
@@ -119,6 +122,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     importJSON,
     clearAllTrades,
     trades,
+    setActiveTab: setAppTab,
+    marketingOptIn,
+    updateCommunicationPreferences,
+    requestAccountAndDataDeletion,
   } = useTrading();
 
   const { activeInstruments, archiveInstrument } = useInstruments();
@@ -277,46 +284,33 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setShowAccForm(false);
   };
 
+  const openCompliancePage = (
+    tab: 'privacy' | 'terms' | 'refund' | 'cookies' | 'legal' | 'unsubscribe'
+  ) => {
+    if (mode === 'modal' && onClose) onClose();
+    setAppTab(tab);
+  };
+
   const tabItems: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
-    { id: 'profile', label: 'Profile & Identity', icon: <User className="w-3.5 h-3.5 text-amber-400" /> },
-    { id: 'ai_keys', label: 'Integrations & Secrets', icon: <Cpu className="w-3.5 h-3.5 text-amber-400" /> },
+    { id: 'profile', label: 'Profile & Identity', icon: <User className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'ai_keys', label: 'Integrations & Secrets', icon: <Cpu className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     ...(mode === 'page'
       ? [
-          { id: 'accounts' as SettingsTabId, label: 'Multi-Account', icon: <Wallet className="w-3.5 h-3.5 text-amber-400" /> },
-          { id: 'strategies' as SettingsTabId, label: 'Strategies', icon: <BookOpen className="w-3.5 h-3.5 text-amber-400" /> },
+          { id: 'accounts' as SettingsTabId, label: 'Multi-Account', icon: <Wallet className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+          { id: 'strategies' as SettingsTabId, label: 'Strategies', icon: <BookOpen className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
         ]
       : []),
-    { id: 'themes', label: 'Theme & Glow', icon: <Palette className="w-3.5 h-3.5 text-amber-400" /> },
-    { id: 'sessions', label: 'Sessions & Rollover', icon: <Clock className="w-3.5 h-3.5 text-amber-400" /> },
-    { id: 'pairs', label: 'Currency Pairs', icon: <Coins className="w-3.5 h-3.5 text-amber-400" /> },
-    { id: 'risk', label: 'Risk Rules', icon: <Shield className="w-3.5 h-3.5 text-amber-400" /> },
-    ...(mode === 'page'
-      ? [{ id: 'supabase' as SettingsTabId, label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" /> }]
-      : []),
-    { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" /> },
+    { id: 'themes', label: 'Theme & Glow', icon: <Palette className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'sessions', label: 'Sessions & Rollover', icon: <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'pairs', label: 'Currency Pairs', icon: <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'risk', label: 'Risk Rules', icon: <Shield className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'supabase', label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'legal', label: 'Legal & Privacy', icon: <Scale className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
   ];
 
   return (
     <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0">
-      {/* Live Placard Preview */}
-      <div className="px-3 sm:px-6 py-3 sm:py-3.5 bg-gradient-to-r from-amber-500/10 via-black/60 to-amber-500/10 border-b border-amber-400/20 flex flex-wrap items-center justify-between gap-3 sm:gap-4 shrink-0">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-          <Eye className="w-3.5 h-3.5 text-amber-400" />
-          <span>Header Placard Live Preview:</span>
-        </div>
-
-        <div className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-black/80 to-amber-500/15 border border-amber-400/50 backdrop-blur-xl flex items-center gap-2.5">
-          <div className="flex flex-col">
-            <span className="text-[11px] font-extrabold tracking-wider text-amber-200 uppercase font-mono leading-tight">
-              {username || 'TRADER'}
-            </span>
-            <span className="text-[9px] text-amber-400/80 font-mono tracking-tight leading-none">
-              {title || 'ICT SPEC'}
-            </span>
-          </div>
-        </div>
-      </div>
-
       {/* Tabs */}
       <div className="flex items-center gap-1 px-3 sm:px-6 pt-3 border-b border-white/10 bg-black/20 overflow-x-auto scroll-strip shrink-0">
         {tabItems.map((tab) => (
@@ -348,33 +342,46 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
         )}
 
         {activeTab === 'profile' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300 font-mono">Trader Username / Call-Sign</label>
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  if (mode === 'page') updateSettings({ username: e.target.value });
-                }}
-                placeholder="e.g. ODIN TRADER"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
-              />
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-300 font-mono">Trader Username / Call-Sign</label>
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (mode === 'page') updateSettings({ username: e.target.value });
+                  }}
+                  placeholder="e.g. ODIN TRADER"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-300 font-mono">Trader Title / Methodology</label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    if (mode === 'page') updateSettings({ title: e.target.value });
+                  }}
+                  placeholder="e.g. ICT / SMC Execution Specialist"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white text-xs focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300 font-mono">Trader Title / Methodology</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  if (mode === 'page') updateSettings({ title: e.target.value });
-                }}
-                placeholder="e.g. ICT / SMC Execution Specialist"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white text-xs focus:outline-none focus:border-amber-400"
-              />
+            <div className="px-4 py-3 rounded-2xl bg-black/40 border border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] font-mono text-slate-400">Active Identity Badge</span>
+              <div className="flex items-center gap-2 font-mono text-xs">
+                <span className="font-extrabold tracking-wider text-amber-200 uppercase">
+                  {username || 'TRADER'}
+                </span>
+                <span className="text-slate-400" aria-hidden="true">·</span>
+                <span className="text-[11px] text-amber-300">{title || 'ICT SPEC'}</span>
+              </div>
             </div>
           </div>
         )}
@@ -796,7 +803,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                         archiveInstrument(inst.symbol);
                         removeCustomPair(inst.symbol);
                       }}
-                      className="text-slate-500 hover:text-rose-400 font-bold"
+                      className="text-slate-400 hover:text-rose-400 font-bold"
                     >
                       ×
                     </button>
@@ -884,10 +891,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
         {activeTab === 'supabase' && (
           <div className="space-y-4">
             <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-emerald-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>Supabase Cloud Authentication &amp; Sync</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-emerald-300 flex items-center gap-2">
+                  <Database className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>Supabase Cloud Database &amp; Sync</span>
                 </span>
                 <span className="text-[11px] font-mono text-emerald-300">
                   {user
@@ -901,13 +908,65 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   : 'Sign in with Google or Email via Supabase to sync trades, accounts, and settings across devices.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={openAuthModal}
-              className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs font-mono cursor-pointer"
-            >
-              {user ? 'Manage Account & Cloud Sync' : 'Sign In with Google or Email'}
-            </button>
+
+            {user && (
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3 text-xs">
+                <label className="flex items-start gap-2.5 cursor-pointer text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={marketingOptIn}
+                    onChange={(e) => {
+                      void updateCommunicationPreferences(e.target.checked).then((res) => {
+                        setDataNotice(
+                          res.ok
+                            ? e.target.checked
+                              ? 'Subscribed to optional product release updates.'
+                              : 'Unsubscribed from optional marketing communications.'
+                            : res.message || 'Failed to update email preferences.'
+                        );
+                      });
+                    }}
+                    className="mt-0.5 w-4 h-4 accent-amber-400 rounded cursor-pointer"
+                  />
+                  <span className="leading-relaxed text-[11px]">
+                    <strong className="text-white block">Optional Product Updates &amp; Release Notes</strong>
+                    <span className="text-slate-400">
+                      Opt-in only (unchecked by default). You can unsubscribe here or at{' '}
+                      <button
+                        type="button"
+                        onClick={() => openCompliancePage('unsubscribe')}
+                        className="text-amber-300 hover:underline cursor-pointer"
+                      >
+                        Email Preferences
+                      </button>
+                      .
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={openAuthModal}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs font-mono cursor-pointer"
+              >
+                <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{user ? 'Manage Cloud Database & Account' : 'Sign In with Google or Email'}</span>
+              </button>
+
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => void requestAccountAndDataDeletion(false)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-bold text-xs font-mono cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Delete Account &amp; Cloud Data</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -937,8 +996,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3">
                     <h4 className="text-xs font-bold text-white font-mono uppercase flex items-center gap-2">
-                      <UploadCloud className="w-4 h-4 text-cyan-400" />
-                      <span>Backup & Export</span>
+                      <UploadCloud className="w-4 h-4 text-cyan-400" aria-hidden="true" />
+                      <span>Backup &amp; Export</span>
                     </h4>
                     <p className="text-[11px] text-slate-400">{trades.length} trades recorded.</p>
                     <div className="flex gap-2">
@@ -961,7 +1020,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
 
                   <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3">
                     <h4 className="text-xs font-bold text-white font-mono uppercase flex items-center gap-2">
-                      <Database className="w-4 h-4 text-emerald-400" />
+                      <Database className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                       <span>Import JSON Backup</span>
                     </h4>
                     <label className="inline-block px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs font-mono cursor-pointer">
@@ -987,21 +1046,103 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   </div>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-2">
-                  <h4 className="text-xs font-bold text-rose-400 font-mono uppercase">Danger Zone</h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearAllTrades();
-                      setDataNotice('All trades cleared.');
-                    }}
-                    className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs font-mono cursor-pointer"
-                  >
-                    Clear All Trades
-                  </button>
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
+                  <h4 className="text-xs font-bold text-rose-300 font-mono uppercase">Danger Zone &amp; Data Deletion</h4>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Clear local trade entries, or permanently wipe all ODIN local browser storage (and your cloud account data if signed in).
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearAllTrades();
+                        setDataNotice('All trades cleared.');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs font-mono cursor-pointer"
+                    >
+                      Clear All Trades
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void requestAccountAndDataDeletion(false)}
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs font-mono cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{user ? 'Delete Account & All Data' : 'Delete All Local Browser Data'}</span>
+                    </button>
+                  </div>
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {activeTab === 'legal' && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-1.5">
+              <div className="font-bold text-amber-300 uppercase tracking-wider font-mono flex items-center gap-2">
+                <Scale className="w-4 h-4" aria-hidden="true" />
+                <span>Compliance, Privacy &amp; Governance</span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                ODIN software is provided at a $0.00 platform fee. Non-essential third-party embeds (TradingView) remain paused unless you explicitly opt in.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              {(
+                [
+                  { id: 'privacy', label: 'Privacy Policy', desc: 'Data minimization, Supabase RLS & user rights' },
+                  { id: 'terms', label: 'Terms of Service', desc: 'Software scope, 18+ requirement & risk notice' },
+                  { id: 'refund', label: 'Refund & Cancellation Policy', desc: '$0.00 platform fee & BYO provider billing' },
+                  { id: 'cookies', label: 'Cookie & Storage Policy', desc: 'Essential local storage vs. optional embeds' },
+                  { id: 'legal', label: 'Business & Operator Details', desc: 'Operator identity, contact & jurisdiction' },
+                  { id: 'unsubscribe', label: 'Email & Unsubscribe Preferences', desc: 'Opt-in status and instant unsubscribe controls' },
+                ] as const
+              ).map((doc) => (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => openCompliancePage(doc.id)}
+                  className="p-3.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 hover:border-amber-400/40 text-left space-y-1 transition-all cursor-pointer"
+                >
+                  <div className="font-bold text-white flex items-center justify-between gap-2">
+                    <span>{doc.label}</span>
+                    <span className="text-amber-300 text-[11px]">Open</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">{doc.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={openCookiePreferences}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Cookie className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                <span>Manage Cookie &amp; Storage Preferences</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openCompliancePage('unsubscribe')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                <span>Manage Email Opt-In</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void requestAccountAndDataDeletion(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs font-semibold text-rose-300 cursor-pointer ml-auto"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{user ? 'Delete Account & Cloud Data' : 'Delete Local Browser Data'}</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -42,7 +42,7 @@ export const DEFAULT_AI_MODELS: Record<AiProviderId, string> = {
   OPENAI: 'gpt-6.2-sol',
   ANTHROPIC: 'claude-sonnet-5-5',
   DEEPSEEK: 'deepseek-chat',
-  NVIDIA: 'deepseek-ai/deepseek-r1',
+  NVIDIA: 'meta/llama-3.3-70b-instruct',
   OPENROUTER: 'deepseek/deepseek-chat',
   CUSTOM: 'llama3',
 };
@@ -79,12 +79,13 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
   {
     id: 'NVIDIA',
     name: 'NVIDIA NIM',
-    desc: 'NVIDIA Hosted DeepSeek & Llama models',
+    desc: 'NVIDIA Hosted Llama, DeepSeek & Qwen models',
     defaultModel: DEFAULT_AI_MODELS.NVIDIA,
     recommendedModels: [
-      'deepseek-ai/deepseek-r1',
-      'deepseek-ai/deepseek-v4-pro',
       'meta/llama-3.3-70b-instruct',
+      'deepseek-ai/deepseek-r1',
+      'qwen/qwen2.5-72b-instruct',
+      'nvidia/llama-3.1-nemotron-70b-instruct',
     ],
   },
   {

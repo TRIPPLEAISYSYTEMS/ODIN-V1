@@ -9,6 +9,7 @@ interface OdinSigilProps {
   imgClassName?: string;
   withGlow?: boolean;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'custom';
+  decorative?: boolean;
 }
 
 export const OdinSigil: React.FC<OdinSigilProps> = ({
@@ -16,6 +17,7 @@ export const OdinSigil: React.FC<OdinSigilProps> = ({
   imgClassName = '',
   withGlow = true,
   size = 'md',
+  decorative = false,
 }) => {
   const sizeMap = {
     xs: 'w-5 h-5 rounded-lg',
@@ -30,13 +32,14 @@ export const OdinSigil: React.FC<OdinSigilProps> = ({
 
   return (
     <div
+      aria-hidden={decorative ? 'true' : undefined}
       className={`relative inline-flex items-center justify-center shrink-0 overflow-hidden ${containerSize} ${
         withGlow ? 'shadow-[0_0_15px_rgba(245,158,11,0.35)]' : ''
       } ${className}`}
     >
       <img
         src={ODIN_SIGIL_IMAGE_PATH}
-        alt="ODIN Sigil"
+        alt={decorative ? '' : 'ODIN Trading System emblem'}
         className={`w-full h-full object-cover object-center select-none ${imgClassName}`}
         loading="eager"
       />

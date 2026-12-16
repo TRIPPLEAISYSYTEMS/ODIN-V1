@@ -48,13 +48,13 @@ export const ResolvedMediaImage: React.FC<
       <div
         role="img"
         aria-label={alt || 'Loading attachment preview'}
-        className="w-full h-28 bg-slate-950/70 flex items-center justify-center text-[11px] font-mono text-slate-500"
+        className="w-full h-28 bg-slate-950/70 flex items-center justify-center text-[11px] font-mono text-slate-400"
       >
         Loading media...
       </div>
     );
   }
-  return <img src={resolved} alt={alt} {...rest} />;
+  return <img src={resolved} alt={alt ?? ''} {...rest} />;
 };
 
 export const ResolvedMediaLink: React.FC<

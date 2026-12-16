@@ -295,7 +295,7 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
               <option value="6" className="bg-slate-900 text-white">6 Panes (Matrix)</option>
               <option value="8" className="bg-slate-900 text-white">8 Panes (Desk)</option>
               <option value="9" className="bg-slate-900 text-white">9 Panes (3x3)</option>
-              <option value="12" className="bg-slate-900 text-white">12 Panes (Institutional)</option>
+              <option value="12" className="bg-slate-900 text-white">12 Panes (Extended Grid)</option>
               <option value="16" className="bg-slate-900 text-white">16 Panes (Ultra Desk)</option>
             </select>
           </div>
@@ -385,7 +385,7 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
                 </div>
 
                 {savedLayouts.length === 0 ? (
-                  <p className="text-[11px] text-slate-500 py-2 text-center">No saved workspaces.</p>
+                  <p className="text-[11px] text-slate-400 py-2 text-center">No saved workspaces.</p>
                 ) : (
                   <div className="space-y-1 max-h-40 overflow-y-auto">
                     {savedLayouts.map((l) => (

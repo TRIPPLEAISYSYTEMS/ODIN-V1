@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
-import { X, ArrowDownRight, ArrowUpRight, DollarSign, Wallet, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { X, ArrowDownRight, ArrowUpRight, DollarSign, Wallet, CheckCircle2 } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export const CashFlowModal: React.FC = () => {
   const {
@@ -16,18 +17,9 @@ export const CashFlowModal: React.FC = () => {
   const [note, setNote] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
-    if (!isCashFlowModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeCashFlowModal();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isCashFlowModalOpen, closeCashFlowModal]);
+  useFocusTrap(dialogRef, isCashFlowModalOpen, closeCashFlowModal);
 
   if (!isCashFlowModalOpen) return null;
 
@@ -64,9 +56,14 @@ export const CashFlowModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Cash Flow Management"
+      onClick={closeCashFlowModal}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
     >
-      <div className="relative w-full max-w-md glass-tile rounded-3xl p-6 sm:p-8 space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] animate-in fade-in zoom-in-95">
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-md glass-tile rounded-3xl p-6 sm:p-8 space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] animate-in fade-in zoom-in-95"
+      >
         {/* Close Button */}
         <button
           type="button"
@@ -151,7 +148,7 @@ export const CashFlowModal: React.FC = () => {
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-slate-300 font-mono">Transaction Amount ($ USD)</label>
               <div className="relative">
-                <DollarSign className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+                <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
                 <input
                   type="number"
                   step="any"
@@ -160,7 +157,7 @@ export const CashFlowModal: React.FC = () => {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="5000"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-black/50 border border-white/10 text-white font-mono text-sm placeholder:text-slate-600 focus:outline-none focus:border-amber-400"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-black/50 border border-white/10 text-white font-mono text-sm placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
                 />
               </div>
             </div>
@@ -187,7 +184,7 @@ export const CashFlowModal: React.FC = () => {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder={type === 'DEPOSIT' ? 'e.g. Prop Firm Challenge Capital / Account Top Up' : 'e.g. Profit Split Withdrawal'}
-                className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400"
+                className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
               />
             </div>
 

@@ -153,7 +153,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
 
   if (points.length <= 1) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-500 text-sm">
+      <div className="flex items-center justify-center h-64 text-slate-400 text-sm">
         No completed trade or ledger data available for this selection.
       </div>
     );
@@ -281,6 +281,8 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
       {/* SVG Canvas with Frosted Glass Container */}
       <div className="relative w-full overflow-hidden glass-tile-subtle rounded-2xl p-3 border border-white/[0.08]">
         <svg
+          role="img"
+          aria-label="Equity curve line chart"
           viewBox={`0 0 ${width} ${chartHeight}`}
           className="w-full h-auto"
           preserveAspectRatio="none"
@@ -450,7 +452,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
         )}
 
         {/* Axis Labels */}
-        <div className="flex justify-between items-center text-[10px] text-slate-500 font-mono mt-1 px-3">
+        <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono mt-1 px-3">
           <span>Start ({points[1]?.dateLabel || 'Day 1'})</span>
           <span>
             Current:{' '}

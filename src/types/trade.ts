@@ -423,7 +423,7 @@ export const DEFAULT_NEWS_FEEDS: NewsFeedConfigItem[] = DEFAULT_PUBLIC_NEWS_FEED
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   username: 'ODIN TRADER',
   avatar: 'odin-sigil.png',
-  title: 'Institutional Execution Specialist',
+  title: 'ICT / SMC Execution Specialist',
   theme: 'infinity-gold',
   layoutDensity: 'default',
   glowBloom: true,
