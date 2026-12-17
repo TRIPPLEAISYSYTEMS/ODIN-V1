@@ -16,6 +16,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       onNeedRefresh() {
         void updateSW(true);
       },
+      onRegisteredSW(_swUrl, registration) {
+        if (!registration) return;
+        void registration.update().catch(() => {});
+        window.addEventListener('focus', () => {
+          void registration.update().catch(() => {});
+        });
+      },
     });
   }
 }

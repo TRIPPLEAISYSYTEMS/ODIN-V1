@@ -850,6 +850,29 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     | 'legal'
     | 'unsubscribe';
 
+  const APP_BASE_PATH = (() => {
+    const raw = (import.meta.env.BASE_URL || '/').trim();
+    if (!raw || raw === '/') return '/';
+    const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+    return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+  })();
+
+  const withBasePath = (subPath: string): string => {
+    const clean = subPath.replace(/^\/+/, '');
+    return APP_BASE_PATH === '/' ? `/${clean}` : `${APP_BASE_PATH}${clean}`;
+  };
+
+  const stripBasePath = (pathname: string): string => {
+    if (APP_BASE_PATH !== '/') {
+      const trimmedBase = APP_BASE_PATH.slice(0, -1);
+      if (pathname === trimmedBase || pathname === APP_BASE_PATH) return '/';
+      if (pathname.startsWith(APP_BASE_PATH)) {
+        return `/${pathname.slice(APP_BASE_PATH.length)}`;
+      }
+    }
+    return pathname || '/';
+  };
+
   const TAB_PATH_MAP: Partial<Record<AppTab, string>> = {
     screener: '/screener',
     login: '/login',
@@ -863,7 +886,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const resolveTabFromLocation = (): AppTab | null => {
     if (typeof window === 'undefined') return null;
-    const p = window.location.pathname;
+    const p = stripBasePath(window.location.pathname);
     const h = window.location.hash;
     if (p === '/screener' || h === '#/screener') return 'screener';
     if (p === '/login' || h === '#/login') return 'login';
@@ -885,7 +908,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (typeof window !== 'undefined') {
       try {
         const currentPath = window.location.pathname;
-        const targetPath = TAB_PATH_MAP[tab] || '/';
+        const targetPath = withBasePath(TAB_PATH_MAP[tab] || '/');
         if (currentPath !== targetPath) {
           window.history.pushState({ tab }, '', targetPath);
         }

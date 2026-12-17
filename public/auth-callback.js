@@ -45,7 +45,7 @@
     }
 
     // Top-level navigation fallback (non-popup): forward query & hash to the SPA root
-    var target = '/' + (window.location.search || '') + (window.location.hash || '');
+    var target = './' + (window.location.search || '') + (window.location.hash || '');
     window.location.replace(target);
   } catch (err) {
     setStatus('Authentication callback error. You may close this window and try again.');
