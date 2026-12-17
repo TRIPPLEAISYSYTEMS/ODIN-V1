@@ -82,10 +82,14 @@ import {
 import {
   getAuthHeadersAsync,
   getAiHeadersAsync,
-  getMarketHeadersAsync,
   getCalendarHeadersAsync,
   setServerVaultEnabled,
 } from '../lib/aiClient';
+import {
+  requestMarketQuotes,
+  isMissingBackendResponse,
+  resolveBackendApiUrl,
+} from '../lib/marketData/clientMarketRouter';
 import {
   getLocalSecrets,
   setLocalSecretsInMemory,
@@ -250,6 +254,7 @@ interface TradingContextType {
   activeTab:
     | 'dashboard'
     | 'charts'
+    | 'screener'
     | 'analytics'
     | 'journal'
     | 'backtest'
@@ -267,6 +272,7 @@ interface TradingContextType {
     tab:
       | 'dashboard'
       | 'charts'
+      | 'screener'
       | 'analytics'
       | 'journal'
       | 'backtest'
@@ -1177,8 +1183,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       healthzPromiseRef.current = Promise.resolve();
       return;
     }
-    const p = Promise.resolve(fetch('/api/healthz'))
-      .then((res) => (res && res.ok ? res.json() : null))
+    const p = Promise.resolve(fetch(resolveBackendApiUrl('/api/healthz')))
+      .then(async (res) => {
+        if (!res) return null;
+        if (!res.ok) {
+          if (res.status === 404 || res.status === 501) {
+            return { serverVaultEnabled: false };
+          }
+          return null;
+        }
+        return res.json().catch(() => null);
+      })
       .then((data) => {
         if (cancelled || !data || typeof data.serverVaultEnabled !== 'boolean') return;
         const prevVault = serverVaultAvailableRef.current;
@@ -1283,15 +1298,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     try {
       const authHeaders = await getAuthHeadersAsync();
       if (!authHeaders.Authorization) return;
-      const res = await fetch('/api/secrets', { headers: authHeaders });
-      if (res.status === 501) {
+      const res = await fetch(resolveBackendApiUrl('/api/secrets'), { headers: authHeaders });
+      const data = await res.json().catch(() => null);
+      if (res.status === 501 || isMissingBackendResponse(res, data)) {
         serverVaultAvailableRef.current = false;
         setServerVaultAvailable(false);
         setServerVaultEnabled(false);
         return;
       }
       if (!res.ok) return;
-      const data = await res.json().catch(() => null);
       if (Array.isArray(data?.secrets)) {
         const nextMap: Partial<Record<CloudSecretKind, CloudSecretMetadata>> = {};
         for (const item of data.secrets) {
@@ -1438,17 +1453,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (kind === 'ai' && Array.isArray(settingsRef.current.allowedAiHosts) && settingsRef.current.allowedAiHosts.length > 0) {
           headers['x-ai-allowed-hosts'] = settingsRef.current.allowedAiHosts.join(',');
         }
-        const res = await fetch(`/api/secrets/${kind}`, {
+        const res = await fetch(resolveBackendApiUrl(`/api/secrets/${kind}`), {
           method: 'PUT',
           headers,
           body: JSON.stringify(payload),
         });
-        if (res.status === 501) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 501 || isMissingBackendResponse(res, data)) {
           serverVaultAvailableRef.current = false;
           setServerVaultAvailable(false);
           setServerVaultEnabled(false);
         } else {
-          const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             return { ok: false, error: data?.error || `Failed to save ${kind} (HTTP ${res.status})` };
           }
@@ -1488,13 +1503,18 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
 
     if (kind === 'marketdata') {
-      const existing = getLocalSecrets().marketApiKey || settingsRef.current.marketDataConfig?.apiKey || '';
+      const nextProvider = payload.provider || 'NONE';
+      const prevProvider = settingsRef.current.marketDataConfig?.provider || 'NONE';
+      const existing =
+        prevProvider === nextProvider
+          ? getLocalSecrets().marketApiKey || settingsRef.current.marketDataConfig?.apiKey || ''
+          : '';
       const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
         ? payload.apiKey.trim()
         : existing;
       updateSettings({
         marketDataConfig: {
-          provider: payload.provider || 'NONE',
+          provider: nextProvider,
           apiKey: nextKey,
           oandaAccountId: payload.accountId || '',
           oandaEnv: payload.oandaEnvironment === 'live' ? 'live' : 'practice',
@@ -1560,16 +1580,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         return { ok: false, error: 'Authentication session missing.' };
       }
       try {
-        const res = await fetch(`/api/secrets/${kind}`, {
+        const res = await fetch(resolveBackendApiUrl(`/api/secrets/${kind}`), {
           method: 'DELETE',
           headers: authHeaders,
         });
-        if (res.status === 501) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 501 || isMissingBackendResponse(res, data)) {
           serverVaultAvailableRef.current = false;
           setServerVaultAvailable(false);
           setServerVaultEnabled(false);
         } else {
-          const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             return { ok: false, error: data?.error || `Failed to clear ${kind}` };
           }
@@ -1666,17 +1686,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (kind === 'ai' && Array.isArray(settingsRef.current.allowedAiHosts) && settingsRef.current.allowedAiHosts.length > 0) {
           headers['x-ai-allowed-hosts'] = settingsRef.current.allowedAiHosts.join(',');
         }
-        const res = await fetch(`/api/secrets/${kind}/test`, {
+        const res = await fetch(resolveBackendApiUrl(`/api/secrets/${kind}/test`), {
           method: 'POST',
           headers,
           ...(draftPayload ? { body: JSON.stringify(draftPayload) } : {}),
         });
-        if (res.status === 501) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 501 || isMissingBackendResponse(res, data)) {
           serverVaultAvailableRef.current = false;
           setServerVaultAvailable(false);
           setServerVaultEnabled(false);
         } else {
-          const data = await res.json().catch(() => ({}));
           await refreshSecretsMetadata();
           return {
             ok: Boolean(res.ok && data?.ok),
@@ -1721,16 +1741,23 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
 
       if (kind === 'marketdata') {
-        const headers = await getMarketHeadersAsync(effSettings);
-        const res = await fetch('/api/market/quotes?symbols=EUR/USD', { headers });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && Array.isArray(data?.quotes) && data.quotes.length > 0) {
+        const result = await requestMarketQuotes(['EUR/USD'], effSettings);
+        if (result.ok && result.quotes.length > 0) {
           return recordLocalResult(
             true,
-            `Market feed active (${effSettings.marketDataConfig?.provider}): EUR/USD = ${data.quotes[0].price}`
+            `Market feed active (${effSettings.marketDataConfig?.provider}): EUR/USD = ${result.quotes[0].price}`
           );
         }
-        return recordLocalResult(false, data?.error || `Market feed check failed (HTTP ${res.status}).`);
+        if (result.status === 401 && /bearer token required/i.test(result.error || '') && isSupabaseConfigured) {
+          return recordLocalResult(
+            false,
+            'Sign in via Cloud Sync in the top header before testing through the server market proxy.'
+          );
+        }
+        return recordLocalResult(
+          false,
+          result.error || `Market feed check failed (HTTP ${result.status}).`
+        );
       }
 
       if (kind === 'calendar') {
@@ -2695,31 +2722,25 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setIsTrackingPolling(true);
     try {
       const symbols = Array.from(new Set(openTrades.map((t) => t.pair)));
-      const headers = await getMarketHeadersAsync(settingsRef.current);
-      const res = await fetch(
-        `/api/market/quotes?symbols=${encodeURIComponent(symbols.join(','))}`,
-        { headers }
-      );
+      const quoteRes = await requestMarketQuotes(symbols, settingsRef.current);
 
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => null);
-        const errMsg = String(errBody?.error || '');
+      if (!quoteRes.ok) {
+        const errMsg = String(quoteRes.error || '');
         if (
-          res.status === 501 ||
-          res.status === 400 ||
-          (res.status === 503 && /no .*provider configured/i.test(errMsg))
+          quoteRes.status === 501 ||
+          quoteRes.status === 400 ||
+          (quoteRes.status === 503 && /no .*provider configured/i.test(errMsg))
         ) {
           setTrackerFeedStatus('UNCONFIGURED');
           setTrackerError(null);
           return;
         }
         setTrackerFeedStatus('ERROR');
-        setTrackerError(errMsg || `Quote feed error (${res.status})`);
+        setTrackerError(errMsg || `Quote feed error (${quoteRes.status})`);
         return;
       }
 
-      const payload = await res.json().catch(() => null);
-      const quotesArr: any[] = Array.isArray(payload?.quotes) ? payload.quotes : [];
+      const quotesArr = quoteRes.quotes;
       const quoteBySymbol = new Map<string, any>();
       for (const q of quotesArr) {
         if (q && typeof q.symbol === 'string' && Number.isFinite(q.price)) {

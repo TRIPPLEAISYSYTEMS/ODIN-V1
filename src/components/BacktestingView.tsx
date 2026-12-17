@@ -28,7 +28,7 @@ import {
   saveBacktestRunToIDB,
   BacktestRunRecord,
 } from '../lib/db';
-import { getMarketHeadersAsync } from '../lib/aiClient';
+import { requestMarketCandles } from '../lib/marketData/clientMarketRouter';
 import { EquityCurveChart } from './charts/EquityCurveChart';
 import { TradeReplayModal } from './backtest/TradeReplayModal';
 import { BacktestAnalyticsPanel } from './backtest/BacktestAnalyticsPanel';
@@ -526,16 +526,16 @@ export const BacktestingView: React.FC = () => {
       start: new Date(startMs).toISOString(),
       end: new Date(endMs).toISOString(),
       fetchRange: async ({ symbol: reqSym, interval: reqInt, start: reqStart, end: reqEnd }) => {
-        const url = `/api/market/candles?symbol=${encodeURIComponent(reqSym)}&interval=${encodeURIComponent(reqInt)}&start=${encodeURIComponent(reqStart)}&end=${encodeURIComponent(reqEnd)}`;
-        const headers = await getMarketHeadersAsync(settings);
-        const response = await fetch(url, { headers });
-        const json = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(json?.error || `Market data request failed (HTTP ${response.status})`);
+        const result = await requestMarketCandles(
+          { symbol: reqSym, interval: reqInt, start: reqStart, end: reqEnd },
+          settings
+        );
+        if (!result.ok) {
+          throw new Error(result.error || `Market data request failed (HTTP ${result.status})`);
         }
         return {
-          candles: (json.candles || []) as Candle[],
-          truncated: Boolean(json.truncated),
+          candles: result.candles,
+          truncated: result.truncated,
         };
       },
     });

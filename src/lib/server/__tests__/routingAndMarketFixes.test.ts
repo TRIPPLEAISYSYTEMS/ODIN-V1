@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { createApp, CreateAppOptions } from '../app';
-import { InMemorySecretStore } from '../vault';
+import { InMemorySecretStore, SecretsVault, loadMasterKeyring } from '../vault';
 import { TwelveDataProvider } from '../marketProvider';
 import { safeFetch, SafeFetchError } from '../safeFetch';
 
@@ -305,6 +305,86 @@ describe('TwelveData API Key, NVIDIA NIM Routing, Vault Draft Testing & IPv4 Pin
         expect(quoteRes.status).toBe(200);
         const quoteJson: any = await quoteRes.json();
         expect(quoteJson.quotes[0].price).toBeCloseTo(1.085, 3);
+      }
+    );
+  });
+
+  it('normalizes lowercase/padded vault marketdata provider and lets unsaved draft tests succeed even if vault.getSecret fails', async () => {
+    const fakeSupabase = makeFakeSupabase({ 'tok-bob': { id: 'user-bob' } });
+    const store = new InMemorySecretStore();
+    const seedVault = new SecretsVault(store, loadMasterKeyring({ ODIN_MASTER_KEY: KEY_V1 }));
+    await seedVault.saveSecret({
+      userId: 'user-bob',
+      kind: 'marketdata',
+      secretPayload: {
+        provider: '  twelvedata ',
+        apiKey: '  td-vault-padded-key  ',
+      },
+      primarySecretForLast4: 'td-vault-padded-key',
+    });
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      const auth = new Headers(init?.headers).get('Authorization');
+      if (url.includes('api.twelvedata.com/time_series') && (auth === 'apikey td-vault-padded-key' || auth === 'apikey td-draft-override')) {
+        return new Response(
+          JSON.stringify({
+            status: 'ok',
+            values: [{ datetime: '2026-10-15 10:00:00', open: '1.1', high: '1.11', low: '1.09', close: '1.105', volume: '5' }],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ status: 'error', message: 'Unauthorized' }), { status: 401 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        vaultMasterKey: KEY_V1,
+        secretStore: store,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['104.18.10.20'],
+      },
+      async (baseUrl) => {
+        const quoteRes = await fetch(`${baseUrl}/api/market/quotes?symbols=EUR/USD`, {
+          headers: { Authorization: 'Bearer tok-bob' },
+        });
+        expect(quoteRes.status).toBe(200);
+        const quoteJson: any = await quoteRes.json();
+        expect(quoteJson.quotes[0].price).toBeCloseTo(1.105, 3);
+      }
+    );
+
+    const flakyStore: InMemorySecretStore = Object.assign(new InMemorySecretStore(), {
+      async getRow() {
+        throw new Error('transient vault read failure');
+      },
+    });
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        vaultMasterKey: KEY_V1,
+        secretStore: flakyStore,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['104.18.10.20'],
+      },
+      async (baseUrl) => {
+        const draftTestRes = await fetch(`${baseUrl}/api/secrets/marketdata/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-bob',
+          },
+          body: JSON.stringify({
+            provider: 'TWELVEDATA',
+            apiKey: 'td-draft-override',
+          }),
+        });
+        expect(draftTestRes.status).toBe(200);
+        const draftJson: any = await draftTestRes.json();
+        expect(draftJson.ok).toBe(true);
       }
     );
   });

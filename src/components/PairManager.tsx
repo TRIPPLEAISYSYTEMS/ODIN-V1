@@ -4,7 +4,7 @@ import { useInstruments } from '../lib/instruments/useInstruments';
 import { Plus, Archive, RefreshCw, Trash2, Search, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useOptionalTrading } from '../context/TradingContext';
-import { getMarketHeadersAsync } from '../lib/aiClient';
+import { requestMarketSymbols } from '../lib/marketData/clientMarketRouter';
 
 interface PairManagerProps {
   onSelectPair?: (symbol: string) => void;
@@ -68,13 +68,11 @@ export const PairManager: React.FC<PairManagerProps> = ({
     async function fetchSymbols() {
       setLoadingProviderSymbols(true);
       try {
-        const headers = await getMarketHeadersAsync(tradingCtx?.settings);
-        const res = await fetch('/api/market/symbols', { headers });
-        if (res.ok) {
-          const data = await res.json();
-          setProviderSymbols(data.symbols || []);
+        const result = await requestMarketSymbols(tradingCtx?.settings);
+        if (result.ok) {
+          setProviderSymbols(result.symbols || []);
         }
-      } catch (err) {
+      } catch {
         // API offline or static mode
       } finally {
         setLoadingProviderSymbols(false);

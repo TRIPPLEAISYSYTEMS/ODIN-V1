@@ -3,7 +3,7 @@ import { useTrading } from '../context/TradingContext';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { getAllUserDatasetsFromIDB } from '../lib/db';
 import { calculateEMA, calculateRSI, calculateATR } from '../lib/indicators';
-import { getMarketHeadersAsync } from '../lib/aiClient';
+import { requestMarketQuotes } from '../lib/marketData/clientMarketRouter';
 import { getManualCalendarEvents } from '../lib/calendar/economicCalendar';
 import {
   Search,
@@ -61,14 +61,15 @@ export const MarketScreenerView: React.FC = () => {
         const last = bars[bars.length - 1];
         const prev = bars[bars.length - 2];
         const chg = prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : 0;
-        const ema20 = calculateEMA(bars, 20);
-        const rsi14 = calculateRSI(bars, 14);
+        const closes = bars.map((b) => b.close);
+        const ema20 = calculateEMA(closes, 20);
+        const rsi14 = calculateRSI(closes, 14);
         const atr14 = calculateATR(bars, 14);
-        const lastEma = ema20[bars.length - 1];
+        const lastEma = ema20[bars.length - 1] ?? null;
         const lastRsi = rsi14[bars.length - 1] ?? null;
         const lastAtr = atr14[bars.length - 1] ?? null;
         const trend =
-          lastEma === undefined
+          lastEma === null
             ? 'NEUTRAL'
             : last.close > lastEma
             ? 'BULLISH'
@@ -88,24 +89,22 @@ export const MarketScreenerView: React.FC = () => {
     } catch {}
 
     try {
-      const syms = activeInstruments.slice(0, 12).map((i) => i.symbol).join(',');
-      const headers = await getMarketHeadersAsync(settings);
-      const res = await fetch(`/api/market/quotes?symbols=${encodeURIComponent(syms)}`, { headers });
-      if (!res.ok) {
-        setFeedMessage('Live quote provider not configured — displaying local cached dataset metrics & metadata.');
+      const symsList = activeInstruments.slice(0, 12).map((i) => i.symbol);
+      const result = await requestMarketQuotes(symsList, settings);
+      if (!result.ok) {
+        setFeedMessage(
+          result.error || 'Live quote provider not configured — displaying local cached dataset metrics & metadata.'
+        );
       } else {
-        const data = await res.json();
         const nextQuotes: Record<string, { price: number; changePct?: number }> = {};
-        if (data?.quotes && typeof data.quotes === 'object') {
-          Object.entries(data.quotes).forEach(([sym, q]: [string, any]) => {
-            if (typeof q?.price === 'number') {
-              const prev = typeof q.prevPrice === 'number' && q.prevPrice > 0 ? q.prevPrice : undefined;
-              nextQuotes[sym] = {
-                price: q.price,
-                changePct: prev ? ((q.price - prev) / prev) * 100 : q.changePct,
-              };
-            }
-          });
+        for (const q of result.quotes) {
+          if (typeof q.price === 'number') {
+            const prev = typeof q.prevPrice === 'number' && q.prevPrice > 0 ? q.prevPrice : undefined;
+            nextQuotes[q.symbol] = {
+              price: q.price,
+              changePct: prev ? ((q.price - prev) / prev) * 100 : undefined,
+            };
+          }
         }
         setLiveQuotes(nextQuotes);
       }

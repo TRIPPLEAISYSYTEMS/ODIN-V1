@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { PriceAlert, WebhookExecutionLog } from '../types/charting';
 import { useTrading } from '../context/TradingContext';
 import { getAuthHeadersAsync, getMarketHeadersAsync } from '../lib/aiClient';
+import { requestMarketQuotes } from '../lib/marketData/clientMarketRouter';
 import { maskSecretValue } from '../lib/localVault';
 import {
   Bell,
@@ -131,11 +132,10 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
 
     let cancelled = false;
     setIsProbingFeed(true);
-    getMarketHeadersAsync(settings)
-      .then((headers) => fetch(`/api/market/quotes?symbols=${encodeURIComponent(targetSymbol)}`, { headers }))
-      .then((res) => {
+    requestMarketQuotes([targetSymbol], settings)
+      .then((result) => {
         if (!cancelled) {
-          setHasLiveFeed(res.ok);
+          setHasLiveFeed(result.ok);
           setIsProbingFeed(false);
         }
       })
@@ -149,7 +149,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, targetSymbol, livePriceFeedAvailable]);
+  }, [isOpen, targetSymbol, livePriceFeedAvailable, settings.marketDataConfig?.provider]);
 
   useEffect(() => {
     try {

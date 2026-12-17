@@ -448,18 +448,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
       if (!userId) return null;
       const secret = await vault.getSecret(userId, 'marketdata');
       if (!secret) return null;
-      const { provider, apiKey, accountId, oandaEnvironment } = secret.payload;
-      if (!apiKey) return null;
-      if (provider === 'OANDA') {
-        return new OandaProvider(apiKey, accountId || '', {
+      const rawProvider = String(secret.payload.provider || '').trim().toUpperCase();
+      const cleanApiKey = String(secret.payload.apiKey || '').trim();
+      const { accountId, oandaEnvironment } = secret.payload;
+      if (!cleanApiKey) return null;
+      if (rawProvider === 'OANDA') {
+        return new OandaProvider(cleanApiKey, accountId || '', {
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
           isCloudMode: true,
           oandaEnvironment: oandaEnvironment === 'live' ? 'live' : 'practice',
         });
       }
-      if (provider === 'TWELVEDATA') {
-        return new TwelveDataProvider(apiKey, {
+      if (rawProvider === 'TWELVEDATA') {
+        return new TwelveDataProvider(cleanApiKey, {
           fetchImpl: options.fetchImpl,
           lookupImpl: options.lookupImpl,
           isCloudMode: true,
@@ -1308,9 +1310,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return res.status(400).json({ error: 'Test supports ai, marketdata, calendar, and webhook.' });
     }
 
-    const existing = await vault.getSecret(userId, kind);
     const draft = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
     const hasDraftFields = Boolean(draft && Object.keys(draft).length > 0);
+    let existing: Awaited<ReturnType<typeof vault.getSecret>> = null;
+    try {
+      existing = await vault.getSecret(userId, kind);
+    } catch (vaultErr: any) {
+      if (!hasDraftFields) {
+        return res.status(502).json({
+          ok: false,
+          status: 'FAILED',
+          error: sanitizeSnippet(vaultErr?.message, `Failed to load saved ${kind} secret.`, 140),
+        });
+      }
+    }
     if (!existing && !hasDraftFields) {
       return res.status(404).json({ ok: false, error: `No saved ${kind} secret found.` });
     }

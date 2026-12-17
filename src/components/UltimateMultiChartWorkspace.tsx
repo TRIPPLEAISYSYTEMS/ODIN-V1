@@ -263,7 +263,7 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
       name,
       category,
       color:
-        (params?.customColor as string | undefined) ||
+        params?.color ||
         (type === 'RSI' ? '#ec4899' : type === 'EMA' ? '#f59e0b' : '#3b82f6'),
       visible: true,
       isSubPane,
@@ -402,7 +402,7 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
                   />
                 </label>
                 <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
-                  <span>Interval / TF Sync</span>
+                  <span>Timeframe Sync</span>
                   <input
                     type="checkbox"
                     checked={syncSettings.syncTimeframe}
@@ -444,7 +444,7 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
               className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0"
             >
               <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-              <span>Layouts ({savedLayouts.length})</span>
+              <span>Workspaces ({savedLayouts.length})</span>
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
 

@@ -75,7 +75,7 @@ import {
   Target,
 } from 'lucide-react';
 import { useOptionalTrading } from '../context/TradingContext';
-import { getMarketHeadersAsync } from '../lib/aiClient';
+import { requestMarketCandles } from '../lib/marketData/clientMarketRouter';
 
 export interface CrosshairSyncPayload {
   sourcePaneId: string;
@@ -276,7 +276,7 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
   const [feedUnavailableReason, setFeedUnavailableReason] = useState<string | null>(null);
   const [isLoadingFeed, setIsLoadingFeed] = useState<boolean>(false);
 
-  // Load real candles from /api/market/candles (single symbol OR multi-symbol formula)
+  // Load real candles from /api/market/candles (or direct TwelveData CORS when backend proxy is absent)
   useEffect(() => {
     if (Array.isArray(suppliedCandles)) {
       setFeedUnavailableReason(null);
@@ -298,26 +298,24 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
         return;
       }
       const symbols = extractFormulaSymbols(trimmedFormula);
-      getMarketHeadersAsync(tradingCtx?.settings)
-        .then(async (headers) => {
-          const map: Record<string, Candle[]> = {};
-          await Promise.all(
-            symbols.map(async (sym) => {
-              const res = await fetch(
-                `/api/market/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(apiInterval)}`,
-                { headers }
-              );
-              const data = await res.json().catch(() => ({}));
-              if (!res.ok) {
-                throw new Error(data.error || `Market feed unavailable for ${sym}`);
-              }
-              map[sym] = normalizeFetchedBars(Array.isArray(data?.candles) ? data.candles : []);
-            })
+      Promise.all(
+        symbols.map(async (sym) => {
+          const result = await requestMarketCandles(
+            { symbol: sym, interval: apiInterval },
+            tradingCtx?.settings
           );
-          return map;
+          if (!result.ok) {
+            throw new Error(result.error || `Market feed unavailable for ${sym}`);
+          }
+          return [sym, normalizeFetchedBars(result.candles)] as const;
         })
-        .then((seriesBySymbol) => {
+      )
+        .then((entries) => {
           if (cancelled) return;
+          const seriesBySymbol: Record<string, Candle[]> = {};
+          for (const [sym, bars] of entries) {
+            seriesBySymbol[sym] = bars;
+          }
           const synthetic = computeFormulaCandles(trimmedFormula, seriesBySymbol);
           if (synthetic.length === 0) {
             setFetchedCandles([]);
@@ -339,27 +337,17 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
       };
     }
 
-    getMarketHeadersAsync(tradingCtx?.settings)
-      .then((headers) =>
-        fetch(`/api/market/candles?symbol=${encodeURIComponent(pair)}&interval=${encodeURIComponent(apiInterval)}`, {
-          headers,
-        })
-      )
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || `Market data provider returned HTTP ${res.status}`);
-        }
-        return data;
-      })
-      .then((data) => {
+    requestMarketCandles({ symbol: pair, interval: apiInterval }, tradingCtx?.settings)
+      .then((result) => {
         if (cancelled) return;
-        const bars = Array.isArray(data?.candles) ? data.candles : [];
-        if (bars.length === 0) {
+        if (!result.ok) {
+          throw new Error(result.error || `Market data provider returned HTTP ${result.status}`);
+        }
+        if (result.candles.length === 0) {
           setFetchedCandles([]);
           setFeedUnavailableReason('No historical market candles returned for this symbol and timeframe.');
         } else {
-          setFetchedCandles(normalizeFetchedBars(bars));
+          setFetchedCandles(normalizeFetchedBars(result.candles));
         }
       })
       .catch((err: any) => {
@@ -386,24 +374,26 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
     }
     let cancelled = false;
     const apiInterval = chooseBaseApiInterval(timeframe);
-    getMarketHeadersAsync(tradingCtx?.settings).then(async (headers) => {
+    Promise.all(
+      activeCompareSymbols.map(async (sym) => {
+        try {
+          const result = await requestMarketCandles(
+            { symbol: sym, interval: apiInterval },
+            tradingCtx?.settings
+          );
+          if (result.ok && result.candles.length > 0) {
+            return [sym, normalizeFetchedBars(result.candles)] as const;
+          }
+        } catch {}
+        return null;
+      })
+    ).then((entries) => {
+      if (cancelled) return;
       const next: Record<string, Candle[]> = {};
-      await Promise.all(
-        activeCompareSymbols.map(async (sym) => {
-          try {
-            const res = await fetch(
-              `/api/market/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(apiInterval)}`,
-              { headers }
-            );
-            if (!res.ok) return;
-            const data = await res.json().catch(() => ({}));
-            if (Array.isArray(data?.candles)) {
-              next[sym] = normalizeFetchedBars(data.candles);
-            }
-          } catch {}
-        })
-      );
-      if (!cancelled) setCompareSeriesMap(next);
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      setCompareSeriesMap(next);
     });
     return () => {
       cancelled = true;
@@ -411,19 +401,32 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
   }, [activeCompareSymbols, timeframe, marketConfigKey]);
 
   // Resample & extended-hours filter
-  const baseCandles = useMemo(() => {
+  const baseCandles: Candle[] = useMemo(() => {
     const raw = Array.isArray(suppliedCandles) ? suppliedCandles : fetchedCandles;
     if (raw.length === 0) return [];
     const filtered = activeExtendedHours ? raw : filterExtendedHoursCandles(raw);
     const apiInterval = chooseBaseApiInterval(timeframe);
+    type ResampledBar = {
+      timestamp: number;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volume: number;
+      formattedTime?: string;
+      [key: string]: any;
+    };
+    let out: ResampledBar[] = filtered;
     if (timeframe.endsWith('T')) {
       const ticksPerBar = Math.max(2, parseInt(timeframe, 10) || 5);
-      return resampleTickBars(filtered, ticksPerBar);
+      out = resampleTickBars(filtered, ticksPerBar);
+    } else if (timeframe !== apiInterval && !Array.isArray(suppliedCandles)) {
+      out = resampleCandles(filtered, timeframe);
     }
-    if (timeframe !== apiInterval && !Array.isArray(suppliedCandles)) {
-      return resampleCandles(filtered, timeframe);
-    }
-    return filtered;
+    return out.map((b) => ({
+      ...b,
+      formattedTime: b.formattedTime || formatCandleTime(b.timestamp),
+    }));
   }, [suppliedCandles, fetchedCandles, activeExtendedHours, timeframe]);
 
   // Chart Type Structural Transform (Heikin Ashi, Renko, Line Break, Kagi, PnF, Range)
