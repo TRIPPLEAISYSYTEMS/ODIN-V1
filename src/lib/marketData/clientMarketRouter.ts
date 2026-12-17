@@ -70,6 +70,19 @@ export function isMissingBackendResponse(res: Response, parsedJson: any): boolea
   return !(parsedJson && typeof parsedJson.error === 'string' && parsedJson.error.trim().length > 0);
 }
 
+function shouldFallbackToTwelveDataDirect(
+  res: Response,
+  parsedJson: any,
+  settings?: UserSettings
+): boolean {
+  if (isMissingBackendResponse(res, parsedJson)) return true;
+  if (res.status === 401 && /bearer token required/i.test(String(parsedJson?.error || ''))) {
+    const { provider, apiKey } = resolveDirectMarketCredentials(settings);
+    return provider === 'TWELVEDATA' && Boolean(apiKey);
+  }
+  return false;
+}
+
 function formatUtcDatetime(tsMs: number): string {
   const d = new Date(tsMs);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -188,7 +201,7 @@ export async function requestMarketQuotes(
       };
     }
 
-    if (!isMissingBackendResponse(res, data)) {
+    if (!shouldFallbackToTwelveDataDirect(res, data, settings)) {
       return {
         ok: false,
         status: res.status,
@@ -211,7 +224,7 @@ export async function requestMarketQuotes(
     }
   }
 
-  // Missing backend (/api returned non-API 404, e.g. static hosting / Vite preview): route TwelveData directly
+  // Missing backend or unauthenticated local TwelveData mode: route TwelveData directly over HTTPS CORS
   const { provider, apiKey } = resolveDirectMarketCredentials(settings);
   if (provider === 'NONE') {
     return {
@@ -243,33 +256,43 @@ export async function requestMarketQuotes(
 
   const quotes: MarketQuoteItem[] = [];
   for (const sym of cleanSymbols) {
-    const direct = await fetchTwelveDataDirectCandles({
-      apiKey,
-      symbol: sym,
-      interval: '1m',
-      limit: 5,
-    });
-    if (!direct.ok) {
+    try {
+      const direct = await fetchTwelveDataDirectCandles({
+        apiKey,
+        symbol: sym,
+        interval: '1m',
+        limit: 5,
+      });
+      if (!direct.ok) {
+        return {
+          ok: false,
+          status: direct.status,
+          quotes: [],
+          source: 'twelvedata-direct',
+          error: direct.error || `TwelveData check failed (HTTP ${direct.status}).`,
+        };
+      }
+      if (direct.candles.length > 0) {
+        const last = direct.candles[direct.candles.length - 1];
+        const prev = direct.candles.length > 1 ? direct.candles[direct.candles.length - 2] : undefined;
+        quotes.push({
+          symbol: sym,
+          price: last.close,
+          open: last.open,
+          high: last.high,
+          low: last.low,
+          prevPrice: prev?.close,
+          timestamp: last.timestamp,
+        });
+      }
+    } catch (err: any) {
       return {
         ok: false,
-        status: direct.status,
+        status: 0,
         quotes: [],
         source: 'twelvedata-direct',
-        error: direct.error || `TwelveData check failed (HTTP ${direct.status}).`,
+        error: err?.message || 'Unable to reach TwelveData API.',
       };
-    }
-    if (direct.candles.length > 0) {
-      const last = direct.candles[direct.candles.length - 1];
-      const prev = direct.candles.length > 1 ? direct.candles[direct.candles.length - 2] : undefined;
-      quotes.push({
-        symbol: sym,
-        price: last.close,
-        open: last.open,
-        high: last.high,
-        low: last.low,
-        prevPrice: prev?.close,
-        timestamp: last.timestamp,
-      });
     }
   }
 
@@ -315,7 +338,7 @@ export async function requestMarketCandles(
         source: 'backend',
       };
     }
-    if (!isMissingBackendResponse(res, data)) {
+    if (!shouldFallbackToTwelveDataDirect(res, data, settings)) {
       return {
         ok: false,
         status: res.status,
@@ -363,38 +386,52 @@ export async function requestMarketCandles(
     };
   }
 
-  const direct = await fetchTwelveDataDirectCandles({
-    apiKey,
-    symbol: params.symbol,
-    interval: params.interval,
-    start: params.start,
-    end: params.end,
-  });
+  try {
+    const direct = await fetchTwelveDataDirectCandles({
+      apiKey,
+      symbol: params.symbol,
+      interval: params.interval,
+      start: params.start,
+      end: params.end,
+    });
 
-  if (!direct.ok) {
+    if (!direct.ok) {
+      return {
+        ok: false,
+        status: direct.status,
+        candles: [],
+        provider: 'TwelveData',
+        symbol: params.symbol,
+        interval: params.interval,
+        truncated: false,
+        source: 'twelvedata-direct',
+        error: direct.error || `TwelveData returned HTTP ${direct.status}`,
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      candles: direct.candles,
+      provider: 'TwelveData',
+      symbol: params.symbol,
+      interval: params.interval,
+      truncated: direct.candles.length >= 5000,
+      source: 'twelvedata-direct',
+    };
+  } catch (err: any) {
     return {
       ok: false,
-      status: direct.status,
+      status: 0,
       candles: [],
       provider: 'TwelveData',
       symbol: params.symbol,
       interval: params.interval,
       truncated: false,
       source: 'twelvedata-direct',
-      error: direct.error || `TwelveData returned HTTP ${direct.status}`,
+      error: err?.message || 'Unable to reach TwelveData API.',
     };
   }
-
-  return {
-    ok: true,
-    status: 200,
-    candles: direct.candles,
-    provider: 'TwelveData',
-    symbol: params.symbol,
-    interval: params.interval,
-    truncated: direct.candles.length >= 5000,
-    source: 'twelvedata-direct',
-  };
 }
 
 export async function requestMarketSymbols(settings?: UserSettings): Promise<MarketSymbolsResult> {
@@ -410,7 +447,7 @@ export async function requestMarketSymbols(settings?: UserSettings): Promise<Mar
         source: 'backend',
       };
     }
-    if (!isMissingBackendResponse(res, data)) {
+    if (!shouldFallbackToTwelveDataDirect(res, data, settings)) {
       return {
         ok: false,
         status: res.status,

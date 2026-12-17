@@ -247,7 +247,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     } catch {}
   }
 
-  const connectSrc = supabaseOrigin ? ["'self'", supabaseOrigin] : ["'self'"];
+  const connectSrc = supabaseOrigin
+    ? ["'self'", supabaseOrigin, 'https://api.twelvedata.com']
+    : ["'self'", 'https://api.twelvedata.com'];
   const imgSrc = supabaseOrigin
     ? ["'self'", 'data:', 'blob:', supabaseOrigin, 'https://*.googleusercontent.com']
     : ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com'];

@@ -309,4 +309,65 @@ describe('TwelveData API Key Routing & Static/Backend Fallback', () => {
     expect(capturedUrls[0].auth).toBe('apikey td-candle-key-55');
     expect(new URL(capturedUrls[0].url).searchParams.get('apikey')).toBeNull();
   });
+
+  it('routes unauthenticated local TwelveData test directly to TwelveData when server returns 401 Bearer token required', async () => {
+    const tdRequests: Array<{ url: string; auth: string | null }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input.toString();
+        if (url === '/api/healthz') {
+          return new Response(
+            JSON.stringify({ status: 'ok', cloudAuthEnabled: true, serverVaultEnabled: true }),
+            { status: 200 }
+          );
+        }
+        if (url.startsWith('/api/market/quotes')) {
+          return new Response(JSON.stringify({ error: 'Unauthorized: Bearer token required' }), { status: 401 });
+        }
+        if (url.startsWith('https://api.twelvedata.com/time_series')) {
+          tdRequests.push({ url, auth: new Headers(init?.headers).get('Authorization') });
+          return new Response(
+            JSON.stringify({
+              status: 'ok',
+              values: [
+                {
+                  datetime: '2026-10-15 11:00:00',
+                  open: '1.0870',
+                  high: '1.0885',
+                  low: '1.0865',
+                  close: '1.0881',
+                  volume: '85',
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ configured: false, events: [] }), { status: 200 });
+      })
+    );
+
+    render(
+      <TradingProvider>
+        <IntegrationsSection />
+      </TradingProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Market Data Provider/i), {
+      target: { value: 'TWELVEDATA' },
+    });
+    fireEvent.change(screen.getByLabelText(/TWELVEDATA API Key/i), {
+      target: { value: 'td-guest-mode-key-123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Test Market Feed/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Market feed active \(TWELVEDATA\): EUR\/USD = 1.0881/i)).toBeDefined();
+    });
+
+    expect(tdRequests).toHaveLength(1);
+    expect(tdRequests[0].auth).toBe('apikey td-guest-mode-key-123');
+    expect(new URL(tdRequests[0].url).searchParams.get('apikey')).toBeNull();
+  });
 });
