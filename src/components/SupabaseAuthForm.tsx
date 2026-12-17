@@ -82,6 +82,15 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     requestAccountAndDataDeletion,
   } = useTrading();
 
+  const [, setSupabaseConfigRev] = useState(0);
+  useEffect(() => {
+    const subFn = Object.prototype.hasOwnProperty.call(supabaseMod, 'subscribeSupabaseConfig')
+      ? (supabaseMod as Record<string, any>).subscribeSupabaseConfig
+      : undefined;
+    if (typeof subFn !== 'function') return;
+    return subFn(() => setSupabaseConfigRev((r) => r + 1));
+  }, []);
+
   const isSupabaseConfigured = Boolean(supabaseMod.isSupabaseConfigured);
   const supabase = supabaseMod.supabase;
 
@@ -107,6 +116,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [popupAuthFallbackUrl, setPopupAuthFallbackUrl] = useState<string | null>(null);
 
   const [setupUrl, setSetupUrl] = useState('');
   const [setupAnonKey, setSetupAnonKey] = useState('');
@@ -114,6 +124,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   const [showSetupGuide, setShowSetupGuide] = useState(variant === 'page');
   const [copiedCallback, setCopiedCallback] = useState(false);
 
+  const setupUrlInputRef = useRef<HTMLInputElement | null>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const messageHandlerRef = useRef<((event: MessageEvent) => void) | null>(null);
@@ -179,7 +190,17 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   const clearFeedback = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    setPopupAuthFallbackUrl(null);
     if (authErrorMessage) clearAuthErrorMessage();
+  };
+
+  const focusSupabaseSetup = () => {
+    if (setupUrlInputRef.current) {
+      try {
+        setupUrlInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch {}
+      setupUrlInputRef.current.focus();
+    }
   };
 
   const notifyComplete = (delayMs = 900) => {
@@ -240,7 +261,10 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     clearFeedback();
 
     if (!isSupabaseConfigured || !supabase) {
-      setErrorMessage('Connect your Supabase project credentials first to enable Google sign-in.');
+      setErrorMessage(
+        'Enter your Supabase Project URL and public anon key above first to enable Google sign-in.'
+      );
+      focusSupabaseSetup();
       return;
     }
 
@@ -292,8 +316,9 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
           window.location.assign(authUrl);
           return;
         }
+        setPopupAuthFallbackUrl(authUrl);
         throw new Error(
-          'Popup window was blocked by your browser. Please allow popups for this site and try again.'
+          'Popup window was blocked by your browser. Tap "Open Google Sign-In in New Tab" below or allow popups for this site.'
         );
       }
 
@@ -334,6 +359,32 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
           } finally {
             setIsGoogleLoading(false);
           }
+          return;
+        }
+
+        if (
+          payload.type === 'ODIN_SUPABASE_AUTH_TOKENS' &&
+          typeof payload.accessToken === 'string' &&
+          typeof payload.refreshToken === 'string'
+        ) {
+          cleanupOAuthListeners();
+          try {
+            if (typeof supabase.auth.setSession !== 'function') {
+              throw new Error('Session hydration is unavailable on this client.');
+            }
+            const { error: sessionError } = await supabase.auth.setSession({
+              access_token: payload.accessToken,
+              refresh_token: payload.refreshToken,
+            });
+            if (sessionError) throw sessionError;
+
+            setSuccessMessage('Signed in with Google successfully.');
+            notifyComplete(900);
+          } catch (exErr: any) {
+            setErrorMessage(exErr?.message || 'Failed to complete Google sign-in.');
+          } finally {
+            setIsGoogleLoading(false);
+          }
         }
       };
 
@@ -341,6 +392,9 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       window.addEventListener('message', handleMessage);
 
       popup.location.href = authUrl;
+      try {
+        popup.focus?.();
+      } catch {}
 
       pollTimerRef.current = window.setInterval(async () => {
         if (!popupRef.current || popupRef.current.closed) {
@@ -374,7 +428,8 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     clearFeedback();
 
     if (!isSupabaseConfigured || !supabase) {
-      setErrorMessage('Configure your Supabase project credentials first.');
+      setErrorMessage('Enter your Supabase Project URL and public anon key above first.');
+      focusSupabaseSetup();
       return;
     }
 
@@ -644,10 +699,23 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       {errorMessage && (
         <div
           role="alert"
-          className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2"
+          className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs space-y-2"
         >
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-          <span className="leading-snug">{errorMessage}</span>
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span className="leading-snug">{errorMessage}</span>
+          </div>
+          {popupAuthFallbackUrl && (
+            <a
+              href={popupAuthFallbackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-white text-slate-900 font-semibold text-xs hover:bg-slate-100 transition-colors"
+            >
+              <span>Open Google Sign-In in New Tab</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          )}
         </div>
       )}
 
@@ -835,15 +903,16 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
                 </div>
               </div>
 
-              <form onSubmit={handleQuickConnectSupabase} className="space-y-2">
+              <form onSubmit={handleQuickConnectSupabase} className="space-y-2.5">
                 <input
+                  ref={setupUrlInputRef}
                   type="url"
                   required
                   value={setupUrl}
                   onChange={(e) => setSetupUrl(e.target.value)}
                   placeholder="https://your-project-ref.supabase.co"
                   aria-label="Supabase Project URL"
-                  className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
+                  className="w-full px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
                 />
                 <input
                   type="password"
@@ -852,20 +921,20 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
                   onChange={(e) => setSetupAnonKey(e.target.value)}
                   placeholder="Supabase public anon key"
                   aria-label="Supabase Anon Key"
-                  className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
+                  className="w-full px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
                 />
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="submit"
                     disabled={isSavingSetup}
-                    className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 min-w-[140px] py-2.5 sm:py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {isSavingSetup ? 'Connecting...' : 'Connect Supabase'}
                   </button>
                   <button
                     type="button"
                     onClick={handleOpenSettings}
-                    className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    className="py-2.5 sm:py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                   >
                     Integrations
                   </button>
@@ -879,8 +948,8 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              disabled={isGoogleLoading || isLoading || !isSupabaseConfigured}
-              className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-900 font-semibold text-xs transition-colors cursor-pointer shadow-sm"
+              disabled={isGoogleLoading || isLoading}
+              className="w-full flex items-center justify-center gap-2.5 py-3 sm:py-2.5 px-4 min-h-[44px] sm:min-h-0 rounded-xl bg-white hover:bg-slate-100 active:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-slate-900 font-semibold text-xs transition-colors cursor-pointer shadow-sm"
             >
               {isGoogleLoading ? (
                 <RefreshCw className="w-4 h-4 animate-spin text-slate-700" aria-hidden="true" />
@@ -985,8 +1054,8 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={isLoading || !isSupabaseConfigured}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                  disabled={isLoading}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 min-h-[44px] sm:min-h-0 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs rounded-xl transition-colors cursor-pointer"
                 >
                   {isLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                   <span>Verify Code</span>
@@ -1143,8 +1212,8 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
 
               <button
                 type="submit"
-                disabled={isLoading || isGoogleLoading || !isSupabaseConfigured}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-xs rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)] transition-colors cursor-pointer"
+                disabled={isLoading || isGoogleLoading}
+                className="w-full flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 min-h-[44px] sm:min-h-0 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 font-bold text-xs rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.3)] transition-colors cursor-pointer"
               >
                 {isLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                 <span>

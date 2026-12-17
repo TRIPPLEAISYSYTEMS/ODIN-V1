@@ -57,12 +57,12 @@ export const CashFlowModal: React.FC = () => {
       aria-modal="true"
       aria-label="Cash Flow Management"
       onClick={closeCashFlowModal}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md glass-tile rounded-3xl p-6 sm:p-8 space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] animate-in fade-in zoom-in-95"
+        className="relative w-full max-w-md glass-tile rounded-3xl p-5 sm:p-8 space-y-5 sm:space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto animate-in fade-in zoom-in-95"
       >
         {/* Close Button */}
         <button

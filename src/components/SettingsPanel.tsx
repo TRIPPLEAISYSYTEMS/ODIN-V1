@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { useConsent } from '../context/ConsentContext';
-import { ThemeId, LayoutDensity, AccountType } from '../types/trade';
+import { ThemeId, LayoutDensity, AccountType, DEFAULT_TRADE_PLAN, TradePlanConfig } from '../types/trade';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { Instrument } from '../lib/instruments/registry';
 import { PairManager } from './PairManager';
@@ -28,38 +28,51 @@ import {
   Scale,
   Cookie,
   Mail,
+  Plus,
+  RotateCcw,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
 
-export const THEME_OPTIONS: { id: ThemeId; name: string; desc: string; accentColor: string; bgTone: string }[] = [
+export const THEME_OPTIONS: {
+  id: ThemeId;
+  name: string;
+  desc: string;
+  accentColor: string;
+  bgTone: string;
+  surfaceTone: string;
+}[] = [
   {
     id: 'infinity-gold',
     name: 'Infinity Gold & Black',
-    desc: 'Deep #070a12 canvas with radiant 24k golden luster and ethereal glow bloom.',
+    desc: 'Deep cosmic #03050a canvas with radiant 24k golden luster and ethereal glow bloom.',
     accentColor: '#f59e0b',
-    bgTone: '#070a12',
+    bgTone: '#03050a',
+    surfaceTone: '#0e1424',
   },
   {
     id: 'obsidian-amber',
-    name: 'Obsidian Amber',
-    desc: 'Ultra-dark pure black backing with focused high-contrast warm amber lines.',
-    accentColor: '#d97706',
-    bgTone: '#020408',
+    name: 'Obsidian Ember',
+    desc: 'Pure OLED #010101 void with high-contrast molten copper & ember borders.',
+    accentColor: '#ea580c',
+    bgTone: '#010101',
+    surfaceTone: '#1a0d07',
   },
   {
     id: 'cyber-gold',
-    name: 'Cyber Gold & Cyan',
-    desc: 'Futuristic Norse aesthetic with electric gold filaments and teal confluences.',
-    accentColor: '#fbbf24',
-    bgTone: '#0a0d18',
+    name: 'Cyber Cyan & Norse',
+    desc: 'Abyssal #040d1a navy with electric cyan filaments and crisp teal telemetry.',
+    accentColor: '#06b6d4',
+    bgTone: '#040d1a',
+    surfaceTone: '#0a2238',
   },
   {
     id: 'titanium-slate',
     name: 'Titanium Slate',
-    desc: 'Editorial monochrome graphite with subdued satin gold accents.',
-    accentColor: '#e2e8f0',
-    bgTone: '#0f172a',
+    desc: 'Gunmetal #111827 slate with frosted steel panels and ice-blue accents.',
+    accentColor: '#38bdf8',
+    bgTone: '#111827',
+    surfaceTone: '#1e293b',
   },
 ];
 
@@ -126,6 +139,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     marketingOptIn,
     updateCommunicationPreferences,
     requestAccountAndDataDeletion,
+    requestedSettingsTab,
+    clearRequestedSettingsTab,
   } = useTrading();
 
   const { activeInstruments, archiveInstrument } = useInstruments();
@@ -135,6 +150,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>('profile');
   const [dataNotice, setDataNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!requestedSettingsTab) return;
+    setActiveTab(requestedSettingsTab as SettingsTabId);
+    if (typeof clearRequestedSettingsTab === 'function') {
+      clearRequestedSettingsTab();
+    }
+  }, [requestedSettingsTab, clearRequestedSettingsTab]);
 
   // Draft fields synced with settings for modal save or live update in page mode
   const [username, setUsername] = useState(settings.username);
@@ -162,6 +185,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   const [minConfluenceRequired, setMinConfluenceRequired] = useState(settings.minConfluenceRequired);
   const [riskPercentDraft, setRiskPercentDraft] = useState(defaultRiskPercent);
   const [equityDraft, setEquityDraft] = useState(accountEquity);
+
+  const resolvePlan = (rawPlan?: Partial<TradePlanConfig>): TradePlanConfig => ({
+    ...DEFAULT_TRADE_PLAN,
+    ...(rawPlan || {}),
+    entryRules:
+      Array.isArray(rawPlan?.entryRules) && rawPlan.entryRules.length > 0
+        ? rawPlan.entryRules
+        : [...DEFAULT_TRADE_PLAN.entryRules],
+  });
+
+  const [tradePlanDraft, setTradePlanDraft] = useState<TradePlanConfig>(() => resolvePlan(settings.tradePlan));
+  const [newRuleInput, setNewRuleInput] = useState('');
 
   const [newPairInput, setNewPairInput] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -192,6 +227,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setMaxDailyLosses(settings.maxDailyLosses);
     setMaxDailyTrades(settings.maxDailyTrades);
     setMinConfluenceRequired(settings.minConfluenceRequired);
+    setTradePlanDraft(resolvePlan(settings.tradePlan));
   }, [settings]);
 
   useEffect(() => {
@@ -201,6 +237,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
 
   const commitDrafts = () => {
     const clampedRollover = Math.max(0, Math.min(23, Math.trunc(Number(rolloverHourUTC) || 0)));
+    const cleanedRules = tradePlanDraft.entryRules.map((r) => r.trim()).filter(Boolean);
+    const nextTradePlan: TradePlanConfig = {
+      ...tradePlanDraft,
+      planTitle: tradePlanDraft.planTitle.trim() || DEFAULT_TRADE_PLAN.planTitle,
+      thesis: tradePlanDraft.thesis.trim() || DEFAULT_TRADE_PLAN.thesis,
+      minTargetRR: Math.max(0.5, Number(tradePlanDraft.minTargetRR) || 2.0),
+      minRiskPercent: Math.max(0.1, Number(tradePlanDraft.minRiskPercent) || 0.5),
+      maxRiskPercent: Math.max(0.25, Number(tradePlanDraft.maxRiskPercent) || 1.0),
+      standardNewsBlackoutMin: Math.max(0, Number(tradePlanDraft.standardNewsBlackoutMin) || 0),
+      majorNewsBlackoutMin: Math.max(0, Number(tradePlanDraft.majorNewsBlackoutMin) || 0),
+      entryRules: cleanedRules.length > 0 ? cleanedRules : [...DEFAULT_TRADE_PLAN.entryRules],
+    };
+
     updateSettings({
       username: username.trim() || 'TRADER',
       title: title.trim() || 'ICT Specialist',
@@ -218,6 +267,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       maxDailyTrades: Number(maxDailyTrades) || 5,
       minConfluenceRequired: Number(minConfluenceRequired) || 7,
       defaultRiskPercent: Number(riskPercentDraft) || 1.0,
+      tradePlan: nextTradePlan,
     });
 
     if (commitIntegrationsRef.current) {
@@ -303,7 +353,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     { id: 'themes', label: 'Theme & Glow', icon: <Palette className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'sessions', label: 'Sessions & Rollover', icon: <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'pairs', label: 'Currency Pairs', icon: <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
-    { id: 'risk', label: 'Risk Rules', icon: <Shield className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'risk', label: 'Risk Rules & Trade Plan', icon: <Shield className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'supabase', label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'legal', label: 'Legal & Privacy', icon: <Scale className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
@@ -616,45 +666,92 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
         {activeTab === 'themes' && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {THEME_OPTIONS.map((th) => (
-                <button
-                  key={th.id}
-                  type="button"
-                  onClick={() => {
-                    setTheme(th.id);
-                    if (mode === 'page') updateSettings({ theme: th.id });
-                  }}
-                  className={`p-4 rounded-2xl border text-left space-y-2 transition-all cursor-pointer ${
-                    theme === th.id
-                      ? 'bg-amber-500/15 border-amber-400'
-                      : 'bg-black/40 border-white/10 hover:border-white/20'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-white flex items-center gap-2">
-                      <span
-                        className="w-3 h-3 rounded-full"
-                        style={{ backgroundColor: th.accentColor }}
-                      />
-                      <span>{th.name}</span>
-                    </span>
-                    {theme === th.id && <Check className="w-4 h-4 text-amber-400" />}
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">{th.desc}</p>
-                </button>
-              ))}
+              {THEME_OPTIONS.map((th) => {
+                const isSelected = theme === th.id;
+                return (
+                  <button
+                    key={th.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setTheme(th.id);
+                      updateSettings({ theme: th.id });
+                    }}
+                    className={`p-4 rounded-2xl border text-left space-y-2.5 transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-amber-500/15 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.18)]'
+                        : 'bg-black/40 border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-white flex items-center gap-2">
+                        <span
+                          className="w-6 h-4 rounded-md border border-white/20 flex items-center justify-end p-0.5 shrink-0"
+                          style={{ backgroundColor: th.bgTone }}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm"
+                            style={{ backgroundColor: th.accentColor }}
+                          />
+                        </span>
+                        <span>{th.name}</span>
+                      </span>
+                      {isSelected && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">{th.desc}</p>
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <span className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: th.bgTone }} />
+                      <span className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: th.surfaceTone }} />
+                      <span className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: th.accentColor }} />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5 text-xs">
+              <span className="font-semibold text-white block">Layout Density</span>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'default', label: 'Balanced' },
+                    { id: 'compact', label: 'Compact' },
+                    { id: 'expanded', label: 'Spacious' },
+                  ] as const
+                ).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      setLayoutDensity(d.id);
+                      updateSettings({ layoutDensity: d.id });
+                    }}
+                    className={`py-2 px-3 rounded-xl font-mono text-xs border transition-colors cursor-pointer ${
+                      layoutDensity === d.id
+                        ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
+                        : 'bg-black/40 text-slate-300 border-white/10 hover:border-white/25'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-white/10 text-xs">
               <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer">
                 <div>
-                  <span className="font-semibold text-white block">Gold Edge Glow Bloom</span>
-                  <span className="text-[11px] text-slate-400">Enables dynamic gold aura reflections on placards and cards.</span>
+                  <span className="font-semibold text-white block">Accent Edge Glow Bloom</span>
+                  <span className="text-[11px] text-slate-400">Enables dynamic aura reflections on placards and cards.</span>
                 </div>
                 <input
                   type="checkbox"
                   checked={glowBloom}
-                  onChange={(e) => setGlowBloom(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setGlowBloom(checked);
+                    updateSettings({ glowBloom: checked });
+                  }}
                   className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
                 />
               </label>
@@ -662,12 +759,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer">
                 <div>
                   <span className="font-semibold text-white block">Starry Constellation Grid</span>
-                  <span className="text-[11px] text-slate-400">Interactive golden node network in the background.</span>
+                  <span className="text-[11px] text-slate-400">Interactive node network synced with the active theme palette.</span>
                 </div>
                 <input
                   type="checkbox"
                   checked={showConstellations}
-                  onChange={(e) => setShowConstellations(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setShowConstellations(checked);
+                    updateSettings({ showConstellations: checked });
+                  }}
                   className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
                 />
               </label>
@@ -835,55 +936,438 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
         )}
 
         {activeTab === 'risk' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-300">Default Risk % Per Trade</label>
-              <div className="flex items-center gap-2">
+          <div className="space-y-6">
+            {/* Current Active Trade Plan & Rules Summary */}
+            <section
+              aria-label="Current Active Trade Plan and Rules"
+              className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/35 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
+                    Current Trade Plan &amp; Enforced Rules
+                  </div>
+                  <h3 className="text-sm font-bold text-white mt-0.5">{tradePlanDraft.planTitle}</h3>
+                </div>
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-black/50 border border-white/15 text-amber-300">
+                  Min 1:{Number(tradePlanDraft.minTargetRR || 2).toFixed(1)} RR · {minConfluenceRequired}/10 Confluence
+                </span>
+              </div>
+
+              <p className="text-xs text-slate-200 leading-relaxed">{tradePlanDraft.thesis}</p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
+                <div className="p-2.5 rounded-xl bg-black/45 border border-white/10">
+                  <span className="text-slate-400 block">Risk Bounds</span>
+                  <strong className="text-amber-300">
+                    {tradePlanDraft.minRiskPercent}%–{tradePlanDraft.maxRiskPercent}% (Def {riskPercentDraft.toFixed(2)}%)
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-black/45 border border-white/10">
+                  <span className="text-slate-400 block">Daily Limits</span>
+                  <strong className="text-white">
+                    {maxDailyLosses} Losses / {maxDailyTrades} Trades
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-black/45 border border-white/10">
+                  <span className="text-slate-400 block">News Blackout</span>
+                  <strong className="text-white">
+                    {tradePlanDraft.standardNewsBlackoutMin}m Std / {tradePlanDraft.majorNewsBlackoutMin}m Maj
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-black/45 border border-white/10">
+                  <span className="text-slate-400 block">Discipline Gates</span>
+                  <strong className="text-emerald-300">
+                    {tradePlanDraft.banRevengeTrading ? 'No Revenge' : 'Flexible'} ·{' '}
+                    {tradePlanDraft.enforcePlanInvariance ? 'Hold Plan' : 'Manual'}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[11px] font-mono text-slate-300 font-semibold">
+                  Active Entry Checklist Rules ({tradePlanDraft.entryRules.length})
+                </div>
+                <ol className="space-y-1 text-xs text-slate-200 font-mono">
+                  {tradePlanDraft.entryRules.map((rule, idx) => (
+                    <li key={idx} className="px-2.5 py-1.5 rounded-lg bg-black/40 border border-white/10">
+                      {idx + 1}. {rule}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </section>
+
+            {/* Editable Trade Plan Identity & Thesis */}
+            <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3 text-xs">
+              <div className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
+                Edit Trade Plan Definition
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="plan-title-input" className="text-[11px] font-semibold text-slate-300 font-mono">
+                  Trade Plan Title
+                </label>
                 <input
-                  type="range"
-                  min="0.25"
-                  max="2.0"
-                  step="0.25"
-                  value={riskPercentDraft}
-                  onChange={(e) => setRiskPercentDraft(Number(e.target.value))}
-                  className="flex-1 accent-amber-400 cursor-pointer"
+                  id="plan-title-input"
+                  type="text"
+                  value={tradePlanDraft.planTitle}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, planTitle: e.target.value };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
-                <span className="w-14 text-right font-bold text-amber-300">{riskPercentDraft.toFixed(2)}%</span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-thesis-input" className="text-[11px] font-semibold text-slate-300 font-mono">
+                  Trade Plan Thesis &amp; Execution Mandate
+                </label>
+                <textarea
+                  id="plan-thesis-input"
+                  rows={3}
+                  value={tradePlanDraft.thesis}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, thesis: e.target.value };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs leading-relaxed focus:outline-none focus:border-amber-400"
+                />
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-300">Initial Account Balance ($ USD)</label>
-              <input
-                type="number"
-                value={equityDraft}
-                onChange={(e) => setEquityDraft(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
-              />
+            {/* Editable Risk & Execution Parameters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-300">Default Risk % Per Trade</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min="0.25"
+                    max="2.0"
+                    step="0.25"
+                    value={riskPercentDraft}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setRiskPercentDraft(val);
+                      if (mode === 'page') updateSettings({ defaultRiskPercent: val });
+                    }}
+                    className="flex-1 accent-amber-400 cursor-pointer"
+                  />
+                  <span className="w-14 text-right font-bold text-amber-300">{riskPercentDraft.toFixed(2)}%</span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-300">Initial Account Balance ($ USD)</label>
+                <input
+                  type="number"
+                  value={equityDraft}
+                  onChange={(e) => setEquityDraft(Number(e.target.value))}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-min-risk" className="text-[11px] font-semibold text-slate-300">
+                  Min Allowed Risk %
+                </label>
+                <input
+                  id="plan-min-risk"
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  max="2.0"
+                  value={tradePlanDraft.minRiskPercent}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, minRiskPercent: Number(e.target.value) || 0.5 };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-max-risk" className="text-[11px] font-semibold text-slate-300">
+                  Max Allowed Risk %
+                </label>
+                <input
+                  id="plan-max-risk"
+                  type="number"
+                  step="0.1"
+                  min="0.25"
+                  max="5.0"
+                  value={tradePlanDraft.maxRiskPercent}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, maxRiskPercent: Number(e.target.value) || 1.0 };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-min-rr" className="text-[11px] font-semibold text-slate-300">
+                  Minimum Target R:R Ratio
+                </label>
+                <input
+                  id="plan-min-rr"
+                  type="number"
+                  step="0.25"
+                  min="0.5"
+                  max="10"
+                  value={tradePlanDraft.minTargetRR}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, minTargetRR: Number(e.target.value) || 2.0 };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-min-confluence" className="text-[11px] font-semibold text-slate-300">
+                  Min Confluence Score Required (/10)
+                </label>
+                <input
+                  id="plan-min-confluence"
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={minConfluenceRequired}
+                  onChange={(e) => {
+                    const val = Math.max(1, Math.min(10, Number(e.target.value) || 7));
+                    setMinConfluenceRequired(val);
+                    if (mode === 'page') updateSettings({ minConfluenceRequired: val });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-300">Max Daily Losses Cap (§2)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={maxDailyLosses}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 3;
+                    setMaxDailyLosses(val);
+                    if (mode === 'page') updateSettings({ maxDailyLosses: val });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-slate-300">Max Daily Trades Cap (§2)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  value={maxDailyTrades}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 5;
+                    setMaxDailyTrades(val);
+                    if (mode === 'page') updateSettings({ maxDailyTrades: val });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-std-blackout" className="text-[11px] font-semibold text-slate-300">
+                  Standard News Blackout (min)
+                </label>
+                <input
+                  id="plan-std-blackout"
+                  type="number"
+                  min="0"
+                  max="120"
+                  value={tradePlanDraft.standardNewsBlackoutMin}
+                  onChange={(e) => {
+                    const updated = {
+                      ...tradePlanDraft,
+                      standardNewsBlackoutMin: Math.max(0, Number(e.target.value) || 0),
+                    };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="plan-major-blackout" className="text-[11px] font-semibold text-slate-300">
+                  Major Event Blackout (min)
+                </label>
+                <input
+                  id="plan-major-blackout"
+                  type="number"
+                  min="0"
+                  max="180"
+                  value={tradePlanDraft.majorNewsBlackoutMin}
+                  onChange={(e) => {
+                    const updated = {
+                      ...tradePlanDraft,
+                      majorNewsBlackoutMin: Math.max(0, Number(e.target.value) || 0),
+                    };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-300">Max Daily Losses Cap (§2)</label>
-              <input
-                type="number"
-                min="1"
-                max="10"
-                value={maxDailyLosses}
-                onChange={(e) => setMaxDailyLosses(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
-              />
+            {/* Behavioral Rule Toggles */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer gap-3">
+                <div>
+                  <span className="font-semibold text-white block">Enforce Revenge Trading Ban</span>
+                  <span className="text-[11px] text-slate-400">Prohibit immediate re-entries after stop-outs.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={tradePlanDraft.banRevengeTrading}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, banRevengeTrading: e.target.checked };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer gap-3">
+                <div>
+                  <span className="font-semibold text-white block">Enforce Trade Plan Invariance</span>
+                  <span className="text-[11px] text-slate-400">Hold per original SL/TP plan without emotional exits.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={tradePlanDraft.enforcePlanInvariance}
+                  onChange={(e) => {
+                    const updated = { ...tradePlanDraft, enforcePlanInvariance: e.target.checked };
+                    setTradePlanDraft(updated);
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                />
+              </label>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-300">Max Daily Trades Cap (§2)</label>
-              <input
-                type="number"
-                min="1"
-                max="20"
-                value={maxDailyTrades}
-                onChange={(e) => setMaxDailyTrades(Number(e.target.value))}
-                className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
-              />
+            {/* Editable Entry Confluence Rules List */}
+            <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
+                    Edit Entry Confluence Checklist Rules
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Synced with the Rules &amp; Risk Hub checklist.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const resetPlan = { ...tradePlanDraft, entryRules: [...DEFAULT_TRADE_PLAN.entryRules] };
+                    setTradePlanDraft(resetPlan);
+                    if (mode === 'page') updateSettings({ tradePlan: resetPlan });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] text-slate-200 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 text-amber-300" />
+                  <span>Reset Default Rules</span>
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {tradePlanDraft.entryRules.map((rule, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="w-6 text-right font-mono text-amber-400 font-bold shrink-0">
+                      {idx + 1}.
+                    </span>
+                    <input
+                      type="text"
+                      aria-label={`Trade plan rule ${idx + 1}`}
+                      value={rule}
+                      onChange={(e) => {
+                        const nextRules = [...tradePlanDraft.entryRules];
+                        nextRules[idx] = e.target.value;
+                        const updated = { ...tradePlanDraft, entryRules: nextRules };
+                        setTradePlanDraft(updated);
+                        if (mode === 'page') updateSettings({ tradePlan: updated });
+                      }}
+                      className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                    />
+                    {tradePlanDraft.entryRules.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove rule ${idx + 1}`}
+                        onClick={() => {
+                          const nextRules = tradePlanDraft.entryRules.filter((_, i) => i !== idx);
+                          const updated = { ...tradePlanDraft, entryRules: nextRules };
+                          setTradePlanDraft(updated);
+                          if (mode === 'page') updateSettings({ tradePlan: updated });
+                        }}
+                        className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-white/10">
+                <input
+                  type="text"
+                  aria-label="New trade plan rule"
+                  value={newRuleInput}
+                  onChange={(e) => setNewRuleInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const trimmed = newRuleInput.trim();
+                      if (!trimmed) return;
+                      const updated = {
+                        ...tradePlanDraft,
+                        entryRules: [...tradePlanDraft.entryRules, trimmed],
+                      };
+                      setTradePlanDraft(updated);
+                      setNewRuleInput('');
+                      if (mode === 'page') updateSettings({ tradePlan: updated });
+                    }
+                  }}
+                  placeholder="Add a new execution rule..."
+                  className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = newRuleInput.trim();
+                    if (!trimmed) return;
+                    const updated = {
+                      ...tradePlanDraft,
+                      entryRules: [...tradePlanDraft.entryRules, trimmed],
+                    };
+                    setTradePlanDraft(updated);
+                    setNewRuleInput('');
+                    if (mode === 'page') updateSettings({ tradePlan: updated });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Rule</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

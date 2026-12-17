@@ -451,4 +451,47 @@ describe('Phase 3 Server Security & Honesty (S1-S4)', () => {
       }
     );
   });
+
+  it('S6b: GET /api/news/wire works from non-loopback proxy/LAN in local mode and decodes hex XML entities & Atom feeds', async () => {
+    const atomAndHexFeed = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <title>Gold&#x2019;s rally accelerates &amp; EUR/USD steadies</title>
+          <link href="https://example.com/atom-gold" />
+          <updated>2026-12-17T14:20:00Z</updated>
+          <summary>Macro update&nbsp;on gold.</summary>
+        </entry>
+      </feed>`;
+
+    const app = createApp({
+      fetchImpl: (async () => new Response(atomAndHexFeed, { status: 200 })) as typeof fetch,
+      publicNewsFeeds: [{ name: 'Atom Macro', url: 'https://feeds.example.com/atom' }],
+    });
+
+    const server = http.createServer((req, res) => {
+      Object.defineProperty(req.socket, 'remoteAddress', {
+        value: '192.168.1.44',
+        configurable: true,
+      });
+      app(req, res);
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as AddressInfo;
+
+    try {
+      const wireRes = await fetch(`http://127.0.0.1:${addr.port}/api/news/wire`);
+      expect(wireRes.status).toBe(200);
+      const wireJson: any = await wireRes.json();
+      expect(wireJson.isLiveStream).toBe(true);
+      expect(wireJson.items).toHaveLength(1);
+      expect(wireJson.items[0].title).toBe('Gold’s rally accelerates & EUR/USD steadies');
+      expect(wireJson.items[0].url).toBe('https://example.com/atom-gold');
+      expect(wireJson.items[0].summary).toBe('Macro update on gold.');
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+  });
 });

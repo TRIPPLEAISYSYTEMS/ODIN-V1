@@ -321,7 +321,7 @@ export const PairManager: React.FC<PairManagerProps> = ({
 
       {tab === 'add' && (
         <form onSubmit={handleAddSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">
                 Symbol (e.g. EUR/USD, XAU/USD, BTC/USD)
@@ -352,7 +352,7 @@ export const PairManager: React.FC<PairManagerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">Pip Size</label>
               <input
@@ -386,7 +386,7 @@ export const PairManager: React.FC<PairManagerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">Quote Currency</label>
               <input

@@ -87,12 +87,12 @@ export const AccountCustomizerModal: React.FC<AccountCustomizerModalProps> = ({ 
       aria-modal="true"
       aria-label="Account Details and Parameters"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto animate-in fade-in"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg glass-tile rounded-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)] flex flex-col max-h-[90vh] overflow-hidden"
+        className="relative w-full max-w-lg glass-tile rounded-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)] flex flex-col my-auto max-h-[92dvh] overflow-hidden"
       >
         {/* Top Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-black/40 backdrop-blur-xl shrink-0">

@@ -14,7 +14,9 @@ export function checkNewsBlackout(
   timeUTC: string,
   pairCurrencies: string[],
   newsEvents: EconomicNewsEvent[] = [],
-  dateStr?: string
+  dateStr?: string,
+  standardMinutes: number = 15,
+  majorMinutes: number = 60
 ): { isBlackout: boolean; activeEvents: EconomicNewsEvent[]; reason?: string } {
   const targetMinutes = parseHHMMToMinutes(timeUTC);
   if (targetMinutes === null || newsEvents.length === 0) {
@@ -32,7 +34,7 @@ export function checkNewsBlackout(
     const eventMinutes = parseHHMMToMinutes(event.timeUTC);
     if (eventMinutes === null) continue;
 
-    const bufferMinutes = event.isMajor ? 60 : 15;
+    const bufferMinutes = event.isMajor ? Math.max(0, majorMinutes) : Math.max(0, standardMinutes);
     const startMinutes = eventMinutes - bufferMinutes;
     const endMinutes = eventMinutes + bufferMinutes;
 
@@ -43,7 +45,7 @@ export function checkNewsBlackout(
 
   if (activeEvents.length > 0) {
     const primary = activeEvents[0];
-    const buffer = primary.isMajor ? '60-min' : '15-min';
+    const buffer = primary.isMajor ? `${Math.max(0, majorMinutes)}-min` : `${Math.max(0, standardMinutes)}-min`;
     return {
       isBlackout: true,
       activeEvents,

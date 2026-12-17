@@ -5,6 +5,7 @@ import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-libra
 
 const { authState } = vi.hoisted(() => ({
   authState: {
+    configured: true,
     session: null as any,
     signInWithOAuth: vi.fn(),
     exchangeCodeForSession: vi.fn(),
@@ -19,9 +20,13 @@ const { authState } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/supabase', () => ({
-  isSupabaseConfigured: true,
-  supabase: {
-    auth: {
+  get isSupabaseConfigured() {
+    return authState.configured;
+  },
+  get supabase() {
+    return authState.configured
+      ? {
+          auth: {
       getSession: vi.fn(async () => ({ data: { session: authState.session } })),
       onAuthStateChange: vi.fn(() => ({
         data: { subscription: { unsubscribe: vi.fn() } },
@@ -33,18 +38,20 @@ vi.mock('../../lib/supabase', () => ({
       signInWithOtp: authState.signInWithOtp,
       verifyOtp: authState.verifyOtp,
       signOut: authState.signOut,
-      resetPasswordForEmail: authState.resetPasswordForEmail,
-      updateUser: authState.updateUser,
-    },
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          order: vi.fn(async () => ({ data: [], error: null })),
-          single: vi.fn(async () => ({ data: null, error: { code: 'PGRST116' } })),
-        })),
-      })),
-      upsert: vi.fn(async () => ({ error: null })),
-    })),
+            resetPasswordForEmail: authState.resetPasswordForEmail,
+            updateUser: authState.updateUser,
+          },
+          from: vi.fn(() => ({
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                order: vi.fn(async () => ({ data: [], error: null })),
+                single: vi.fn(async () => ({ data: null, error: { code: 'PGRST116' } })),
+              })),
+            })),
+            upsert: vi.fn(async () => ({ error: null })),
+          })),
+        }
+      : null;
   },
   getAuthCallbackUrl: () => 'https://example.com/',
   getOAuthCallbackUrl: () => 'https://example.com/auth-callback.html',
@@ -72,6 +79,7 @@ import { SupabaseAuthModal } from '../SupabaseAuthModal';
 describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
   beforeEach(() => {
     localStorage.clear();
+    authState.configured = true;
     authState.session = null;
     authState.signInWithOAuth.mockReset();
     authState.exchangeCodeForSession.mockReset();
@@ -255,5 +263,26 @@ describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
     await waitFor(() => {
       expect(authState.signOut).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('keeps Continue with Google button clickable (not faded/disabled) when Supabase is not yet connected and focuses setup input on click', async () => {
+    authState.configured = false;
+
+    render(
+      <TradingProvider>
+        <SupabaseAuthModal isOpen={true} onClose={vi.fn()} />
+      </TradingProvider>
+    );
+
+    const googleBtn = screen.getByRole('button', { name: /Continue with Google/i }) as HTMLButtonElement;
+    expect(googleBtn.disabled).toBe(false);
+    expect(googleBtn.className).not.toContain('disabled:opacity-50');
+
+    fireEvent.click(googleBtn);
+
+    expect(
+      await screen.findByText(/Enter your Supabase Project URL and public anon key above first/i)
+    ).toBeDefined();
+    expect(document.activeElement).toBe(screen.getByLabelText(/Supabase Project URL/i));
   });
 });

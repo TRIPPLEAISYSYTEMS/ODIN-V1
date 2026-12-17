@@ -20,12 +20,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       aria-modal="true"
       aria-label="System and Profile Settings"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl glass-tile rounded-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)] flex flex-col max-h-[94vh] sm:max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95"
+        className="relative w-full max-w-2xl glass-tile rounded-3xl border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)] flex flex-col my-auto max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden animate-in fade-in zoom-in-95"
       >
         <div className="flex items-center justify-between gap-2 px-3 sm:px-6 py-3 sm:py-4 border-b border-white/10 bg-black/40 backdrop-blur-xl shrink-0">
           <div className="flex items-center gap-3">

@@ -322,7 +322,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
         clientIp === '::1' ||
         clientIp === '::ffff:127.0.0.1';
 
-      if (!isLoopback) {
+      const isPublicNewsWire = req.path === '/news/wire' || req.path === '/api/news/wire';
+
+      if (!isLoopback && !isPublicNewsWire) {
         return res.status(403).json({ error: 'Forbidden: Local mode allows loopback requests only' });
       }
       return next();
@@ -1647,14 +1649,19 @@ CRITICAL VERIFICATION RULES:
   function decodeXmlEntities(raw: string): string {
     return raw
       .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/&nbsp;/gi, ' ')
       .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
       .replace(/&#39;|&apos;/g, "'")
+      .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+        const code = Number.parseInt(hex, 16);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      })
       .replace(/&#(\d+);/g, (_m, dec) => {
         const code = Number(dec);
-        return Number.isFinite(code) ? String.fromCharCode(code) : '';
+        return Number.isFinite(code) ? String.fromCodePoint(code) : '';
       })
       .replace(/<[^>]+>/g, ' ')
       .replace(/\s+/g, ' ')
@@ -1729,6 +1736,7 @@ CRITICAL VERIFICATION RULES:
           });
         }
         const validatedFeeds: Array<{ name: string; url: string }> = [];
+        let lastDnsError: SafeFetchError | null = null;
         for (const entry of parsedFeeds.slice(0, 10)) {
           const urlStr = typeof entry?.url === 'string' ? entry.url.trim() : '';
           const nameStr = typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : 'Custom RSS Feed';
@@ -1741,13 +1749,31 @@ CRITICAL VERIFICATION RULES:
               updatedAt: new Date().toISOString(),
             });
           }
-          const validatedUrl = await validateSafeUrl(urlStr, {
-            isCloudMode: Boolean(supabase),
-            allowHttpLoopback: false,
-            allowedPorts: [443],
-            lookupFn: options.lookupImpl,
+          try {
+            const validatedUrl = await validateSafeUrl(urlStr, {
+              isCloudMode: Boolean(supabase),
+              allowHttpLoopback: false,
+              allowedPorts: [443],
+              lookupFn: options.lookupImpl,
+            });
+            validatedFeeds.push({ name: nameStr, url: validatedUrl.toString() });
+          } catch (feedErr) {
+            if (feedErr instanceof SafeFetchError && feedErr.code === 'DNS_FAILED') {
+              lastDnsError = feedErr;
+              continue;
+            }
+            throw feedErr;
+          }
+        }
+        if (validatedFeeds.length === 0) {
+          if (lastDnsError) throw lastDnsError;
+          return res.status(400).json({
+            success: false,
+            isLiveStream: false,
+            items: [],
+            error: 'No valid public news feed URLs provided.',
+            updatedAt: new Date().toISOString(),
           });
-          validatedFeeds.push({ name: nameStr, url: validatedUrl.toString() });
         }
         feedList = validatedFeeds;
       }
@@ -1780,7 +1806,8 @@ CRITICAL VERIFICATION RULES:
           );
           if (!resp.ok) return { feed, items: [] as any[] };
           const xml = await resp.text();
-          const itemBlocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+          const rssBlocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+          const itemBlocks = rssBlocks.length > 0 ? rssBlocks : (xml.match(/<entry\b[\s\S]*?<\/entry>/gi) || []);
             const items = itemBlocks.slice(0, 15).map((block) => {
               let rawTitle = extractXmlTag(block, 'title');
               let publisher = extractXmlTag(block, 'source') || feed.name;
@@ -1795,13 +1822,21 @@ CRITICAL VERIFICATION RULES:
                 rawTitle = rawTitle.slice(0, -(publisher.length + 3)).trim();
               }
 
-              const link = extractXmlTag(block, 'link');
-              const pubDateRaw = extractXmlTag(block, 'pubDate');
+              const atomLinkMatch = block.match(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*>/i);
+              const rawLink = extractXmlTag(block, 'link') || (atomLinkMatch ? decodeXmlEntities(atomLinkMatch[1]) : '');
+              const link = /^https?:\/\//i.test(rawLink) ? rawLink : '';
+              const pubDateRaw =
+                extractXmlTag(block, 'pubDate') ||
+                extractXmlTag(block, 'published') ||
+                extractXmlTag(block, 'updated');
               const parsedDate = pubDateRaw ? new Date(pubDateRaw) : new Date();
               const publishedAt = Number.isNaN(parsedDate.getTime())
                 ? new Date().toISOString()
                 : parsedDate.toISOString();
-              const rawDesc = extractXmlTag(block, 'description');
+              const rawDesc =
+                extractXmlTag(block, 'description') ||
+                extractXmlTag(block, 'summary') ||
+                extractXmlTag(block, 'content');
               const summary = rawDesc && rawDesc !== rawTitle ? rawDesc : '';
               const combinedText = `${rawTitle} ${summary}`;
 

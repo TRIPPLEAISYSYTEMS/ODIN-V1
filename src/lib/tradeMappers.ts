@@ -315,6 +315,7 @@ export function dbRecordToSettings(row: any): UserSettings {
     primaryTimeframe: row.primary_timeframe ?? DEFAULT_USER_SETTINGS.primaryTimeframe,
     timezone: row.timezone ?? 'UTC',
     rolloverHourUTC: row.rollover_hour_utc !== undefined && row.rollover_hour_utc !== null ? Number(row.rollover_hour_utc) : 0,
+    tradePlan: DEFAULT_USER_SETTINGS.tradePlan,
     aiConfig,
   };
 }

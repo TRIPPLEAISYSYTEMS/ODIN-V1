@@ -1,31 +1,55 @@
 import React, { useState } from 'react';
 import { useTrading } from '../context/TradingContext';
-import { Pair } from '../types/trade';
+import { DEFAULT_TRADE_PLAN, Pair } from '../types/trade';
 import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
 import {
   ShieldAlert,
   ShieldCheck,
   CheckCircle2,
   Clock,
-  AlertTriangle,
   Calculator,
-  Compass,
-  Layers,
-  BookOpen,
+  Sliders,
 } from 'lucide-react';
 
 import { useInstruments } from '../lib/instruments/useInstruments';
 
 export const RiskRulesHub: React.FC = () => {
-  const { accountEquity, activeAccount, settings, defaultRiskPercent, setDefaultRiskPercent, trades, metrics } = useTrading();
+  const {
+    accountEquity,
+    activeAccount,
+    settings,
+    defaultRiskPercent,
+    setDefaultRiskPercent,
+    trades,
+    metrics,
+    setActiveTab,
+    openSettingsSection,
+  } = useTrading();
   const { activeInstruments, getInstrumentBySymbol } = useInstruments();
   const [auditSuccessMsg, setAuditSuccessMsg] = useState<string | null>(null);
+
+  const plan = {
+    ...DEFAULT_TRADE_PLAN,
+    ...(settings.tradePlan || {}),
+    entryRules:
+      settings.tradePlan?.entryRules && settings.tradePlan.entryRules.length > 0
+        ? settings.tradePlan.entryRules
+        : DEFAULT_TRADE_PLAN.entryRules,
+  };
 
   const handleRunAudit = () => {
     const report = runFullSystemAudit(trades, activeAccount, settings, metrics);
     downloadAuditReport(report);
     setAuditSuccessMsg(`System Audit complete! Verified ${report.totalChecks} subsystems (${report.passedCount} Passed). Download started.`);
     setTimeout(() => setAuditSuccessMsg(null), 6000);
+  };
+
+  const handleEditRulesInSettings = () => {
+    if (typeof openSettingsSection === 'function') {
+      openSettingsSection('risk');
+    } else {
+      setActiveTab('settings');
+    }
   };
 
   // Position Size Calculator State
@@ -42,44 +66,65 @@ export const RiskRulesHub: React.FC = () => {
   const inst = getInstrumentBySymbol(calcPair);
   const pipSize = inst.pipSize || 0.0001;
   const priceDecimals = inst.decimals || 5;
-  const pipValuePerLot = inst.contractSize * pipSize; // e.g. 100000 * 0.0001 = $10 for EUR/USD
+  const pipValuePerLot = inst.contractSize * pipSize;
 
   const pipsAtRisk = pipSize > 0 ? Math.abs(numEntry - numSL) / pipSize : 0;
   const riskAmount = Math.round(calcEquity * (calcRiskPct / 100));
   const lotSize = pipsAtRisk > 0 && pipValuePerLot > 0 ? (riskAmount / (pipsAtRisk * pipValuePerLot)).toFixed(2) : '0.00';
 
-  // Minimum TP price for 1:2 RR
+  const targetRR = plan.minTargetRR || 2.0;
   const minTPPrice =
     numEntry >= numSL
-      ? (numEntry + Math.abs(numEntry - numSL) * 2).toFixed(priceDecimals)
-      : (numEntry - Math.abs(numEntry - numSL) * 2).toFixed(priceDecimals);
+      ? (numEntry + Math.abs(numEntry - numSL) * targetRR).toFixed(priceDecimals)
+      : (numEntry - Math.abs(numEntry - numSL) * targetRR).toFixed(priceDecimals);
+
+  const monitoredCurrencies = Array.from(
+    new Set(
+      activeInstruments
+        .flatMap((i) => i.symbol.split('/'))
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean)
+    )
+  );
 
   return (
     <div className="space-y-6">
       {/* Top Banner */}
       <div className="glass-tile rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <h1 className="text-base font-bold text-white tracking-wide uppercase">
               Rules &amp; Risk Architecture
             </h1>
             <span className="text-xs px-2.5 py-0.5 bg-amber-500/15 text-amber-300 font-mono font-semibold rounded-xl border border-amber-500/30 backdrop-blur-md">
-              Quantitative ICT / SMC Spec
+              {plan.planTitle}
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-1 max-w-3xl leading-relaxed">
-            High-probability reversal entries at structured Points of Interest (POI) with HTF bias confluence, liquidity sweeps, and Market Structure Shifts (MSS). Daily risk gates help limit emotional overtrading and enforce daily drawdown caps (educational journal only — not financial advice).
+          <p className="text-xs text-slate-300 mt-1 max-w-3xl leading-relaxed">
+            {plan.thesis}
           </p>
         </div>
 
-        <button
-          onClick={handleRunAudit}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-300 text-xs font-semibold backdrop-blur-md transition-all cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.15)] shrink-0 active:scale-95"
-          title="Run complete system audit and download detailed certification checklist report"
-        >
-          <ShieldCheck className="w-4 h-4 text-amber-400" />
-          <span>Audit System & Download Report</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleEditRulesInSettings}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-100 text-xs font-semibold backdrop-blur-md transition-all cursor-pointer active:scale-95"
+          >
+            <Sliders className="w-3.5 h-3.5 text-amber-300" />
+            <span>Edit Plan &amp; Rules in Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRunAudit}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-300 text-xs font-semibold backdrop-blur-md transition-all cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.15)] shrink-0 active:scale-95"
+            title="Run complete system audit and download detailed certification checklist report"
+          >
+            <ShieldCheck className="w-4 h-4 text-amber-400" />
+            <span>Audit System & Download Report</span>
+          </button>
+        </div>
       </div>
 
       {auditSuccessMsg && (
@@ -89,6 +134,7 @@ export const RiskRulesHub: React.FC = () => {
             <span>{auditSuccessMsg}</span>
           </div>
           <button
+            type="button"
             onClick={() => setAuditSuccessMsg(null)}
             className="text-emerald-400 hover:text-white cursor-pointer text-xs"
           >
@@ -108,7 +154,7 @@ export const RiskRulesHub: React.FC = () => {
               </div>
               <span className="text-amber-200">Interactive Position & Lot Calculator</span>
             </h2>
-            <span className="text-[11px] text-amber-400 font-mono">Enforcing §2 & §9</span>
+            <span className="text-[11px] text-amber-400 font-mono">Target 1:{targetRR} RR</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
@@ -135,9 +181,9 @@ export const RiskRulesHub: React.FC = () => {
                 }}
                 className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-slate-200 cursor-pointer backdrop-blur-md focus:outline-none focus:border-amber-400/50"
               >
-                {activeInstruments.map((inst) => (
-                  <option key={inst.symbol} value={inst.symbol} className="bg-slate-900 text-slate-200">
-                    {inst.symbol} — {inst.displayName}
+                {activeInstruments.map((item) => (
+                  <option key={item.symbol} value={item.symbol} className="bg-slate-900 text-slate-200">
+                    {item.symbol} — {item.displayName}
                   </option>
                 ))}
               </select>
@@ -176,7 +222,9 @@ export const RiskRulesHub: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-[11px] font-semibold text-slate-400 block mb-1">Risk % (0.5%–1.0%)</label>
+              <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                Risk % ({plan.minRiskPercent}%–{plan.maxRiskPercent}%)
+              </label>
               <select
                 value={calcRiskPct}
                 onChange={(e) => {
@@ -188,7 +236,9 @@ export const RiskRulesHub: React.FC = () => {
               >
                 <option value={0.5}>0.5% (Conservative)</option>
                 <option value={0.75}>0.75% (Moderate)</option>
-                <option value={1.0}>1.0% (Maximum Cap)</option>
+                <option value={1.0}>1.0% (Standard)</option>
+                <option value={1.5}>1.5% (Aggressive)</option>
+                <option value={2.0}>2.0% (Max Ceiling)</option>
               </select>
             </div>
 
@@ -213,7 +263,7 @@ export const RiskRulesHub: React.FC = () => {
             </div>
 
             <div>
-              <div className="text-[10px] text-slate-400 uppercase">Min TP for 1:2 RR</div>
+              <div className="text-[10px] text-slate-400 uppercase">Min TP for 1:{targetRR} RR</div>
               <div className="text-base font-bold text-amber-300 mt-0.5">{minTPPrice}</div>
             </div>
           </div>
@@ -226,50 +276,68 @@ export const RiskRulesHub: React.FC = () => {
               <div className="glass-icon-box w-6 h-6 text-rose-400 border-rose-500/30">
                 <ShieldAlert className="w-3.5 h-3.5" />
               </div>
-              <span>Section 2: Risk Hard Gates (Always Enforced)</span>
+              <span>Section 2: Risk Hard Gates (Live Settings)</span>
             </h2>
-            <span className="text-[11px] text-slate-400 font-mono">Non-Negotiable</span>
+            <span className="text-[11px] text-slate-400 font-mono">Editable in Settings</span>
           </div>
 
           <div className="space-y-2.5 text-xs text-slate-300">
-            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between">
+            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-white block">Risk Per Trade</span>
-                <span className="text-slate-400 text-[11px]">0.5%–1.0% of account equity — fixed.</span>
+                <span className="text-slate-400 text-[11px]">
+                  {plan.minRiskPercent}%–{plan.maxRiskPercent}% of account equity (default {settings.defaultRiskPercent}%).
+                </span>
               </div>
-              <span className="font-mono text-amber-400 font-bold">Fixed Sizing</span>
+              <span className="font-mono text-amber-400 font-bold shrink-0">Fixed Sizing</span>
             </div>
 
-            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between">
+            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-white block">Max Trades Per Day</span>
-                <span className="text-slate-400 text-[11px]">Strict ceiling of 5 setups per calendar day.</span>
+                <span className="text-slate-400 text-[11px]">
+                  Strict ceiling of {settings.maxDailyTrades} setups per trading day.
+                </span>
               </div>
-              <span className="font-mono text-amber-400 font-bold">5 Trades Max</span>
+              <span className="font-mono text-amber-400 font-bold shrink-0">{settings.maxDailyTrades} Trades Max</span>
             </div>
 
-            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between">
+            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-rose-400 block">Daily Loss Lockout</span>
-                <span className="text-slate-400 text-[11px]">Stop trading for the day after the 3rd loss.</span>
+                <span className="text-slate-400 text-[11px]">
+                  Stop trading for the day after {settings.maxDailyLosses} losses.
+                </span>
               </div>
-              <span className="font-mono text-rose-400 font-bold">3 Losses Cap</span>
+              <span className="font-mono text-rose-400 font-bold shrink-0">{settings.maxDailyLosses} Losses Cap</span>
             </div>
 
-            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between">
+            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-white block">Revenge Trading Ban</span>
-                <span className="text-slate-400 text-[11px]">Zero re-entries after stop-outs outside kill zone.</span>
+                <span className="text-slate-400 text-[11px]">
+                  {plan.banRevengeTrading
+                    ? 'Zero re-entries after stop-outs outside kill zone.'
+                    : 'Advisory only — manual discretion permitted.'}
+                </span>
               </div>
-              <span className="font-mono text-slate-400 font-bold">Prohibited</span>
+              <span className={`font-mono font-bold shrink-0 ${plan.banRevengeTrading ? 'text-amber-300' : 'text-slate-400'}`}>
+                {plan.banRevengeTrading ? 'Prohibited' : 'Advisory'}
+              </span>
             </div>
 
-            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between">
+            <div className="p-3 glass-tile-subtle rounded-xl flex items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-white block">Trade Plan Invariance</span>
-                <span className="text-slate-400 text-[11px]">Hold per original plan — no emotion-driven exits.</span>
+                <span className="text-slate-400 text-[11px]">
+                  {plan.enforcePlanInvariance
+                    ? 'Hold per original plan — no emotion-driven exits.'
+                    : 'Flexible exit management enabled.'}
+                </span>
               </div>
-              <span className="font-mono text-amber-400 font-bold">Enforced</span>
+              <span className={`font-mono font-bold shrink-0 ${plan.enforcePlanInvariance ? 'text-amber-400' : 'text-slate-400'}`}>
+                {plan.enforcePlanInvariance ? 'Enforced' : 'Optional'}
+              </span>
             </div>
           </div>
         </div>
@@ -286,23 +354,18 @@ export const RiskRulesHub: React.FC = () => {
               </div>
               <span>Section 6: Entry Confluence Checklist</span>
             </h2>
-            <span className="text-[11px] text-slate-400 font-mono">Pass / Fail Gate</span>
+            <span className="text-[11px] text-slate-400 font-mono">
+              Min {settings.minConfluenceRequired}/10 Score
+            </span>
           </div>
 
           <div className="space-y-2 text-xs text-slate-300 font-mono">
-            {[
-              '1. Market is not ranging, and not in a pullback against 4H HTF bias',
-              '2. Entry POI is a valid FVG / IFVG / Order Block / Flip Zone (Breaker)',
-              '3. POI is confirmed by S.Z / D.Z confluence and above-average volume',
-              '4. A liquidity sweep has occurred at/near the POI (prior highs/lows)',
-              '5. Market Structure Shift (MSS) confirmed on LTF (1m / 5m)',
-              '6. Setup falls within London Kill Zone (06:00–09:00 UTC)',
-              '7. No high-impact news blackout active for either currency in pair',
-              '8. Resulting structural Risk-to-Reward (RR) ≥ 1:2',
-            ].map((rule, idx) => (
-              <div key={idx} className="p-2.5 glass-tile-subtle rounded-xl flex items-center gap-2.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>{rule}</span>
+            {plan.entryRules.map((rule, idx) => (
+              <div key={idx} className="p-2.5 glass-tile-subtle rounded-xl flex items-start gap-2.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  {idx + 1}. {rule}
+                </span>
               </div>
             ))}
           </div>
@@ -322,26 +385,47 @@ export const RiskRulesHub: React.FC = () => {
 
           <div className="space-y-3 text-xs text-slate-300">
             <div className="p-3.5 glass-tile-subtle rounded-xl">
-              <span className="font-bold text-white block mb-1">London Kill Zone Window (§7)</span>
+              <span className="font-bold text-white block mb-1">
+                {settings.sessionName || 'London Kill Zone'} Window (§7)
+              </span>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                <strong className="text-amber-400">06:00–09:00 UTC</strong> (9:00 AM–12:00 PM Nairobi EAT, UTC+3). Constant year-round (Nairobi does not observe DST). Capitalizes on London open volatility and initial liquidity sweeps.
+                <strong className="text-amber-400">
+                  {settings.sessionStartUTC}–{settings.sessionEndUTC} UTC
+                </strong>{' '}
+                (Display timezone: <span className="text-slate-200 font-mono">{settings.timezone || 'Africa/Nairobi'}</span>).
+                {settings.enableNYSession
+                  ? ` NY Session also active (${settings.nySessionStartUTC}–${settings.nySessionEndUTC} UTC).`
+                  : ' Single primary kill zone enforced.'}
               </p>
             </div>
 
             <div className="p-3.5 glass-tile-subtle rounded-xl">
               <span className="font-bold text-amber-300 block mb-1">Economic News Blackout Windows (§8)</span>
               <div className="space-y-1.5 text-slate-400 text-[11px]">
-                <div>• <strong>Standard Red Folder:</strong> 15 min before → 15 min after</div>
-                <div>• <strong>Major Events (NFP, FOMC, CPI):</strong> <span className="text-amber-300 font-bold">60 min before → 60 min after</span></div>
+                <div>
+                  • <strong>Standard Red Folder:</strong> {plan.standardNewsBlackoutMin} min before → {plan.standardNewsBlackoutMin} min after
+                </div>
+                <div>
+                  • <strong>Major Events (NFP, FOMC, CPI):</strong>{' '}
+                  <span className="text-amber-300 font-bold">
+                    {plan.majorNewsBlackoutMin} min before → {plan.majorNewsBlackoutMin} min after
+                  </span>
+                </div>
                 <div>• <strong>Open Trades:</strong> Flatten/close before blackout window begins.</div>
-                <div>• <strong>Currencies Monitored:</strong> USD, EUR, GBP, JPY, CAD, AUD.</div>
+                <div>
+                  • <strong>Currencies Monitored:</strong> {monitoredCurrencies.join(', ') || 'USD, EUR, GBP, JPY, CAD, AUD'}.
+                </div>
               </div>
             </div>
 
             <div className="p-3.5 glass-tile-subtle rounded-xl">
               <span className="font-bold text-white block mb-1">Active Pairs Traded (§10)</span>
               <div className="flex flex-wrap items-center gap-2 font-mono text-amber-400 font-semibold text-xs mt-1">
-                <span>EUR/USD</span> · <span>GBP/USD</span> · <span>USD/JPY</span> · <span>USD/CAD</span> · <span>AUD/USD</span>
+                {activeInstruments.map((item) => (
+                  <span key={item.symbol} className="px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/10">
+                    {item.symbol}
+                  </span>
+                ))}
               </div>
             </div>
           </div>
@@ -350,3 +434,4 @@ export const RiskRulesHub: React.FC = () => {
     </div>
   );
 };
+

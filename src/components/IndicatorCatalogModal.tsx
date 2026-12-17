@@ -212,12 +212,12 @@ export const IndicatorCatalogModal: React.FC<IndicatorCatalogModalProps> = ({
       aria-modal="true"
       aria-label="Indicator Engine Catalog"
       onClick={onClose}
-      className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+      className="fixed inset-0 z-[999999] flex items-start sm:items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-3xl glass-tile rounded-3xl p-6 shadow-2xl border border-white/15 max-h-[88vh] flex flex-col"
+        className="relative w-full max-w-3xl glass-tile rounded-3xl p-4 sm:p-6 my-auto shadow-2xl border border-white/15 max-h-[92dvh] sm:max-h-[88dvh] flex flex-col"
       >
         <div className="flex items-center justify-between pb-4 border-b border-white/10">
           <div className="flex items-center gap-2.5">

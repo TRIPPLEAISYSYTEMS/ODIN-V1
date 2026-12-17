@@ -105,11 +105,11 @@ export function evaluateGates(
     });
   }
 
-  // 4. Strategy Minimum Risk-to-Reward Ratio Gate
+  // 4. Strategy & Trade Plan Minimum Risk-to-Reward Ratio Gate
   const slDist = Math.abs(entry - sl);
   const tpDist = Math.abs(tp - entry);
   const projectedRR = slDist > 0 ? tpDist / slDist : 0;
-  const requiredMinRR = strategy?.minTargetRR || 2.0;
+  const requiredMinRR = strategy?.minTargetRR || settings.tradePlan?.minTargetRR || 2.0;
 
   if (projectedRR < requiredMinRR) {
     violatedRules.push({

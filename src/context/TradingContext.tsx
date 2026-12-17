@@ -6,6 +6,7 @@ import {
   TradeScreenshot,
   UserSettings,
   DEFAULT_USER_SETTINGS,
+  DEFAULT_TRADE_PLAN,
   TradingAccount,
   AccountTransaction,
   CustomStrategy,
@@ -221,6 +222,9 @@ interface TradingContextType {
   isSettingsModalOpen: boolean;
   openSettingsModal: () => void;
   closeSettingsModal: () => void;
+  requestedSettingsTab: string | null;
+  openSettingsSection: (tab: string) => void;
+  clearRequestedSettingsTab: () => void;
 
   // Credentials Vault & Integrations (Cloud Server Vault + Local WebCrypto Vault)
   isCloudVaultMode: boolean;
@@ -296,6 +300,8 @@ interface TradingContextType {
   // Supabase Cloud Auth & Synchronization
   user: any | null;
   userProfile: any | null;
+  isAuthChecking: boolean;
+  signOutUser: () => Promise<void>;
   isSupabaseActive: boolean;
   isCloudSyncing: boolean;
   cloudSyncError: string | null;
@@ -450,6 +456,14 @@ export function readLegacyPlaintextData(): {
         : {}),
     },
     supabaseOverride: { ...DEFAULT_USER_SETTINGS.supabaseOverride!, ...(parsedSettings?.supabaseOverride || {}) },
+    tradePlan: {
+      ...DEFAULT_TRADE_PLAN,
+      ...(parsedSettings?.tradePlan || {}),
+      entryRules:
+        Array.isArray(parsedSettings?.tradePlan?.entryRules) && parsedSettings.tradePlan.entryRules.length > 0
+          ? parsedSettings.tradePlan.entryRules
+          : DEFAULT_TRADE_PLAN.entryRules,
+    },
   };
 
   // Preserve non-secret webhook logs if migrating from odin_webhook_config_v1
@@ -884,6 +898,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     unsubscribe: '/unsubscribe',
   };
 
+  const PUBLIC_AUTH_EXEMPT_TABS: readonly AppTab[] = [
+    'login',
+    'privacy',
+    'terms',
+    'refund',
+    'cookies',
+    'legal',
+    'unsubscribe',
+  ];
+
   const resolveTabFromLocation = (): AppTab | null => {
     if (typeof window === 'undefined') return null;
     const p = stripBasePath(window.location.pathname);
@@ -899,18 +923,29 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     return null;
   };
 
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const [requestedSettingsTab, setRequestedSettingsTab] = useState<string | null>(null);
+
   const [activeTab, setActiveTabState] = useState<AppTab>(() => {
-    return resolveTabFromLocation() || 'dashboard';
+    const loc = resolveTabFromLocation();
+    if (loc && (['login', 'privacy', 'terms', 'refund', 'cookies', 'legal', 'unsubscribe'] as readonly string[]).includes(loc)) {
+      return loc;
+    }
+    return 'login';
   });
+  const activeTabRef = useRef<AppTab>(activeTab);
+  activeTabRef.current = activeTab;
 
   const setActiveTab = useCallback((tab: AppTab) => {
-    setActiveTabState(tab);
+    const nextTab = !userRef.current && !PUBLIC_AUTH_EXEMPT_TABS.includes(tab) ? 'login' : tab;
+    activeTabRef.current = nextTab;
+    setActiveTabState(nextTab);
     if (typeof window !== 'undefined') {
       try {
         const currentPath = window.location.pathname;
-        const targetPath = withBasePath(TAB_PATH_MAP[tab] || '/');
+        const targetPath = withBasePath(TAB_PATH_MAP[nextTab] || '/');
         if (currentPath !== targetPath) {
-          window.history.pushState({ tab }, '', targetPath);
+          window.history.pushState({ tab: nextTab }, '', targetPath);
         }
       } catch {
         // Ignore history pushState restrictions in non-browser environments
@@ -918,14 +953,27 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   }, []);
 
+  const openSettingsSection = useCallback((tab: string) => {
+    setRequestedSettingsTab(tab);
+    setActiveTab('settings');
+  }, [setActiveTab]);
+
+  const clearRequestedSettingsTab = useCallback(() => {
+    setRequestedSettingsTab(null);
+  }, []);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handlePopState = () => {
       const matched = resolveTabFromLocation();
       if (matched) {
-        setActiveTabState(matched);
+        const guarded = !userRef.current && !PUBLIC_AUTH_EXEMPT_TABS.includes(matched) ? 'login' : matched;
+        activeTabRef.current = guarded;
+        setActiveTabState(guarded);
       } else {
-        setActiveTabState((prev) => (TAB_PATH_MAP[prev] ? 'dashboard' : prev));
+        const fallback: AppTab = userRef.current ? 'dashboard' : 'login';
+        activeTabRef.current = fallback;
+        setActiveTabState(fallback);
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -2002,6 +2050,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             supabaseOverride: settingsRef.current.supabaseOverride ?? DEFAULT_USER_SETTINGS.supabaseOverride,
             newsFeeds: settingsRef.current.newsFeeds ?? DEFAULT_USER_SETTINGS.newsFeeds,
             allowedAiHosts: settingsRef.current.allowedAiHosts ?? DEFAULT_USER_SETTINGS.allowedAiHosts,
+            tradePlan: settingsRef.current.tradePlan ?? DEFAULT_TRADE_PLAN,
           });
           settingsRef.current = restoredSettings;
           settingsUpdatedAtRef.current = cloudSettingsTs;
@@ -2121,6 +2170,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     } catch {}
   }, []);
 
+  // Apply live theme, glow, and layout density attributes to <html>
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.odinTheme = settings.theme || 'infinity-gold';
+    document.documentElement.dataset.odinGlow = settings.glowBloom ? 'on' : 'off';
+    document.documentElement.dataset.odinDensity = settings.layoutDensity || 'default';
+  }, [settings.theme, settings.glowBloom, settings.layoutDensity]);
+
   useEffect(() => {
     const subscribeFn = getSupabaseOptionalFn<typeof supabaseMod.subscribeSupabaseConfig>(
       'subscribeSupabaseConfig'
@@ -2134,11 +2191,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       : () => {};
 
     if (initFn) {
-      void initFn(settingsRef.current.supabaseOverride).then((res) => {
-        if (res?.configured) {
-          setSupabaseReadyRev((r) => r + 1);
-        }
-      });
+      void initFn(settingsRef.current.supabaseOverride)
+        .then((res) => {
+          if (res?.configured) {
+            setSupabaseReadyRev((r) => r + 1);
+          } else if (!supabaseMod.isSupabaseConfigured) {
+            setIsAuthChecking(false);
+          }
+        })
+        .catch(() => {
+          setIsAuthChecking(false);
+        });
+    } else if (!supabaseMod.isSupabaseConfigured) {
+      setIsAuthChecking(false);
     }
 
     return () => {
@@ -2149,23 +2214,42 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   useEffect(() => {
     const activeConfigured = Boolean(supabaseMod.isSupabaseConfigured);
     const activeClient = supabaseMod.supabase;
-    if (!activeConfigured || !activeClient) return;
+    if (!activeConfigured || !activeClient) {
+      return;
+    }
 
-    activeClient.auth.getSession().then(({ data: { session } }) => {
+    let cancelled = false;
+
+    activeClient.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (cancelled) return;
+        const currentUser = session?.user ?? null;
+        userRef.current = currentUser;
+        setUser(currentUser);
+        if (currentUser) {
+          fetchCloudTrades(currentUser.id);
+          fetchUserProfile(currentUser.id, currentUser);
+          void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
+          if (activeTabRef.current === 'login') {
+            setActiveTab('dashboard');
+          }
+        } else if (!PUBLIC_AUTH_EXEMPT_TABS.includes(activeTabRef.current)) {
+          setActiveTab('login');
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsAuthChecking(false);
+      });
+
+    const {
+      data: { subscription },
+    } = activeClient.auth.onAuthStateChange((event, session) => {
       const currentUser = session?.user ?? null;
       userRef.current = currentUser;
       setUser(currentUser);
-      if (currentUser) {
-        fetchCloudTrades(currentUser.id);
-        fetchUserProfile(currentUser.id, currentUser);
-        void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
-      }
-    });
-
-    const { data: { subscription } } = activeClient.auth.onAuthStateChange((event, session) => {
-      const currentUser = session?.user ?? null;
-      userRef.current = currentUser;
-      setUser(currentUser);
+      setIsAuthChecking(false);
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
         setIsAuthModalOpen(true);
@@ -2174,17 +2258,39 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         fetchCloudTrades(currentUser.id);
         fetchUserProfile(currentUser.id, currentUser);
         void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
+        if (activeTabRef.current === 'login') {
+          setActiveTab('dashboard');
+        }
       } else {
         setUserProfile(null);
         setCloudSecretsMetadata({});
         setIsPasswordRecovery(false);
+        if (!PUBLIC_AUTH_EXEMPT_TABS.includes(activeTabRef.current)) {
+          setActiveTab('login');
+        }
       }
     });
 
     return () => {
+      cancelled = true;
       subscription.unsubscribe();
     };
-  }, [supabaseReadyRev]);
+  }, [supabaseReadyRev, setActiveTab]);
+
+  const signOutUser = useCallback(async () => {
+    const activeClient = supabaseMod.supabase;
+    if (activeClient && typeof activeClient.auth?.signOut === 'function') {
+      try {
+        await activeClient.auth.signOut();
+      } catch {}
+    }
+    userRef.current = null;
+    setUser(null);
+    setUserProfile(null);
+    setCloudSecretsMetadata({});
+    setIsPasswordRecovery(false);
+    setActiveTab('login');
+  }, [setActiveTab]);
 
   const [pendingConfirm, setPendingConfirm] = useState<{
     title: string;
@@ -3287,6 +3393,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         isSettingsModalOpen,
         openSettingsModal,
         closeSettingsModal,
+        requestedSettingsTab,
+        openSettingsSection,
+        clearRequestedSettingsTab,
         isCloudVaultMode,
         secretsMetadata,
         hasMarketDataConfigured,
@@ -3318,6 +3427,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Supabase Auth
         user,
         userProfile,
+        isAuthChecking,
+        signOutUser,
         isSupabaseActive: isSupabaseConfigured,
         isCloudSyncing,
         cloudSyncError,

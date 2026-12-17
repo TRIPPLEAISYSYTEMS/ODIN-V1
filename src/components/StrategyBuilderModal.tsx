@@ -269,12 +269,12 @@ export const StrategyBuilderModal: React.FC = () => {
       aria-modal="true"
       aria-label="Strategy Playbook Builder"
       onClick={closeStrategyBuilder}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-3xl glass-tile rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] max-h-[94vh] sm:max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95"
+        className="relative w-full max-w-3xl glass-tile rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6 border border-amber-400/30 shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto animate-in fade-in zoom-in-95"
       >
         {/* Close Button */}
         <button

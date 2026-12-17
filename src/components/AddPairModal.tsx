@@ -17,12 +17,12 @@ export const AddPairModal: React.FC = () => {
       aria-modal="true"
       aria-label="Watchlist Currency Pair Manager"
       onClick={closeAddPairModal}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative max-w-2xl w-full"
+        className="relative max-w-2xl w-full my-auto"
       >
         <PairManager
           onClose={closeAddPairModal}

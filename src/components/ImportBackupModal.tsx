@@ -45,12 +45,12 @@ export const ImportBackupModal: React.FC<ImportBackupModalProps> = ({
       aria-modal="true"
       aria-label="Import Backup Preview"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg glass-tile rounded-3xl p-6 space-y-5 border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)]"
+        className="relative w-full max-w-lg glass-tile rounded-3xl p-5 sm:p-6 my-auto space-y-5 border border-white/15 shadow-[0_25px_70px_rgba(0,0,0,0.9)]"
       >
         <button
           type="button"

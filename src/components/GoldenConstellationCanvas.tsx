@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import type { ThemeId } from '../types/trade';
 
 interface Particle {
   x: number;
@@ -22,8 +23,71 @@ interface Star {
   phase: number;
 }
 
-export const GoldenConstellationCanvas: React.FC = () => {
+const THEME_PALETTES: Record<
+  ThemeId,
+  {
+    bgStops: [string, string, string];
+    canvasBg: string;
+    lineRgb: string;
+    brightRgb: string;
+    deepRgb: string;
+    nodes: Array<{ core: string; glow: string }>;
+  }
+> = {
+  'infinity-gold': {
+    bgStops: ['#050914', '#020409', '#000000'],
+    canvasBg: '#03050a',
+    lineRgb: '245, 158, 11',
+    brightRgb: '251, 191, 36',
+    deepRgb: '217, 119, 6',
+    nodes: [
+      { core: '#fffdf0', glow: '#fbbf24' },
+      { core: '#fef08a', glow: '#f59e0b' },
+      { core: '#fde68a', glow: '#d97706' },
+      { core: '#fed7aa', glow: '#eab308' },
+    ],
+  },
+  'obsidian-amber': {
+    bgStops: ['#0a0402', '#040100', '#000000'],
+    canvasBg: '#010101',
+    lineRgb: '234, 88, 12',
+    brightRgb: '251, 146, 60',
+    deepRgb: '194, 65, 12',
+    nodes: [
+      { core: '#fff7ed', glow: '#fb923c' },
+      { core: '#fed7aa', glow: '#ea580c' },
+      { core: '#fdba74', glow: '#c2410c' },
+    ],
+  },
+  'cyber-gold': {
+    bgStops: ['#071a2f', '#04101f', '#020812'],
+    canvasBg: '#040d1a',
+    lineRgb: '6, 182, 212',
+    brightRgb: '34, 211, 238',
+    deepRgb: '8, 145, 178',
+    nodes: [
+      { core: '#ecfeff', glow: '#22d3ee' },
+      { core: '#a5f3fc', glow: '#06b6d4' },
+      { core: '#fef08a', glow: '#fbbf24' },
+    ],
+  },
+  'titanium-slate': {
+    bgStops: ['#1e293b', '#111827', '#090e1a'],
+    canvasBg: '#111827',
+    lineRgb: '125, 211, 252',
+    brightRgb: '186, 230, 253',
+    deepRgb: '56, 189, 248',
+    nodes: [
+      { core: '#f8fafc', glow: '#bae6fd' },
+      { core: '#e2e8f0', glow: '#38bdf8' },
+      { core: '#cbd5e1', glow: '#94a3b8' },
+    ],
+  },
+};
+
+export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme = 'infinity-gold' }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const palette = THEME_PALETTES[theme] || THEME_PALETTES['infinity-gold'];
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -36,11 +100,10 @@ export const GoldenConstellationCanvas: React.FC = () => {
     let width = (canvas.width = window.innerWidth);
     let height = (canvas.height = window.innerHeight);
 
-    // Mouse coordinates (normalized)
     const mouse = {
       x: -1000,
       y: -1000,
-      radius: 170, // influence distance
+      radius: 170,
       isActive: false,
     };
 
@@ -59,20 +122,7 @@ export const GoldenConstellationCanvas: React.FC = () => {
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseleave', handleMouseLeave);
 
-    const handleResize = () => {
-      if (!canvas) return;
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-      initStars();
-      initParticles();
-    };
-
-    window.addEventListener('resize', handleResize);
-
-    // 1. Glimmering Starry Spread (Background celestial stars)
     let stars: Star[] = [];
-    const starCount = Math.floor((width * height) / 9000); // density scaled with screen size
-
     const initStars = () => {
       stars = [];
       const count = Math.max(80, Math.min(220, Math.floor((width * height) / 9000)));
@@ -88,22 +138,12 @@ export const GoldenConstellationCanvas: React.FC = () => {
       }
     };
 
-    // 2. Golden Node Constellation System
     let particles: Particle[] = [];
-    const goldenColors = [
-      { core: '#fffdf0', glow: '#fbbf24' },
-      { core: '#fef08a', glow: '#f59e0b' },
-      { core: '#fde68a', glow: '#d97706' },
-      { core: '#fed7aa', glow: '#eab308' },
-    ];
-
     const initParticles = () => {
       particles = [];
-      // Golden node count based on screen width (desktop 60-75 nodes)
       const count = Math.max(35, Math.min(75, Math.floor(width / 22)));
-
       for (let i = 0; i < count; i++) {
-        const colorSet = goldenColors[Math.floor(Math.random() * goldenColors.length)];
+        const colorSet = palette.nodes[Math.floor(Math.random() * palette.nodes.length)];
         const baseRadius = Math.random() * 1.8 + 1.2;
         particles.push({
           x: Math.random() * width,
@@ -120,19 +160,23 @@ export const GoldenConstellationCanvas: React.FC = () => {
       }
     };
 
+    const handleResize = () => {
+      if (!canvas) return;
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+      initStars();
+      initParticles();
+    };
+
+    window.addEventListener('resize', handleResize);
     initStars();
     initParticles();
 
-    // Max connection distance between nodes
     const maxDistance = 140;
 
-    let tick = 0;
-
     const render = () => {
-      tick++;
       ctx.clearRect(0, 0, width, height);
 
-      // A. Deep Infinity Black Canvas with very subtle cosmic gold dust gradient
       const bgGrad = ctx.createRadialGradient(
         width * 0.5,
         height * 0.3,
@@ -141,13 +185,12 @@ export const GoldenConstellationCanvas: React.FC = () => {
         height * 0.5,
         Math.max(width, height)
       );
-      bgGrad.addColorStop(0, '#04070d');
-      bgGrad.addColorStop(0.5, '#020306');
-      bgGrad.addColorStop(1, '#000000');
+      bgGrad.addColorStop(0, palette.bgStops[0]);
+      bgGrad.addColorStop(0.5, palette.bgStops[1]);
+      bgGrad.addColorStop(1, palette.bgStops[2]);
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // B. Render Glimmering Starry Spread
       for (let i = 0; i < stars.length; i++) {
         const star = stars[i];
         star.phase += star.twinkleSpeed;
@@ -161,9 +204,8 @@ export const GoldenConstellationCanvas: React.FC = () => {
         ctx.fillStyle = `rgba(255, 255, 255, ${currentAlpha.toFixed(3)})`;
         ctx.fill();
 
-        // Subtle cross glint on brightest stars
         if (star.size > 1.4 && currentAlpha > 0.8) {
-          ctx.strokeStyle = `rgba(253, 230, 138, ${(currentAlpha * 0.3).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${palette.brightRgb}, ${(currentAlpha * 0.3).toFixed(3)})`;
           ctx.lineWidth = 0.5;
           ctx.beginPath();
           ctx.moveTo(star.x - star.size * 2.5, star.y);
@@ -174,16 +216,12 @@ export const GoldenConstellationCanvas: React.FC = () => {
         }
       }
 
-      // C. Update & Connect Golden Constellation Particles
-      // Connect particles to each other
       for (let i = 0; i < particles.length; i++) {
         const p1 = particles[i];
 
-        // Movement
         p1.x += p1.vx;
         p1.y += p1.vy;
 
-        // Soft bounce at edges
         if (p1.x < 0) {
           p1.x = 0;
           p1.vx *= -1;
@@ -200,7 +238,6 @@ export const GoldenConstellationCanvas: React.FC = () => {
           p1.vy *= -1;
         }
 
-        // Mouse attraction / interaction
         if (mouse.isActive) {
           const dxMouse = mouse.x - p1.x;
           const dyMouse = mouse.y - p1.y;
@@ -208,22 +245,19 @@ export const GoldenConstellationCanvas: React.FC = () => {
 
           if (distMouse < mouse.radius) {
             const force = (mouse.radius - distMouse) / mouse.radius;
-            // Gentle gravitation towards mouse
             p1.x += dxMouse * force * 0.02;
             p1.y += dyMouse * force * 0.02;
 
-            // Connect mouse to particle with glowing golden line
             const mouseLineAlpha = (1 - distMouse / mouse.radius) * 0.45;
             ctx.beginPath();
             ctx.moveTo(p1.x, p1.y);
             ctx.lineTo(mouse.x, mouse.y);
-            ctx.strokeStyle = `rgba(251, 191, 36, ${mouseLineAlpha.toFixed(3)})`;
+            ctx.strokeStyle = `rgba(${palette.brightRgb}, ${mouseLineAlpha.toFixed(3)})`;
             ctx.lineWidth = 1.0;
             ctx.stroke();
           }
         }
 
-        // Constellation lines to neighboring nodes
         for (let j = i + 1; j < particles.length; j++) {
           const p2 = particles[j];
           const dx = p1.x - p2.x;
@@ -232,27 +266,24 @@ export const GoldenConstellationCanvas: React.FC = () => {
 
           if (dist < maxDistance) {
             const proximityFactor = 1 - dist / maxDistance;
-            // Golden filament connection
             const lineAlpha = proximityFactor * 0.28;
 
             ctx.beginPath();
             ctx.moveTo(p1.x, p1.y);
             ctx.lineTo(p2.x, p2.y);
-            ctx.strokeStyle = `rgba(245, 158, 11, ${lineAlpha.toFixed(3)})`;
+            ctx.strokeStyle = `rgba(${palette.lineRgb}, ${lineAlpha.toFixed(3)})`;
             ctx.lineWidth = proximityFactor > 0.6 ? 1.0 : 0.6;
             ctx.stroke();
           }
         }
 
-        // Node Pulsing
         p1.pulsePhase += p1.pulseSpeed;
         const pulse = Math.sin(p1.pulsePhase) * 0.4 + 0.6;
         const currentR = p1.baseRadius * (0.85 + 0.3 * pulse);
 
-        // Golden Outer Halo / Glow
         const haloGrad = ctx.createRadialGradient(p1.x, p1.y, 0, p1.x, p1.y, currentR * 4);
-        haloGrad.addColorStop(0, `rgba(251, 191, 36, ${(0.4 * pulse).toFixed(3)})`);
-        haloGrad.addColorStop(0.6, `rgba(217, 119, 6, ${(0.15 * pulse).toFixed(3)})`);
+        haloGrad.addColorStop(0, `rgba(${palette.brightRgb}, ${(0.4 * pulse).toFixed(3)})`);
+        haloGrad.addColorStop(0.6, `rgba(${palette.deepRgb}, ${(0.15 * pulse).toFixed(3)})`);
         haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
         ctx.beginPath();
@@ -260,14 +291,13 @@ export const GoldenConstellationCanvas: React.FC = () => {
         ctx.fillStyle = haloGrad;
         ctx.fill();
 
-        // Node Bright Core
         ctx.beginPath();
         ctx.arc(p1.x, p1.y, currentR, 0, Math.PI * 2);
         ctx.fillStyle = p1.color;
         ctx.shadowColor = p1.glowColor;
         ctx.shadowBlur = 8;
         ctx.fill();
-        ctx.shadowBlur = 0; // reset
+        ctx.shadowBlur = 0;
       }
 
       animationFrameId = requestAnimationFrame(render);
@@ -281,13 +311,13 @@ export const GoldenConstellationCanvas: React.FC = () => {
       window.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('resize', handleResize);
     };
-  }, []);
+  }, [palette]);
 
   return (
     <canvas
       ref={canvasRef}
       className="fixed inset-0 pointer-events-none z-0"
-      style={{ background: '#000000' }}
+      style={{ background: palette.canvasBg }}
     />
   );
 };

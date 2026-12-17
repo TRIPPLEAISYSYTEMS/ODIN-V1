@@ -15,6 +15,7 @@ import {
   BacktestProgressInfo,
   BacktestWorkerHandle,
 } from '../lib/backtest/workerClient';
+import { formatUtcDateTime, formatLocalDateTime } from '../lib/backtest/formatters';
 import { buildJournalTrades } from '../lib/backtest/journalExport';
 import { exportBacktestTradesToCsv, exportBacktestRunToJson, downloadTextFile } from '../lib/backtest/runExport';
 import { Candle, DataQualityReport, generateDataQualityReport } from '../lib/marketData/qualityReport';
@@ -253,6 +254,7 @@ export const BacktestingView: React.FC = () => {
   const [progressInfo, setProgressInfo] = useState<BacktestProgressInfo | null>(null);
   const activeWorkerRef = useRef<BacktestWorkerHandle | null>(null);
   const [runResult, setRunResult] = useState<BacktestResult | null>(null);
+  const [runExecutedAt, setRunExecutedAt] = useState<number | null>(null);
   const [dataSummaryReport, setDataSummaryReport] = useState<DataQualityReport | null>(null);
   const [lastCandles, setLastCandles] = useState<Candle[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -597,12 +599,14 @@ export const BacktestingView: React.FC = () => {
     const result = await handle.promise;
     activeWorkerRef.current = null;
 
+    const executedAt = Date.now();
     setLastCandles(candles);
     setRunResult(result);
+    setRunExecutedAt(executedAt);
 
     const { start, end } = getDateWindowIso();
     const runRec: BacktestRunRecord = {
-      id: `run-${Date.now()}`,
+      id: `run-${executedAt}`,
       hash: result.runHash,
       strategyId: compiledStrategy.name,
       strategyName: compiledStrategy.name,
@@ -623,13 +627,13 @@ export const BacktestingView: React.FC = () => {
       trades: result.trades,
       sameBarAmbiguityCount: result.sameBarAmbiguityCount,
       newsFilter: result.newsFilterStatus,
-      createdAt: Date.now(),
+      createdAt: executedAt,
     };
     await saveBacktestRunToIDB(runRec);
     setSavedRuns((prev) => [runRec, ...prev.filter((r) => r.id !== runRec.id)]);
 
     setStatusMsg(
-      `Simulation finished: ${result.totalTrades} trade(s) on ${selectedPair} (${timeframe}).`
+      `Simulation finished: ${result.totalTrades} trade(s) on ${selectedPair} (${timeframe}) at ${formatUtcDateTime(executedAt, true)}.`
     );
   };
 
@@ -709,10 +713,19 @@ export const BacktestingView: React.FC = () => {
 
   const handleExportJson = () => {
     if (!runResult) return;
+    const executedTs = runExecutedAt || Date.now();
     const json = exportBacktestRunToJson({
       strategy: compiledStrategy,
       pair: selectedPair,
       timeframe,
+      executedAt: new Date(executedTs).toISOString(),
+      backtestedWindow: dataSummaryReport
+        ? {
+            start: new Date(dataSummaryReport.startTimestamp).toISOString(),
+            end: new Date(dataSummaryReport.endTimestamp).toISOString(),
+            bars: dataSummaryReport.actualBars,
+          }
+        : undefined,
       result: runResult,
     });
     downloadTextFile(`backtest-${selectedPair.replace('/', '-')}-${timeframe}.json`, json, 'application/json;charset=utf-8;');
@@ -1461,22 +1474,39 @@ export const BacktestingView: React.FC = () => {
               {/* Summary Bar + 4 Metrics */}
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-                  <div className="text-xs text-slate-300 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-bold text-white">{selectedPair}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{timeframe}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {takeProfitMode === 'rMultiple' ? `1:${rrRatio} R:R` : `${takeProfitPips}p TP`}
-                    </span>
-                    {dataSummaryReport && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{dataSummaryReport.actualBars.toLocaleString()} bars</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{dataSummaryReport.coveragePercent}% coverage</span>
-                      </>
-                    )}
+                  <div className="space-y-1">
+                    <div className="text-xs text-slate-300 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-bold text-white">{selectedPair}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold">
+                        {timeframe}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {takeProfitMode === 'rMultiple' ? `1:${rrRatio} R:R` : `${takeProfitPips}p TP`}
+                      </span>
+                      {dataSummaryReport && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{dataSummaryReport.actualBars.toLocaleString()} bars</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{dataSummaryReport.coveragePercent}% coverage</span>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {runExecutedAt && (
+                        <span className="text-emerald-300">
+                          Tested: {formatUtcDateTime(runExecutedAt, true)} ({formatLocalDateTime(runExecutedAt)})
+                        </span>
+                      )}
+                      {dataSummaryReport && dataSummaryReport.startTimestamp > 0 && (
+                        <span>
+                          Window: {formatUtcDateTime(dataSummaryReport.startTimestamp)} →{' '}
+                          {formatUtcDateTime(dataSummaryReport.endTimestamp)}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1585,22 +1615,36 @@ export const BacktestingView: React.FC = () => {
                 <>
                   {/* Equity Curve */}
                   <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-semibold text-white">Equity Curve</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-white">
+                        Equity Curve ({selectedPair} · {timeframe})
+                      </h3>
                       <span className="text-[11px] font-mono tabular-nums text-slate-400">
                         Start: ${runResult.initialBalance.toLocaleString()} · End: ${runResult.finalBalance.toLocaleString()}
                       </span>
                     </div>
-                    <div className="h-56">
-                      <EquityCurveChart trades={runResult.trades as any} initialEquity={runResult.initialBalance} />
+                    <div className="w-full">
+                      <EquityCurveChart
+                        trades={runResult.trades as any}
+                        initialEquity={runResult.initialBalance}
+                        height={240}
+                        backtestMeta={{
+                          symbol: selectedPair,
+                          timeframe,
+                          executedAt: runExecutedAt ?? undefined,
+                          startTimestamp: dataSummaryReport?.startTimestamp ?? lastCandles[0]?.timestamp,
+                          endTimestamp:
+                            dataSummaryReport?.endTimestamp ?? lastCandles[lastCandles.length - 1]?.timestamp,
+                        }}
+                      />
                     </div>
                   </div>
 
                   {/* Executed Trades Table */}
                   <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-semibold text-white">
-                        Executed Trades ({runResult.trades.length})
+                        Executed Trades ({runResult.trades.length}) · {timeframe}
                       </h3>
                       <span className="text-[11px] font-mono text-slate-400">
                         Exit Target: {takeProfitMode === 'rMultiple' ? `1:${rrRatio} R:R` : `${takeProfitPips} pips`}
@@ -1613,11 +1657,14 @@ export const BacktestingView: React.FC = () => {
                       </div>
                     ) : (
                       <div className="overflow-x-auto max-h-80">
-                        <table className="w-full text-left text-xs text-slate-300 min-w-[600px]">
+                        <table className="w-full text-left text-xs text-slate-300 min-w-[780px]">
                           <thead className="bg-slate-950 text-slate-400 text-[11px]">
                             <tr>
                               <th className="p-2.5 font-medium">Pair</th>
+                              <th className="p-2.5 font-medium">TF</th>
                               <th className="p-2.5 font-medium">Dir</th>
+                              <th className="p-2.5 font-medium">Entry Time</th>
+                              <th className="p-2.5 font-medium">Exit Time</th>
                               <th className="p-2.5 font-medium text-right">Entry</th>
                               <th className="p-2.5 font-medium text-right">Exit</th>
                               <th className="p-2.5 font-medium text-right">Net P&amp;L</th>
@@ -1629,11 +1676,18 @@ export const BacktestingView: React.FC = () => {
                           <tbody className="divide-y divide-slate-800">
                             {runResult.trades.map((t) => (
                               <tr key={t.id} className="hover:bg-slate-800/40">
-                                <td className="p-2.5 font-semibold text-white font-mono">{t.symbol}</td>
-                                <td className="p-2.5 font-mono">
+                                <td className="p-2.5 font-semibold text-white font-mono whitespace-nowrap">{t.symbol}</td>
+                                <td className="p-2.5 font-mono text-amber-300 whitespace-nowrap">{timeframe}</td>
+                                <td className="p-2.5 font-mono whitespace-nowrap">
                                   <span className={t.direction === 'BUY' ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
                                     {t.direction}
                                   </span>
+                                </td>
+                                <td className="p-2.5 font-mono text-[11px] text-slate-300 tabular-nums whitespace-nowrap">
+                                  {formatUtcDateTime(t.entryTime)}
+                                </td>
+                                <td className="p-2.5 font-mono text-[11px] text-slate-300 tabular-nums whitespace-nowrap">
+                                  {formatUtcDateTime(t.exitTime)}
                                 </td>
                                 <td className="p-2.5 text-right font-mono tabular-nums">{t.entryPrice.toFixed(5)}</td>
                                 <td className="p-2.5 text-right font-mono tabular-nums">{t.exitPrice.toFixed(5)}</td>
@@ -1645,7 +1699,7 @@ export const BacktestingView: React.FC = () => {
                                   ${t.netPnlUSD.toLocaleString()}
                                 </td>
                                 <td className="p-2.5 text-right font-mono tabular-nums">{t.realizedR}R</td>
-                                <td className="p-2.5 text-[11px] font-mono text-slate-400">{t.exitReason}</td>
+                                <td className="p-2.5 text-[11px] font-mono text-slate-400 whitespace-nowrap">{t.exitReason}</td>
                                 <td className="p-2.5 text-center">
                                   <button
                                     type="button"
@@ -1671,6 +1725,13 @@ export const BacktestingView: React.FC = () => {
                   trades={runResult.trades}
                   initialBalance={runResult.initialBalance}
                   sessions={compiledStrategy.sessions}
+                  timeframe={timeframe}
+                  executedAt={runExecutedAt ?? undefined}
+                  dateWindow={{
+                    startTimestamp: dataSummaryReport?.startTimestamp ?? lastCandles[0]?.timestamp,
+                    endTimestamp:
+                      dataSummaryReport?.endTimestamp ?? lastCandles[lastCandles.length - 1]?.timestamp,
+                  }}
                 />
               )}
 
@@ -1705,13 +1766,14 @@ export const BacktestingView: React.FC = () => {
           trade={selectedTradeForReplay}
           candles={lastCandles}
           timeframe={timeframe}
+          executedAt={runExecutedAt ?? undefined}
           onClose={() => setSelectedTradeForReplay(null)}
         />
       )}
 
       {/* Pair Manager Modal */}
       {isPairManagerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-4">
           <PairManager onClose={() => setIsPairManagerOpen(false)} />
         </div>
       )}

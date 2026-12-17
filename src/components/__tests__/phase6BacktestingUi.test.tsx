@@ -9,6 +9,7 @@ import { BacktestAnalyticsPanel } from '../backtest/BacktestAnalyticsPanel';
 import { MonteCarloPanel } from '../backtest/MonteCarloPanel';
 import { WalkForwardPanel } from '../backtest/WalkForwardPanel';
 import { RunComparisonPanel } from '../backtest/RunComparisonPanel';
+import { EquityCurveChart } from '../charts/EquityCurveChart';
 import { exportBacktestTradesToCsv, exportBacktestRunToJson } from '../../lib/backtest/runExport';
 import { mergeAndSyncBacktestRuns } from '../../lib/backtest/backtestSync';
 import { DEFAULT_LONDON_SWEEP_STRATEGY, StrategyDefinition } from '../../lib/backtest/strategySchema';
@@ -285,23 +286,30 @@ describe('Phase 6B: Backtest Lab UI (6a Progress/Cancel, 6b Analytics, 6c MC, 6d
 
   it('6f: TradeReplayModal renders real stored candles (never synthetic) with entry/SL/TP/exit overlays and handles missing candles cleanly', () => {
     const candles = makeSampleCandles(50);
-    const { rerender } = render(
+    render(
       <TradeReplayModal
         trade={sampleTrades[0]}
         candles={candles}
         timeframe="5m"
+        executedAt={Date.UTC(2026, 11, 17, 21, 30, 15)}
         onClose={vi.fn()}
       />
     );
 
     expect(screen.queryByText(/SIMULATED DATA/i)).toBeNull();
-    expect(screen.getByTestId('trade-replay-svg')).toBeDefined();
+    const replaySvg = screen.getByTestId('trade-replay-svg');
+    expect(replaySvg).toBeDefined();
+    expect(replaySvg.textContent).toContain('TF: 5m');
+    expect(replaySvg.textContent).toContain('2026-01-05 07:50 UTC');
+    expect(replaySvg.textContent).toContain('2026-01-05 08:30 UTC');
+    expect(replaySvg.textContent).toContain('2026-12-17 21:30:15 UTC');
     expect(screen.getByText(/Entry 1\.10250/)).toBeDefined();
     expect(screen.getByText(/SL 1\.10050/)).toBeDefined();
     expect(screen.getByText(/TP 1\.10650/)).toBeDefined();
 
+    cleanup();
     // Missing candles state shows clear notice, zero fake generator
-    rerender(
+    render(
       <TradeReplayModal
         trade={sampleTrades[0]}
         candles={[]}
@@ -310,6 +318,34 @@ describe('Phase 6B: Backtest Lab UI (6a Progress/Cancel, 6b Analytics, 6c MC, 6d
       />
     );
     expect(screen.getByText(/No historical candles cached/i)).toBeDefined();
+  });
+
+  it('6f+: EquityCurveChart renders backtest timeframe, test run timestamp, and trade dates/times on the chart', () => {
+    const executedAt = Date.UTC(2026, 11, 17, 21, 45, 30);
+    render(
+      <EquityCurveChart
+        trades={sampleTrades}
+        initialEquity={50000}
+        backtestMeta={{
+          symbol: 'EUR/USD',
+          timeframe: '15m',
+          executedAt,
+          startTimestamp: T0,
+          endTimestamp: T0 + 24 * 60 * 60_000 + 10 * STEP,
+        }}
+      />
+    );
+
+    const meta = screen.getByTestId('backtest-chart-meta');
+    expect(meta.textContent).toContain('TF: 15m');
+    expect(meta.textContent).toContain('2026-12-17 21:45:30 UTC');
+    expect(meta.textContent).toContain('2026-01-05 07:00 UTC');
+
+    const svg = screen.getByRole('img', { name: /Equity curve line chart/i });
+    expect(svg.textContent).toContain('01-05 07:00');
+    expect(svg.textContent).toContain('01-06 07:40');
+    expect(screen.getByText(/2026-01-05 07:50 UTC/)).toBeDefined();
+    expect(screen.getByText(/2026-01-06 07:40 UTC/)).toBeDefined();
   });
 
   it('6f: exportBacktestTradesToCsv & exportBacktestRunToJson produce valid CSV/JSON, and RunComparisonPanel compares two runs side by side', () => {
@@ -365,6 +401,8 @@ describe('Phase 6B: Backtest Lab UI (6a Progress/Cancel, 6b Analytics, 6c MC, 6d
     expect(screen.getAllByText(/Strat A/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Strat B/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Side-by-Side Run Comparison/i)).toBeDefined();
+    expect(screen.getByText(/Tested At \(UTC\)|Test Executed \(UTC\)/i)).toBeDefined();
+    expect(screen.getAllByText(/1970-01-01 00:00:01 UTC/).length).toBeGreaterThan(0);
   });
 
   it('6f: mergeAndSyncBacktestRuns merges IDB + Supabase runs via LWW without discarding local-only runs', async () => {

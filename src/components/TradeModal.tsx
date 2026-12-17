@@ -374,12 +374,12 @@ export const TradeModal: React.FC = () => {
       aria-modal="true"
       aria-label={editingTrade ? 'Edit Trade Setup' : 'Log New ODIN Trade'}
       onClick={closeTradeModal}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-4xl glass-tile rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.85),0_0_35px_rgba(245,158,11,0.18)] overflow-hidden my-2 sm:my-6 max-h-[94vh] sm:max-h-[90vh] flex flex-col border border-white/15"
+        className="relative w-full max-w-4xl glass-tile rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.85),0_0_35px_rgba(245,158,11,0.18)] overflow-hidden my-auto max-h-[92dvh] sm:max-h-[90dvh] flex flex-col border border-white/15"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/40 backdrop-blur-xl shrink-0">

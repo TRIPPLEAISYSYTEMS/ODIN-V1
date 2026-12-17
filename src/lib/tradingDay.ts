@@ -68,15 +68,20 @@ export function deriveObjectiveCompliance(params: {
 } {
   const sessionLabel = classifyTradeSession(params.timeUTC, params.settings);
   const inKillZone = sessionLabel !== 'Off-Session';
-  const minRRMet = params.projectedRR >= (params.minTargetRR || 2.0);
-  const fixedRiskSizing = params.riskPercentage >= 0.5 && params.riskPercentage <= 1.0;
+  const targetRR = params.minTargetRR || params.settings.tradePlan?.minTargetRR || 2.0;
+  const minRRMet = params.projectedRR >= targetRR;
+  const minRisk = params.settings.tradePlan?.minRiskPercent ?? 0.5;
+  const maxRisk = params.settings.tradePlan?.maxRiskPercent ?? 1.0;
+  const fixedRiskSizing = params.riskPercentage >= minRisk && params.riskPercentage <= maxRisk;
 
   const pairCurrencies = (params.pair || '').split('/').map((c) => c.trim().toUpperCase()).filter(Boolean);
   const blackout = checkNewsBlackout(
     params.timeUTC,
     pairCurrencies,
     params.calendarEvents || [],
-    params.date
+    params.date,
+    params.settings.tradePlan?.standardNewsBlackoutMin ?? 15,
+    params.settings.tradePlan?.majorNewsBlackoutMin ?? 60
   );
 
   return {

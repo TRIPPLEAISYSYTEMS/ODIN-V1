@@ -76,12 +76,12 @@ export const EditInstrumentModal: React.FC<EditInstrumentModalProps> = ({
       aria-modal="true"
       aria-label={`Edit Instrument Specs: ${instrument.symbol}`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="bg-slate-900 border border-amber-500/40 rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4 text-slate-200"
+        className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 sm:p-6 max-w-lg w-full my-auto shadow-2xl space-y-4 text-slate-200"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -115,7 +115,7 @@ export const EditInstrumentModal: React.FC<EditInstrumentModalProps> = ({
         )}
 
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <label className="block text-slate-400 font-semibold mb-1">Display Name</label>
               <input
@@ -144,7 +144,7 @@ export const EditInstrumentModal: React.FC<EditInstrumentModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
               <label className="block text-slate-400 font-semibold mb-1">Pip Size</label>
               <input
@@ -180,7 +180,7 @@ export const EditInstrumentModal: React.FC<EditInstrumentModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
               <label className="block text-slate-400 font-semibold mb-1">Quote Currency</label>
               <input

@@ -38,7 +38,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({ onNavigateLegal })
         <section
           role="region"
           aria-label="Cookie and Storage Consent"
-          className="fixed bottom-4 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-xl z-[70] rounded-2xl bg-[#090d16]/95 backdrop-blur-2xl border border-amber-400/35 p-4 sm:p-5 shadow-[0_24px_60px_rgba(0,0,0,0.9)] space-y-3"
+          className="fixed bottom-3 left-3 right-3 sm:bottom-4 sm:left-6 sm:right-auto sm:max-w-xl z-[70] rounded-2xl bg-[#090d16]/95 backdrop-blur-2xl border border-amber-400/35 p-3.5 sm:p-5 shadow-[0_24px_60px_rgba(0,0,0,0.9)] space-y-3 max-h-[65dvh] overflow-y-auto"
         >
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-300 shrink-0">
@@ -107,12 +107,12 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({ onNavigateLegal })
           role="dialog"
           aria-modal="true"
           aria-label="Cookie and Storage Preferences"
-          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
+          className="fixed inset-0 z-[95] flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
           onClick={closePreferences}
         >
           <div
             ref={dialogRef}
-            className="relative w-full max-w-lg rounded-3xl bg-[#090d16] border border-amber-400/35 p-6 shadow-[0_25px_70px_rgba(0,0,0,0.92)] space-y-5"
+            className="relative w-full max-w-lg rounded-3xl bg-[#090d16] border border-amber-400/35 p-4 sm:p-6 my-auto shadow-[0_25px_70px_rgba(0,0,0,0.92)] space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3.5">

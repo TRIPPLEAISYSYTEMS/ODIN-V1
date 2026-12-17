@@ -16,6 +16,8 @@
       hashParams.get('error');
     var code = searchParams.get('code');
     var flowId = searchParams.get('sb_flow_id') || '';
+    var accessToken = hashParams.get('access_token');
+    var refreshToken = hashParams.get('refresh_token');
 
     if (window.opener && window.opener !== window) {
       if (error) {
@@ -28,6 +30,16 @@
         setStatus('Authentication successful. Returning to ODIN...');
         window.opener.postMessage(
           { type: 'ODIN_SUPABASE_AUTH_CODE', code: code, flowId: flowId || undefined },
+          window.location.origin
+        );
+      } else if (accessToken && refreshToken) {
+        setStatus('Authentication successful. Returning to ODIN...');
+        window.opener.postMessage(
+          {
+            type: 'ODIN_SUPABASE_AUTH_TOKENS',
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+          },
           window.location.origin
         );
       } else {

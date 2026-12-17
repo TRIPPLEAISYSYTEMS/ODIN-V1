@@ -360,12 +360,12 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
       aria-modal="true"
       aria-label="Alert and Webhook Command Center"
       onClick={onClose}
-      className="fixed inset-0 z-[999999] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md"
+      className="fixed inset-0 z-[999999] flex items-start sm:items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-4xl glass-tile rounded-3xl p-4 sm:p-6 shadow-2xl border border-white/15 max-h-[94vh] sm:max-h-[90vh] flex flex-col"
+        className="relative w-full max-w-4xl glass-tile rounded-3xl p-4 sm:p-6 my-auto shadow-2xl border border-white/15 max-h-[92dvh] sm:max-h-[90dvh] flex flex-col"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-white/10">

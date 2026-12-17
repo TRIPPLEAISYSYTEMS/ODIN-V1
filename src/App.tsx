@@ -89,7 +89,7 @@ const AppContent: React.FC = () => {
   if (activeTab === 'login') {
     return (
       <div
-        className={`relative min-h-screen ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-hidden transition-colors duration-300`}
+        className={`relative min-h-[100dvh] ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300`}
       >
         <a
           href="#main-content"
@@ -101,7 +101,7 @@ const AppContent: React.FC = () => {
         <main
           id="main-content"
           tabIndex={-1}
-          className="relative z-10 flex-1 w-full flex items-center justify-center px-3 sm:px-6 py-6 sm:py-10 min-w-0 focus:outline-none"
+          className="relative z-10 flex-1 w-full flex flex-col items-center justify-start lg:justify-center px-3 sm:px-6 pt-4 pb-28 sm:py-10 min-w-0 focus:outline-none"
         >
           <Suspense fallback={<ViewLoadingFallback />}>
             <LoginPageView />
@@ -114,7 +114,7 @@ const AppContent: React.FC = () => {
 
   return (
     <div
-      className={`relative min-h-screen ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-hidden transition-colors duration-300`}
+      className={`relative min-h-[100dvh] ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300`}
     >
       <a
         href="#main-content"
@@ -130,7 +130,7 @@ const AppContent: React.FC = () => {
       <main
         id="main-content"
         tabIndex={-1}
-        className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 min-w-0 focus:outline-none"
+        className="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-4 pb-24 sm:py-6 min-w-0 focus:outline-none"
       >
         <Suspense fallback={<ViewLoadingFallback />}>
           {activeTab === 'dashboard' && <DashboardView />}

@@ -23,12 +23,12 @@ export const SupabaseAuthModal: React.FC<SupabaseAuthModalProps> = ({ isOpen, on
       aria-modal="true"
       aria-label="Supabase Cloud Authentication"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md glass-tile rounded-3xl p-6 sm:p-7 border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto"
+        className="relative w-full max-w-md glass-tile rounded-3xl p-4 sm:p-7 border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.85)] my-auto"
       >
         <button
           type="button"

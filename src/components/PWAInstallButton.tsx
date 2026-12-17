@@ -49,12 +49,12 @@ export const PWAInstallButton: React.FC = () => {
             aria-modal="true"
             aria-label="Install ODIN on iPhone or iPad"
             onClick={() => setShowIOSGuide(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto"
           >
             <div
               ref={dialogRef}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl bg-[#0b0f17] border border-white/15 p-5 shadow-2xl space-y-3 text-xs"
+              className="w-full max-w-sm my-auto rounded-2xl bg-[#0b0f17] border border-white/15 p-5 shadow-2xl space-y-3 text-xs"
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-white uppercase tracking-wide font-mono">

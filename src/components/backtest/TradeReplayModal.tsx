@@ -3,6 +3,7 @@ import { BacktestTrade } from '../../lib/backtest/engine';
 import { Candle } from '../../lib/marketData/qualityReport';
 import { detectFairValueGap, detectSwings } from '../../lib/detectors';
 import { calculateEMA } from '../../lib/indicators';
+import { formatUtcDateTime, formatUtcAxisTick } from '../../lib/backtest/formatters';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 
@@ -10,6 +11,7 @@ interface TradeReplayModalProps {
   trade: BacktestTrade;
   candles: Candle[];
   timeframe: string;
+  executedAt?: number;
   onClose: () => void;
 }
 
@@ -17,6 +19,7 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
   trade,
   candles,
   timeframe,
+  executedAt,
   onClose,
 }) => {
   const [showFvg, setShowFvg] = useState(true);
@@ -73,11 +76,11 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
     }
 
     const svgW = 860;
-    const svgH = 380;
+    const svgH = 408;
     const padLeft = 16;
-    const padRight = 90;
-    const padTop = 20;
-    const padBottom = 24;
+    const padRight = 96;
+    const padTop = 30;
+    const padBottom = 42;
     const plotW = svgW - padLeft - padRight;
     const plotH = svgH - padTop - padBottom;
 
@@ -105,12 +108,72 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
       .map((v, i) => (v !== null ? `${toX(i).toFixed(1)},${toY(v).toFixed(1)}` : null))
       .filter(Boolean) as string[];
 
+    const timeTickCount = Math.min(5, bars.length);
+    const timeTicks = Array.from({ length: timeTickCount }, (_, i) => {
+      const idx = timeTickCount === 1 ? 0 : Math.round((i / (timeTickCount - 1)) * (bars.length - 1));
+      return { idx, x: toX(idx), ts: bars[idx].timestamp };
+    });
+
+    const entryTimeShort = formatUtcAxisTick(trade.entryTime);
+    const exitTimeShort = formatUtcAxisTick(trade.exitTime);
+
     return (
       <svg
         data-testid="trade-replay-svg"
         viewBox={`0 0 ${svgW} ${svgH}`}
         className="w-full h-full bg-slate-950 rounded-xl border border-slate-800"
       >
+        {/* Top Timeframe & Trade Date/Time Header directly on Chart */}
+        <text x={padLeft} y={16} fill="#e2e8f0" fontSize="10" fontWeight="bold" fontFamily="monospace">
+          {trade.symbol} · TF: {timeframe} · IN {formatUtcDateTime(trade.entryTime)} → OUT {formatUtcDateTime(trade.exitTime)}
+        </text>
+        {executedAt && (
+          <text
+            x={svgW - padRight}
+            y={16}
+            textAnchor="end"
+            fill="#6ee7b7"
+            fontSize="9"
+            fontFamily="monospace"
+          >
+            Test Done: {formatUtcDateTime(executedAt, true)}
+          </text>
+        )}
+
+        {/* X-axis timestamp grid & bottom time axis */}
+        <line
+          x1={padLeft}
+          y1={svgH - padBottom}
+          x2={svgW - padRight}
+          y2={svgH - padBottom}
+          stroke="rgba(148, 163, 184, 0.2)"
+        />
+        {timeTicks.map((tick, idx) => {
+          const anchor = idx === 0 ? 'start' : idx === timeTicks.length - 1 ? 'end' : 'middle';
+          return (
+            <g key={`replay-tick-${tick.idx}-${idx}`}>
+              <line
+                x1={tick.x}
+                y1={padTop}
+                x2={tick.x}
+                y2={svgH - padBottom + 4}
+                stroke="rgba(148, 163, 184, 0.12)"
+                strokeDasharray="2 3"
+              />
+              <text
+                x={tick.x}
+                y={svgH - padBottom + 16}
+                textAnchor={anchor}
+                fill="#94a3b8"
+                fontSize="9"
+                fontFamily="monospace"
+              >
+                {formatUtcAxisTick(tick.ts)} UTC
+              </text>
+            </g>
+          );
+        })}
+
         {/* Real FVG zones */}
         {showFvg &&
           overlayData.fvgs.map((fvg, idx) => (
@@ -180,9 +243,17 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
           <path d={`M ${emaPoints.join(' L ')}`} fill="none" stroke="#a78bfa" strokeWidth="1.25" />
         )}
 
-        {/* Entry and Exit markers */}
+        {/* Entry and Exit markers + vertical time guides */}
         {replayWindow.entryOffset >= 0 && replayWindow.entryOffset < bars.length && (
           <g>
+            <line
+              x1={toX(replayWindow.entryOffset)}
+              y1={padTop}
+              x2={toX(replayWindow.entryOffset)}
+              y2={svgH - padBottom}
+              stroke="rgba(245, 158, 11, 0.35)"
+              strokeDasharray="3 3"
+            />
             <circle
               cx={toX(replayWindow.entryOffset)}
               cy={toY(trade.entryPrice)}
@@ -200,13 +271,21 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
               fontWeight="bold"
               fontFamily="monospace"
             >
-              IN ({trade.direction})
+              IN ({trade.direction}) {entryTimeShort}
             </text>
           </g>
         )}
 
         {replayWindow.exitOffset >= 0 && replayWindow.exitOffset < bars.length && (
           <g>
+            <line
+              x1={toX(replayWindow.exitOffset)}
+              y1={padTop}
+              x2={toX(replayWindow.exitOffset)}
+              y2={svgH - padBottom}
+              stroke="rgba(56, 189, 248, 0.35)"
+              strokeDasharray="3 3"
+            />
             <circle
               cx={toX(replayWindow.exitOffset)}
               cy={toY(trade.exitPrice)}
@@ -224,7 +303,7 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
               fontWeight="bold"
               fontFamily="monospace"
             >
-              OUT ({trade.exitReason})
+              OUT ({trade.exitReason}) {exitTimeShort}
             </text>
           </g>
         )}
@@ -238,12 +317,12 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
       aria-modal="true"
       aria-label={`Trade Replay ${trade.symbol}`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-black/85 backdrop-blur-sm p-3 sm:p-4"
     >
       <div
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-5xl w-full max-h-[88vh] flex flex-col shadow-2xl space-y-4"
+        className="my-auto bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 max-w-5xl w-full max-h-[92dvh] overflow-y-auto flex flex-col shadow-2xl space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-3 gap-3">
           <div>
@@ -251,11 +330,15 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
               Historical Candle Trade Replay — {trade.symbol} ({timeframe})
             </h3>
             <p className="text-xs text-slate-400 font-mono tabular-nums mt-0.5">
-              {trade.direction} · Lots {trade.lots} · Net ${trade.netPnlUSD} ({trade.realizedR}R) · {trade.exitReason}
+              {trade.direction} · Lots {trade.lots} · Net ${trade.netPnlUSD} ({trade.realizedR}R) · {trade.exitReason} · {trade.barsHeld} bars
+            </p>
+            <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-1">
+              Entry: {formatUtcDateTime(trade.entryTime)} · Exit: {formatUtcDateTime(trade.exitTime)}
+              {executedAt ? ` · Test Run: ${formatUtcDateTime(executedAt, true)}` : ''}
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
               <input type="checkbox" checked={showFvg} onChange={(e) => setShowFvg(e.target.checked)} />
               <span>Real FVG Zones</span>
@@ -267,7 +350,7 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-lg font-semibold flex items-center gap-1"
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-lg font-semibold flex items-center gap-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               Close Replay
@@ -275,7 +358,7 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 min-h-[340px] flex flex-col">{renderSvg()}</div>
+        <div className="flex-1 min-h-[300px] sm:min-h-[360px] flex flex-col">{renderSvg()}</div>
       </div>
     </div>
   );

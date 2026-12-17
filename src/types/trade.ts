@@ -387,6 +387,42 @@ export interface NewsFeedConfigItem {
   url: string;
 }
 
+export interface TradePlanConfig {
+  planTitle: string;
+  thesis: string;
+  minTargetRR: number;
+  minRiskPercent: number;
+  maxRiskPercent: number;
+  banRevengeTrading: boolean;
+  enforcePlanInvariance: boolean;
+  standardNewsBlackoutMin: number;
+  majorNewsBlackoutMin: number;
+  entryRules: string[];
+}
+
+export const DEFAULT_TRADE_PLAN: TradePlanConfig = {
+  planTitle: 'Quantitative ICT / SMC Spec',
+  thesis:
+    'High-probability reversal entries at structured Points of Interest (POI) with HTF bias confluence, liquidity sweeps, and Market Structure Shifts (MSS). Daily risk gates help limit emotional overtrading and enforce daily drawdown caps (educational journal only — not financial advice).',
+  minTargetRR: 2.0,
+  minRiskPercent: 0.5,
+  maxRiskPercent: 1.0,
+  banRevengeTrading: true,
+  enforcePlanInvariance: true,
+  standardNewsBlackoutMin: 15,
+  majorNewsBlackoutMin: 60,
+  entryRules: [
+    'Market is not ranging, and not in a pullback against 4H HTF bias',
+    'Entry POI is a valid FVG / IFVG / Order Block / Flip Zone (Breaker)',
+    'POI is confirmed by S.Z / D.Z confluence and above-average volume',
+    'A liquidity sweep has occurred at/near the POI (prior highs/lows)',
+    'Market Structure Shift (MSS) confirmed on LTF (1m / 5m)',
+    'Setup falls within active Kill Zone window',
+    'No high-impact news blackout active for either currency in pair',
+    'Resulting structural Risk-to-Reward (RR) meets minimum plan target',
+  ],
+};
+
 export interface UserSettings {
   username: string;
   avatar: string; // URL or preset id
@@ -409,6 +445,7 @@ export interface UserSettings {
   primaryTimeframe: '1m' | '5m' | '15m' | '1h' | '4h' | '1D';
   timezone?: string;
   rolloverHourUTC?: number;
+  tradePlan?: TradePlanConfig;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
   calendarConfig?: CalendarFeedConfig;
@@ -440,6 +477,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   maxDailyTrades: 5,
   minConfluenceRequired: 7,
   primaryTimeframe: '15m',
+  tradePlan: DEFAULT_TRADE_PLAN,
   aiConfig: {
     provider: 'GEMINI',
     apiKey: '',

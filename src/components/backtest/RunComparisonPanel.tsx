@@ -1,21 +1,45 @@
 import React, { useMemo, useState } from 'react';
 import { BacktestRunRecord } from '../../lib/db';
+import { formatUtcDateTime, formatUtcAxisTick } from '../../lib/backtest/formatters';
 
 interface RunComparisonPanelProps {
   runs: BacktestRunRecord[];
   onLoadRun?: (run: BacktestRunRecord) => void;
 }
 
-function buildEquityPoints(run: BacktestRunRecord): number[] {
+interface EquitySeriesResult {
+  points: number[];
+  timestamps: number[];
+}
+
+function buildEquityPoints(run: BacktestRunRecord): EquitySeriesResult {
   const trades = Array.isArray(run.trades) ? [...run.trades] : [];
   trades.sort((a, b) => (a.exitTime || 0) - (b.exitTime || 0));
   let cum = 0;
-  const pts = [0];
+  const startTs = trades[0]?.entryTime || run.createdAt;
+  const points = [0];
+  const timestamps = [startTs];
   for (const t of trades) {
     cum += Number(t.netPnlUSD || 0);
-    pts.push(cum);
+    points.push(cum);
+    timestamps.push(t.exitTime || t.entryTime || run.createdAt);
   }
-  return pts;
+  return { points, timestamps };
+}
+
+function formatRunWindow(run: BacktestRunRecord): string {
+  const trades = Array.isArray(run.trades) ? run.trades : [];
+  if (trades.length > 0) {
+    const minEntry = trades.reduce((m, t) => Math.min(m, Number(t.entryTime || Infinity)), Infinity);
+    const maxExit = trades.reduce((m, t) => Math.max(m, Number(t.exitTime || 0)), 0);
+    if (Number.isFinite(minEntry) && maxExit > 0) {
+      return `${formatUtcDateTime(minEntry)} → ${formatUtcDateTime(maxExit)}`;
+    }
+  }
+  if (run.dateRange?.start && run.dateRange?.end) {
+    return `${run.dateRange.start} → ${run.dateRange.end}`;
+  }
+  return '—';
 }
 
 export const RunComparisonPanel: React.FC<RunComparisonPanelProps> = ({ runs, onLoadRun }) => {
@@ -33,23 +57,32 @@ export const RunComparisonPanel: React.FC<RunComparisonPanelProps> = ({ runs, on
     );
   }
 
-  const leftSeries = leftRun ? buildEquityPoints(leftRun) : [0];
-  const rightSeries = rightRun ? buildEquityPoints(rightRun) : [0];
-  const allVals = [...leftSeries, ...rightSeries];
+  const leftSeries = leftRun ? buildEquityPoints(leftRun) : { points: [0], timestamps: [0] };
+  const rightSeries = rightRun ? buildEquityPoints(rightRun) : { points: [0], timestamps: [0] };
+  const allVals = [...leftSeries.points, ...rightSeries.points];
   const minVal = Math.min(0, ...allVals);
   const maxVal = Math.max(1, ...allVals);
   const span = Math.max(1, maxVal - minVal);
   const svgW = 640;
-  const svgH = 160;
+  const svgH = 180;
+  const padLeft = 40;
+  const padRight = 16;
+  const padTop = 22;
+  const padBottom = 28;
 
   const toPolyline = (pts: number[]) =>
     pts
       .map((v, idx) => {
-        const x = pts.length > 1 ? 40 + (idx / (pts.length - 1)) * (svgW - 56) : 40;
-        const y = 14 + (1 - (v - minVal) / span) * (svgH - 28);
+        const x = pts.length > 1 ? padLeft + (idx / (pts.length - 1)) * (svgW - padLeft - padRight) : padLeft;
+        const y = padTop + (1 - (v - minVal) / span) * (svgH - padTop - padBottom);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(' L ');
+
+  const leftStartTs = leftSeries.timestamps[0];
+  const leftEndTs = leftSeries.timestamps[leftSeries.timestamps.length - 1];
+  const rightStartTs = rightSeries.timestamps[0];
+  const rightEndTs = rightSeries.timestamps[rightSeries.timestamps.length - 1];
 
   const rows: Array<{ label: string; left: string; right: string }> =
     leftRun && rightRun
@@ -57,6 +90,16 @@ export const RunComparisonPanel: React.FC<RunComparisonPanelProps> = ({ runs, on
           { label: 'Strategy', left: leftRun.strategyName, right: rightRun.strategyName },
           { label: 'Symbols', left: leftRun.symbols.join(', '), right: rightRun.symbols.join(', ') },
           { label: 'Timeframe', left: leftRun.timeframe, right: rightRun.timeframe },
+          {
+            label: 'Test Executed (UTC)',
+            left: formatUtcDateTime(leftRun.createdAt, true),
+            right: formatUtcDateTime(rightRun.createdAt, true),
+          },
+          {
+            label: 'Trades & Window',
+            left: formatRunWindow(leftRun),
+            right: formatRunWindow(rightRun),
+          },
           {
             label: 'Net P&L ($)',
             left: `$${Number(leftRun.metrics?.netPnlUSD ?? 0).toLocaleString()}`,
@@ -108,7 +151,7 @@ export const RunComparisonPanel: React.FC<RunComparisonPanelProps> = ({ runs, on
             >
               {runs.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.strategyName} · #{r.hash} ({new Date(r.createdAt).toLocaleDateString()})
+                  {r.strategyName} · {r.timeframe} · #{r.hash} ({formatUtcDateTime(r.createdAt, true)})
                 </option>
               ))}
             </select>
@@ -126,7 +169,7 @@ export const RunComparisonPanel: React.FC<RunComparisonPanelProps> = ({ runs, on
             >
               {runs.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.strategyName} · #{r.hash} ({new Date(r.createdAt).toLocaleDateString()})
+                  {r.strategyName} · {r.timeframe} · #{r.hash} ({formatUtcDateTime(r.createdAt, true)})
                 </option>
               ))}
             </select>
@@ -134,13 +177,30 @@ export const RunComparisonPanel: React.FC<RunComparisonPanelProps> = ({ runs, on
         </div>
 
         {/* Comparison Overlay Chart */}
-        <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-40 bg-slate-950 rounded-lg border border-slate-800">
-          <path d={`M ${toPolyline(leftSeries)}`} fill="none" stroke="#f59e0b" strokeWidth="2" />
-          <path d={`M ${toPolyline(rightSeries)}`} fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="4 2" />
+        <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-44 bg-slate-950 rounded-lg border border-slate-800">
+          {leftRun && (
+            <text x={padLeft} y={14} fill="#fbbf24" fontSize="9" fontFamily="monospace">
+              A: {leftRun.timeframe} ({formatUtcAxisTick(leftStartTs)} → {formatUtcAxisTick(leftEndTs)} UTC)
+            </text>
+          )}
+          {rightRun && (
+            <text x={svgW - padRight} y={14} textAnchor="end" fill="#38bdf8" fontSize="9" fontFamily="monospace">
+              B: {rightRun.timeframe} ({formatUtcAxisTick(rightStartTs)} → {formatUtcAxisTick(rightEndTs)} UTC)
+            </text>
+          )}
+          <line x1={padLeft} y1={svgH - padBottom} x2={svgW - padRight} y2={svgH - padBottom} stroke="#1e293b" />
+          <text x={padLeft} y={svgH - 10} fill="#94a3b8" fontSize="9" fontFamily="monospace">
+            Start: {formatUtcAxisTick(leftStartTs)} UTC
+          </text>
+          <text x={svgW - padRight} y={svgH - 10} textAnchor="end" fill="#94a3b8" fontSize="9" fontFamily="monospace">
+            End: {formatUtcAxisTick(leftEndTs)} UTC
+          </text>
+          <path d={`M ${toPolyline(leftSeries.points)}`} fill="none" stroke="#f59e0b" strokeWidth="2" />
+          <path d={`M ${toPolyline(rightSeries.points)}`} fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="4 2" />
         </svg>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-300 min-w-[360px]">
+          <table className="w-full text-left text-xs text-slate-300 min-w-[440px]">
             <thead className="bg-slate-950 text-slate-400 text-[11px]">
               <tr>
                 <th className="p-2">Metric</th>

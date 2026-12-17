@@ -56,7 +56,16 @@ export const NewsAndAiFeedView: React.FC = () => {
       const authHeaders = await getAuthHeadersAsync();
       const headers: Record<string, string> = { ...authHeaders };
       if (Array.isArray(settings?.newsFeeds) && settings.newsFeeds.length > 0) {
-        headers['x-news-feeds'] = JSON.stringify(settings.newsFeeds.slice(0, 10));
+        const validFeeds = settings.newsFeeds
+          .filter((f) => typeof f?.url === 'string' && f.url.trim().startsWith('https://'))
+          .slice(0, 10)
+          .map((f) => ({
+            name: typeof f.name === 'string' && f.name.trim() ? f.name.trim() : 'Custom RSS Feed',
+            url: f.url.trim(),
+          }));
+        if (validFeeds.length > 0) {
+          headers['x-news-feeds'] = JSON.stringify(validFeeds);
+        }
       }
       const res = await fetch('/api/news/wire', { headers });
       const data = await res.json().catch(() => ({}));
@@ -301,7 +310,7 @@ export const NewsAndAiFeedView: React.FC = () => {
                     <span className="tabular-nums">{formatUtcTimestamp(item.publishedAt)}</span>
                   </div>
 
-                  {item.url && (
+                  {/^https?:\/\//i.test(item.url || '') && (
                     <a
                       href={item.url}
                       target="_blank"
@@ -315,7 +324,7 @@ export const NewsAndAiFeedView: React.FC = () => {
                 </div>
 
                 <h2 className="text-sm sm:text-base font-semibold text-white leading-snug">
-                  {item.url ? (
+                  {/^https?:\/\//i.test(item.url || '') ? (
                     <a
                       href={item.url}
                       target="_blank"
