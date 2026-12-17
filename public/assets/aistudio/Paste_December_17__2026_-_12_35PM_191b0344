@@ -1,0 +1,576 @@
+Run npx tsc --noEmit
+25s
+Run npx vitest run --coverage
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./vite.config" without a file extension (vitest.config.ts:2:24). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.0 /home/runner/work/ODIN-V1/ODIN-V1
+      Coverage enabled with v8
+
+ ✓ src/lib/backtest/__tests__/enginePhase2.test.ts (17 tests) 43ms
+ ✓ src/lib/__tests__/phase5CloudSchemaAndSync.test.tsx (4 tests) 112ms
+stderr | src/lib/server/__tests__/apiEndpointsAudit.test.ts > Comprehensive API Key Endpoints & Provider Routing Audit > supports webhook evaluate/test & all endpoints in Cloud Auth without Vault (allowMissingVaultConfig), market upstream error codes, account routes, and 404 JSON catch-all
+[ODIN] Cloud Secrets Vault disabled: ODIN_MASTER_KEY is required in cloud mode (32-byte base64 key).
+
+Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package
+ ✓ src/lib/server/__tests__/apiEndpointsAudit.test.ts (3 tests) 198ms
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7b Alerts & Webhooks > disables alert creation with explanation when no live price feed is available and starts empty
+Failed to read trades from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to save accounts to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:250:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2364:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+    at recursivelyTraversePassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16851:13)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to read accounts from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllAccountsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:231:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2346:35)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7b Alerts & Webhooks > disables alert creation with explanation when no live price feed is available and starts empty
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:263:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2350:37)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7d Trade Entry & News AI Error > removes Check All button from TradeModal, locks objective compliance inputs, and propagates real News AI errors
+Failed to read instruments from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllInstrumentsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:314:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:18:30)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:33:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to read trades from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to save accounts to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:250:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2364:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+    at recursivelyTraversePassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16851:13)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to batch save instruments: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveInstrumentsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:333:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:23:17)
+Failed to read accounts from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllAccountsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:231:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2346:35)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7d Trade Entry & News AI Error > removes Check All button from TradeModal, locks objective compliance inputs, and propagates real News AI errors
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:263:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2350:37)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7d Trade Entry & News AI Error > propagates exact /api/news/wire error JSON cleanly without AI dependency in NewsAndAiFeedView
+Failed to read trades from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to save accounts to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:250:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2364:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+    at recursivelyTraversePassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16851:13)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to read accounts from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllAccountsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:231:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2346:35)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7d Trade Entry & News AI Error > propagates exact /api/news/wire error JSON cleanly without AI dependency in NewsAndAiFeedView
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:263:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2350:37)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7e Analytics, Ledger Series, Unified Settings, Timezone & Rollover > renders dynamic pairs from trades alongside registry in BreakdownCharts
+Failed to read instruments from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllInstrumentsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:314:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:18:30)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:33:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7e Analytics, Ledger Series, Unified Settings, Timezone & Rollover > renders dynamic pairs from trades alongside registry in BreakdownCharts
+Failed to batch save instruments: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveInstrumentsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:333:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:23:17)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7e Analytics, Ledger Series, Unified Settings, Timezone & Rollover > exposes timezone and rolloverHourUTC controls across unified SettingsModal and SettingsView
+Failed to read instruments from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllInstrumentsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:314:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:18:30)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:33:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to read instruments from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllInstrumentsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:314:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:18:30)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:33:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to read trades from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to save accounts to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:250:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2364:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+    at recursivelyTraversePassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16851:13)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to batch save instruments: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveInstrumentsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:333:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:23:17)
+Failed to batch save instruments: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveInstrumentsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:333:22)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:23:17)
+Failed to read accounts from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllAccountsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:231:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2346:35)
+
+stderr | src/lib/__tests__/phase7LiveFeatures.test.tsx > Phase 7 Live Features Verification > 7e Analytics, Ledger Series, Unified Settings, Timezone & Rollover > exposes timezone and rolloverHourUTC controls across unified SettingsModal and SettingsView
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:263:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2350:37)
+
+ ✓ src/lib/__tests__/phase7LiveFeatures.test.tsx (15 tests) 1578ms
+   ✓ Phase 7 Live Features Verification (15)
+     ✓ 7b Alerts & Webhooks (3)
+       ✓ evaluates alerts on the server against live prices, retries failed webhooks, and sends valid HMAC signature 340ms
+       ✓ disables alert creation with explanation when no live price feed is available and starts empty 404ms
+stderr | src/lib/__tests__/phase8Hardening.test.tsx > Phase 8 Hardening, BYO Settings Keys, Media Offloading & Coverage Thresholds > 8b Accessible Dialogs, Keyboard Navigation & No window.confirm/alert > renders accessible Header landmarks, Modals with ARIA attributes, and Escape dismissal
+Failed to batch save instruments: ReferenceError: IDBDatabase is not defined
+    at getMethod (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:206:29)
+    at Object.get (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:242:38)
+    at Object.get (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:293:25)
+    at saveInstrumentsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:336:16)
+    at load (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/instruments/useInstruments.ts:23:11)
+
+stderr | src/lib/__tests__/phase8Hardening.test.tsx > Phase 8 Hardening, BYO Settings Keys, Media Offloading & Coverage Thresholds > 8b Accessible Dialogs, Keyboard Navigation & No window.confirm/alert > renders accessible Header landmarks, Modals with ARIA attributes, and Escape dismissal
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:263:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2350:37)
+
+ ✓ src/lib/marketData/__tests__/phase4DataLayer.test.ts (8 tests) 1338ms
+   ✓ Phase 4: Real Data Layer (P1-P3) (8)
+     ✓ P1.2: 75,000-bar 5-minute range splits into 15 windows, retries 429, stitches strictly monotonically with zero duplicates 1271ms
+ ✓ src/lib/server/__tests__/phase3Security.test.ts (9 tests) 391ms
+Not implemented: navigation to another Document
+stderr | src/lib/__tests__/complianceAudit.test.tsx > Compliance, Privacy, Anti-Dark-Pattern & Accessibility Audit > renders all 6 legal/compliance pages (privacy, terms, refund, cookies, legal, unsubscribe)
+Failed to read trades from IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save accounts to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:250:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2364:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to read trades from IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save accounts to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:250:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2364:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to save strategy to IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:273:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2370:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+Failed to read trades from IndexedDB: ReferenceError: IDBRequest is not defined
+    at wrap (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:139:26)
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:165:25)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:134:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:180:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2342:33)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:2358:5
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at comm
