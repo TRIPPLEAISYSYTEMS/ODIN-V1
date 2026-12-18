@@ -4,6 +4,7 @@ import { EquityCurveChart } from './charts/EquityCurveChart';
 import { BreakdownCharts } from './charts/BreakdownCharts';
 import { PropFirmEngineView } from './PropFirmEngineView';
 import { ActiveTradesTracker } from './ActiveTradesTracker';
+import { TradingViewCalendarWidget } from './TradingViewCalendarWidget';
 import {
   ShieldAlert,
   BarChart3,
@@ -47,6 +48,7 @@ export const DashboardView: React.FC = () => {
   const [viewMode, setViewMode] = useState<DashboardViewMode>('ALL');
   const [showActionsDropdown, setShowActionsDropdown] = useState(false);
   const [showAddEventForm, setShowAddEventForm] = useState(false);
+  const [showTvCalendar, setShowTvCalendar] = useState(false);
   const [newEventDate, setNewEventDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [newEventTimeUTC, setNewEventTimeUTC] = useState('12:30');
   const [newEventCurrency, setNewEventCurrency] = useState('USD');
@@ -402,6 +404,13 @@ export const DashboardView: React.FC = () => {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
+                      onClick={() => setShowTvCalendar((v) => !v)}
+                      className="text-[10px] text-amber-300 hover:underline cursor-pointer font-bold whitespace-nowrap"
+                    >
+                      {showTvCalendar ? 'Hide Calendar' : 'Live Calendar'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setShowAddEventForm(!showAddEventForm)}
                       className="text-[10px] text-emerald-400 hover:underline cursor-pointer font-bold flex items-center gap-0.5 whitespace-nowrap"
                     >
@@ -486,7 +495,15 @@ export const DashboardView: React.FC = () => {
                           : 'Economic calendar not configured'}
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        Add dated news events above or configure a calendar feed in{' '}
+                        View the{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowTvCalendar(true)}
+                          className="text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-semibold cursor-pointer transition-colors"
+                        >
+                          live TradingView Calendar
+                        </button>
+                        , add dated events above, or configure a JSON feed in{' '}
                         <button
                           type="button"
                           onClick={() => {
@@ -534,6 +551,12 @@ export const DashboardView: React.FC = () => {
                     ))
                   )}
                 </div>
+
+                {showTvCalendar && (
+                  <div className="pt-1">
+                    <TradingViewCalendarWidget heightClass="h-[340px]" compact />
+                  </div>
+                )}
               </div>
 
               <p className="text-[10px] text-slate-400 font-mono text-center pt-1 border-t border-white/5">

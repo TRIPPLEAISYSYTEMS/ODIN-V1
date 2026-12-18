@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { fetchNewsWire, WireNewsItem } from '../lib/newsWireClient';
+import { TradingViewCalendarWidget } from './TradingViewCalendarWidget';
 import {
   RefreshCw,
   ExternalLink,
@@ -342,34 +343,38 @@ export const NewsAndAiFeedView: React.FC = () => {
           )}
         </div>
 
-        {/* Right Sidebar: Headline Mentions & Direct Chart Jump */}
-        <aside className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-          <div className="space-y-1 border-b border-slate-800 pb-3">
-            <h2 className="text-xs font-semibold text-white">Pair Coverage &amp; Chart Reaction</h2>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Click any instrument to inspect live price structure and decide your setup.
-            </p>
+        {/* Right Sidebar: Headline Mentions & TradingView Economic Calendar */}
+        <aside className="lg:col-span-4 space-y-4 min-w-0">
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="space-y-1 border-b border-slate-800 pb-3">
+              <h2 className="text-xs font-semibold text-white">Pair Coverage &amp; Chart Reaction</h2>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Click any instrument to inspect live price structure and decide your setup.
+              </p>
+            </div>
+
+            <div className="divide-y divide-slate-800">
+              {assetHeat.map(({ symbol, count }) => (
+                <div key={symbol} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 font-mono">
+                    <span className="font-semibold text-white">{symbol}</span>
+                    <span aria-hidden="true" className="text-slate-400">·</span>
+                    <span className="text-slate-400 tabular-nums">{count} headline(s)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToChart(symbol)}
+                    className="px-2.5 py-1 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-amber-400 text-[11px] font-semibold rounded-md inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <span>Open Chart</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="divide-y divide-slate-800">
-            {assetHeat.map(({ symbol, count }) => (
-              <div key={symbol} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 font-mono">
-                  <span className="font-semibold text-white">{symbol}</span>
-                  <span aria-hidden="true" className="text-slate-400">·</span>
-                  <span className="text-slate-400 tabular-nums">{count} headline(s)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => jumpToChart(symbol)}
-                  className="px-2.5 py-1 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-amber-400 text-[11px] font-semibold rounded-md inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                >
-                  <span>Open Chart</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
-          </div>
+          <TradingViewCalendarWidget heightClass="h-[460px]" />
         </aside>
       </div>
     </div>

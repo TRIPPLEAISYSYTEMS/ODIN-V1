@@ -10,7 +10,7 @@ import { useTrading } from '../context/TradingContext';
 import { Clock, AlertTriangle, ShieldCheck, CalendarOff } from 'lucide-react';
 
 export const KillZoneBar: React.FC = () => {
-  const { metrics, selectedPair, settings, calendarEvents, calendarConfigured } = useTrading();
+  const { metrics, selectedPair, settings, calendarEvents, calendarConfigured, setActiveTab } = useTrading();
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
 
   useEffect(() => {
@@ -110,10 +110,15 @@ export const KillZoneBar: React.FC = () => {
         <span aria-hidden="true" className="text-slate-400">·</span>
 
         {!hasCalendarSource ? (
-          <div className="flex items-center gap-1.5 text-slate-300 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('news_ai')}
+            title="Open live TradingView Economic Calendar in Market News Wire"
+            className="flex items-center gap-1.5 text-slate-300 hover:text-amber-300 shrink-0 cursor-pointer transition-colors"
+          >
             <CalendarOff aria-hidden="true" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>Calendar Not Configured ({selectedPair})</span>
-          </div>
+          </button>
         ) : blackoutCheck.isBlackout ? (
           <div className="flex items-center gap-1.5 text-amber-300 font-medium bg-amber-500/15 px-2.5 py-1 rounded-xl border border-amber-500/30 backdrop-blur-md shrink-0">
             <AlertTriangle aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
