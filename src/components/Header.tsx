@@ -29,6 +29,7 @@ import {
   Info,
   CheckCircle2,
   Radar,
+  HelpCircle,
 } from 'lucide-react';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -58,6 +59,7 @@ export const Header: React.FC = () => {
     clearAllNotifications,
     openCoachForTrade,
     openScoutAlert,
+    openTutorial,
   } = useTrading();
 
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
@@ -486,6 +488,17 @@ export const Header: React.FC = () => {
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={openTutorial}
+              aria-label="Open Quick Start Tutorial"
+              title="Quick Start Guide"
+              className="flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:px-2.5 text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-slate-300 hover:text-amber-200 border border-white/10 hover:border-amber-400/40 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="hidden md:inline font-mono text-[10px]">Guide</span>
+            </button>
 
             <PWAInstallButton />
 

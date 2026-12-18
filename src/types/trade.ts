@@ -3,6 +3,7 @@ import {
   DEFAULT_PUBLIC_NEWS_FEEDS,
   type AiProviderId,
 } from '../lib/config/defaults';
+import { GENERAL_TRADE_PLAN_PRESET } from '../data/tradePlanPresets';
 
 export type DefaultPair = 
   | 'EUR/USD' 
@@ -296,7 +297,15 @@ export interface StrategyAttachment {
 export interface CustomStrategy {
   id: string;
   name: string;
-  category: 'ICT / SMC' | 'Trend Following' | 'Breakout / Momentum' | 'Mean Reversion' | 'Price Action' | 'Custom Playbook' | string;
+  category:
+    | 'General / Multi-Strategy'
+    | 'ICT / SMC'
+    | 'Trend Following'
+    | 'Breakout / Momentum'
+    | 'Mean Reversion'
+    | 'Price Action'
+    | 'Custom Playbook'
+    | string;
   description: string;
   preferredTimeframes: string[];
   minTargetRR: number;
@@ -401,28 +410,7 @@ export interface TradePlanConfig {
   entryRules: string[];
 }
 
-export const DEFAULT_TRADE_PLAN: TradePlanConfig = {
-  planTitle: 'Quantitative ICT / SMC Spec',
-  thesis:
-    'High-probability reversal entries at structured Points of Interest (POI) with HTF bias confluence, liquidity sweeps, and Market Structure Shifts (MSS). Daily risk gates help limit emotional overtrading and enforce daily drawdown caps (educational journal only — not financial advice).',
-  minTargetRR: 2.0,
-  minRiskPercent: 0.5,
-  maxRiskPercent: 1.0,
-  banRevengeTrading: true,
-  enforcePlanInvariance: true,
-  standardNewsBlackoutMin: 15,
-  majorNewsBlackoutMin: 60,
-  entryRules: [
-    'Market is not ranging, and not in a pullback against 4H HTF bias',
-    'Entry POI is a valid FVG / IFVG / Order Block / Flip Zone (Breaker)',
-    'POI is confirmed by S.Z / D.Z confluence and above-average volume',
-    'A liquidity sweep has occurred at/near the POI (prior highs/lows)',
-    'Market Structure Shift (MSS) confirmed on LTF (1m / 5m)',
-    'Setup falls within active Kill Zone window',
-    'No high-impact news blackout active for either currency in pair',
-    'Resulting structural Risk-to-Reward (RR) meets minimum plan target',
-  ],
-};
+export const DEFAULT_TRADE_PLAN: TradePlanConfig = GENERAL_TRADE_PLAN_PRESET;
 
 export interface PreTradingChecklistItem {
   id: string;
@@ -553,6 +541,7 @@ export interface UserSettings {
   preTradingChecklist?: PreTradingChecklistItem[];
   strictPreTradeChecklist?: boolean;
   notificationPreferences?: NotificationPreferences;
+  onboardingCompletedVersion?: number;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
   calendarConfig?: CalendarFeedConfig;
@@ -567,7 +556,7 @@ export const DEFAULT_NEWS_FEEDS: NewsFeedConfigItem[] = DEFAULT_PUBLIC_NEWS_FEED
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   username: 'ODIN TRADER',
   avatar: 'odin-sigil.png',
-  title: 'ICT / SMC Execution Specialist',
+  title: 'Systematic Trader',
   theme: 'infinity-gold',
   layoutDensity: 'default',
   glowBloom: true,

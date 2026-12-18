@@ -451,27 +451,27 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             <ul className="space-y-1.5 text-[11px] leading-relaxed text-slate-300">
               <li className="flex items-start gap-2">
                 <span className="text-amber-400 font-bold">1.</span>
-                <span>Not ranging; aligned with 4H HTF bias</span>
+                <span>Market structure &amp; trend align with HTF bias</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">2.</span>
-                <span>Valid POI: FVG / IFVG / OB / Breaker</span>
+                <span>Entry setup matches your active playbook</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">3.</span>
-                <span>S.Z/D.Z confluence & volume confirmation</span>
+                <span>Zone confluence &amp; volume / momentum confirmation</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">4.</span>
-                <span>Liquidity sweep at/near POI</span>
+                <span>Key level reaction, breakout, or sweep confirmed</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">5.</span>
-                <span>Market Structure Shift (MSS) on LTF (1m/5m)</span>
+                <span>Lower-timeframe entry trigger confirmed</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">6.</span>
-                <span>London Kill Zone (06:00–09:00 UTC)</span>
+                <span>Inside your configured trading session window</span>
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">7.</span>
@@ -479,11 +479,11 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               </li>
               <li className="flex items-start gap-1.5">
                 <span className="text-emerald-400 font-bold">8.</span>
-                <span>Structural Risk-to-Reward ≥ 1:2</span>
+                <span>Risk-to-Reward ≥ 1:{settings.tradePlan?.minTargetRR ?? 2}</span>
               </li>
             </ul>
             <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
-              <span>Risk: 0.5%–1.0% Fixed</span>
+              <span>Risk: {settings.tradePlan?.minRiskPercent ?? 0.5}%–{settings.tradePlan?.maxRiskPercent ?? 1.0}%</span>
               <span className="text-rose-400 font-medium">Max {settings.maxDailyLosses} losses / day</span>
             </div>
           </div>

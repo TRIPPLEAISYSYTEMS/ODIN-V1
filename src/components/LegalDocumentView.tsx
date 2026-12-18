@@ -201,7 +201,7 @@ export const LegalDocumentView: React.FC<LegalDocumentViewProps> = ({ activeDoc 
               <h3 className="text-base font-semibold text-amber-300">1. Risk Disclosure &amp; No Financial Advice</h3>
               <p className="text-xs sm:text-sm text-slate-200">
                 ODIN is strictly a software trade-journaling, rule-checklist, and historical simulation tool. Nothing inside
-                the application—including AI commentary, backtest metrics, or ICT/SMC rule overlays—constitutes investment,
+                the application—including AI commentary, backtest metrics, or strategy rule overlays—constitutes investment,
                 financial, legal, or tax advice. Trading leveraged financial instruments carries substantial risk of loss.
                 No profitability or performance outcome is guaranteed.
               </p>

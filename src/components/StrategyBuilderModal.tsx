@@ -571,11 +571,12 @@ export const StrategyBuilderModal: React.FC = () => {
                   onChange={(e) => setCategory(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs focus:outline-none focus:border-amber-400 font-mono"
                 >
+                  <option value="General / Multi-Strategy">General / Multi-Strategy</option>
                   <option value="Trend Following">Trend Following</option>
                   <option value="Breakout / Momentum">Breakout / Momentum</option>
                   <option value="Mean Reversion">Mean Reversion</option>
                   <option value="Price Action">Price Action & Support/Resistance</option>
-                  <option value="ICT / SMC">ICT / SMC Concepts</option>
+                  <option value="ICT / SMC">ICT / SMC Concepts (Preset)</option>
                   <option value="Custom Playbook">Custom Playbook</option>
                 </select>
               </div>

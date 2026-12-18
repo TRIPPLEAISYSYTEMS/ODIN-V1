@@ -251,7 +251,7 @@ export const JournalView: React.FC = () => {
           </p>
           <p className="text-xs text-slate-400">
             {trades.length === 0
-              ? 'Log your first ICT / SMC setup or import a JSON backup to populate your journal.'
+              ? 'Log your first trade setup or import a JSON backup to populate your journal.'
               : 'Clear or adjust search and filter selections above.'}
           </p>
           {trades.length === 0 && (

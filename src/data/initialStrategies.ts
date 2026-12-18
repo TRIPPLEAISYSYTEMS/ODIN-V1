@@ -2,13 +2,31 @@ import { CustomStrategy } from '../types/trade';
 
 export const INITIAL_STRATEGIES: CustomStrategy[] = [
   {
+    id: 'strat-general',
+    name: 'General Execution Playbook',
+    category: 'General / Multi-Strategy',
+    description: 'Flexible rules-based playbook you can customize for any trading strategy or market.',
+    preferredTimeframes: ['1h', '15m', '5m'],
+    minTargetRR: 2.0,
+    isDefault: true,
+    createdAt: Date.now(),
+    rules: [
+      { id: 'rule-g1', label: 'Higher-timeframe context aligns with trade direction', isRequired: true },
+      { id: 'rule-g2', label: 'Price reaches a predefined level, zone, or setup trigger', isRequired: true },
+      { id: 'rule-g3', label: 'Entry confirmation matches your written strategy rules', isRequired: true },
+      { id: 'rule-g4', label: 'Stop-loss placed at a clear technical invalidation point', isRequired: true },
+      { id: 'rule-g5', label: 'No high-impact news event conflicts with open risk', isRequired: true },
+      { id: 'rule-g6', label: 'Projected Risk-to-Reward Ratio >= 1:2', isRequired: true },
+    ],
+  },
+  {
     id: 'strat-ict-smc',
     name: 'ICT / SMC Precision Playbook',
     category: 'ICT / SMC',
     description: 'Liquidity Sweep, Fair Value Gap (FVG), Order Block mitigation & LTF MSS.',
     preferredTimeframes: ['15m', '5m', '1m'],
     minTargetRR: 2.0,
-    isDefault: true,
+    isDefault: false,
     createdAt: Date.now(),
     rules: [
       { id: 'rule-1', label: 'Aligned with HTF (4H/1H) Bias & Structure', isRequired: true },

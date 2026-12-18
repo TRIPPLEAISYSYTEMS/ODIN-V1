@@ -10,6 +10,7 @@ import { SupabaseAuthModal } from './components/SupabaseAuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { CashFlowModal } from './components/CashFlowModal';
 import { StrategyBuilderModal } from './components/StrategyBuilderModal';
+import { OnboardingTourModal } from './components/OnboardingTourModal';
 import { GoldenConstellationCanvas } from './components/GoldenConstellationCanvas';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -202,6 +203,7 @@ const AppContent: React.FC = () => {
       <SettingsModal isOpen={isSettingsModalOpen} onClose={closeSettingsModal} />
       <CashFlowModal />
       <StrategyBuilderModal />
+      <OnboardingTourModal />
       <QuickCommandModal />
       <OfflineIndicator />
       <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
@@ -353,7 +355,7 @@ const AppContent: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>
             <span aria-hidden="true" className="text-slate-400">·</span>
-            <span>Quantitative ICT / SMC Journal &amp; Execution Framework</span>
+            <span>Quantitative Trading Journal &amp; Execution Framework</span>
             <span aria-hidden="true" className="text-slate-400">·</span>
             <span className="text-slate-300">Analytical software only — not financial advice.</span>
           </div>

@@ -19,6 +19,7 @@ import { EditInstrumentModal } from './EditInstrumentModal';
 import { ImportBackupModal } from './ImportBackupModal';
 import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/IntegrationsSection';
 import type { ImportPreview } from '../lib/importExport';
+import { TRADE_PLAN_PRESETS, type TradePlanPreset } from '../data/tradePlanPresets';
 import {
   formatSessionWindowInTimezone,
   formatUtcHHMMInTimezone,
@@ -383,7 +384,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
 
     updateSettings({
       username: username.trim() || 'TRADER',
-      title: title.trim() || 'ICT Specialist',
+      title: title.trim() || 'Systematic Trader',
       theme,
       layoutDensity,
       glowBloom,
@@ -550,7 +551,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                     setTitle(e.target.value);
                     if (mode === 'page') updateSettings({ title: e.target.value });
                   }}
-                  placeholder="e.g. ICT / SMC Execution Specialist"
+                  placeholder="e.g. Systematic Trader / Swing / Intraday"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white text-xs focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -563,7 +564,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   {username || 'TRADER'}
                 </span>
                 <span className="text-slate-400" aria-hidden="true">·</span>
-                <span className="text-[11px] text-amber-300">{title || 'ICT SPEC'}</span>
+                <span className="text-[11px] text-amber-300">{title || 'SYSTEMATIC TRADER'}</span>
               </div>
             </div>
           </div>
@@ -1199,8 +1200,42 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
 
             {/* Editable Trade Plan Identity & Thesis */}
             <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3 text-xs">
-              <div className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
-                Edit Trade Plan Definition
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
+                  Edit Trade Plan Definition
+                </div>
+                <span className="text-[11px] font-mono text-slate-400">
+                  Apply preset template
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Trade Plan Presets">
+                {TRADE_PLAN_PRESETS.map((preset: TradePlanPreset) => {
+                  const isActivePreset = tradePlanDraft.planTitle === preset.config.planTitle;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.description}
+                      onClick={() => {
+                        const nextPlan: TradePlanConfig = {
+                          ...preset.config,
+                          entryRules: [...preset.config.entryRules],
+                        };
+                        setTradePlanDraft(nextPlan);
+                        if (mode === 'page') updateSettings({ tradePlan: nextPlan });
+                        setDataNotice(`Applied "${preset.name}" trade plan preset.`);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono border transition-colors cursor-pointer whitespace-nowrap ${
+                        isActivePreset
+                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 font-bold'
+                          : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/10 text-slate-300'
+                      }`}
+                    >
+                      {preset.name}
+                    </button>
+                  );
+                })}
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="plan-title-input" className="text-[11px] font-semibold text-slate-300 font-mono">
@@ -1791,7 +1826,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                       if (mode === 'page') updateSettings({ preTradingChecklist: next });
                     }
                   }}
-                  placeholder="Add a pre-trading check (e.g. DXY alignment confirmed)..."
+                  placeholder="Add a pre-trading check (e.g. Risk & news checked)..."
                   className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
                 <button

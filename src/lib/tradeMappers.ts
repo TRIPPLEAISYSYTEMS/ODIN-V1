@@ -313,6 +313,9 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
   if (safe.notificationPreferences !== undefined) {
     preferencesMeta.notificationPreferences = safe.notificationPreferences;
   }
+  if (typeof safe.onboardingCompletedVersion === 'number') {
+    preferencesMeta.onboardingCompletedVersion = safe.onboardingCompletedVersion;
+  }
 
   return {
     user_id: userId,
@@ -438,6 +441,9 @@ export function dbRecordToSettings(row: any): UserSettings {
       : {}),
     ...(prefsMeta.notificationPreferences && typeof prefsMeta.notificationPreferences === 'object'
       ? { notificationPreferences: prefsMeta.notificationPreferences }
+      : {}),
+    ...(typeof prefsMeta.onboardingCompletedVersion === 'number'
+      ? { onboardingCompletedVersion: prefsMeta.onboardingCompletedVersion }
       : {}),
   };
 }

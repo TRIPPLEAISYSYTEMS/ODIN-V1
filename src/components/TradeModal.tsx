@@ -655,7 +655,7 @@ export const TradeModal: React.FC = () => {
           <div className="bg-[#090d14] border border-slate-800 rounded-lg p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-emerald-400" />
-              <span>POI & Strategy Setup Parameters (§4–§5)</span>
+              <span>Setup &amp; Strategy Parameters</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
@@ -675,7 +675,7 @@ export const TradeModal: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Point of Interest (POI)</label>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Entry Setup / POI</label>
                 <select
                   value={poiType}
                   onChange={(e) => setPoiType(e.target.value as POIType)}
@@ -684,45 +684,45 @@ export const TradeModal: React.FC = () => {
                   <option value="Order Block">Order Block (OB)</option>
                   <option value="FVG">Fair Value Gap (FVG)</option>
                   <option value="IFVG">Inverse FVG (IFVG)</option>
-                  <option value="Flip Zone / Breaker">Flip Zone / Breaker Block</option>
+                  <option value="Flip Zone / Breaker">Flip Zone / Breaker</option>
                   <option value="Supply / Demand Zone">Supply / Demand Zone</option>
-                  <option value="Liquidity Pool">Liquidity Pool Sweep</option>
+                  <option value="Liquidity Pool">Key Level / Liquidity Sweep</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Zone (§4)</label>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Entry Zone</label>
                 <select
                   value={zone}
                   onChange={(e) => setZone(e.target.value as ZoneType)}
                   className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-mono"
                 >
-                  <option value="Discount">Discount Zone (&lt;50% Equilibrium)</option>
-                  <option value="Premium">Premium Zone (&gt;50% Equilibrium)</option>
+                  <option value="Discount">Discount / Lower Range (&lt;50%)</option>
+                  <option value="Premium">Premium / Upper Range (&gt;50%)</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">HTF 4H Bias (§4)</label>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">HTF Bias</label>
                 <select
                   value={htfBias}
                   onChange={(e) => setHtfBias(e.target.value as HTFBias)}
                   className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-mono"
                 >
-                  <option value="Bullish">Bullish (Only Buys in Discount)</option>
-                  <option value="Bearish">Bearish (Only Sells in Premium)</option>
+                  <option value="Bullish">Bullish (Long Bias)</option>
+                  <option value="Bearish">Bearish (Short Bias)</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">LTF Trigger (§3)</label>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">LTF Trigger</label>
                 <select
                   value={timeframeLTF}
                   onChange={(e) => setTimeframeLTF(e.target.value as '1m' | '5m')}
                   className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer font-mono"
                 >
-                  <option value="1m">1m (LTF Entry Trigger / MSS)</option>
-                  <option value="5m">5m (LTF Entry Trigger / MSS)</option>
+                  <option value="1m">1m (LTF Entry Trigger)</option>
+                  <option value="5m">5m (LTF Entry Trigger)</option>
                 </select>
               </div>
             </div>
@@ -920,7 +920,7 @@ export const TradeModal: React.FC = () => {
                   onChange={(e) => setRules({ ...rules, notRangingAlignedHTF: e.target.checked })}
                   className="mt-0.5 rounded text-emerald-500 focus:ring-0"
                 />
-                <span>Market is trending, aligned with 4H HTF bias (not ranging or counter-trend)</span>
+                <span>Market structure &amp; trend align with higher-timeframe bias</span>
               </label>
 
               <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
@@ -930,7 +930,7 @@ export const TradeModal: React.FC = () => {
                   onChange={(e) => setRules({ ...rules, validPOI: e.target.checked })}
                   className="mt-0.5 rounded text-emerald-500 focus:ring-0"
                 />
-                <span>Entry POI is a valid FVG / IFVG / Order Block / Flip Breaker</span>
+                <span>Entry setup matches a valid playbook zone or pattern</span>
               </label>
 
               <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
@@ -940,7 +940,7 @@ export const TradeModal: React.FC = () => {
                   onChange={(e) => setRules({ ...rules, volumeAndZoneConfirmation: e.target.checked })}
                   className="mt-0.5 rounded text-emerald-500 focus:ring-0"
                 />
-                <span>POI is confirmed by S.Z / D.Z confluence & above-average volume</span>
+                <span>Zone confluence &amp; volume / momentum confirmation present</span>
               </label>
 
               <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
@@ -950,7 +950,7 @@ export const TradeModal: React.FC = () => {
                   onChange={(e) => setRules({ ...rules, liquiditySweep: e.target.checked })}
                   className="mt-0.5 rounded text-emerald-500 focus:ring-0"
                 />
-                <span>A liquidity sweep has occurred at or near the POI</span>
+                <span>Key level reaction, breakout, or liquidity sweep confirmed</span>
               </label>
 
               <label className="flex items-start gap-2 p-2 rounded bg-[#141d2e]/60 hover:bg-[#141d2e] cursor-pointer transition-colors">
@@ -960,7 +960,7 @@ export const TradeModal: React.FC = () => {
                   onChange={(e) => setRules({ ...rules, mssConfirmed: e.target.checked })}
                   className="mt-0.5 rounded text-emerald-500 focus:ring-0"
                 />
-                <span>Market Structure Shift (MSS) confirmed on LTF (1m / 5m)</span>
+                <span>Lower-timeframe entry trigger confirmed per playbook</span>
               </label>
 
               <label className="flex items-start gap-2 p-2 rounded bg-[#0c1320] border border-white/5 text-slate-400">
@@ -1107,8 +1107,8 @@ export const TradeModal: React.FC = () => {
                   onChange={(e) => setNewImageLabel(e.target.value as TradeScreenshot['label'])}
                   className="w-full bg-[#141d2e] border border-slate-700 rounded px-2 py-1.5 text-slate-200 text-xs cursor-pointer"
                 >
-                  <option value="LTF Entry / MSS (1m/5m)">LTF Entry / MSS (1m/5m)</option>
-                  <option value="MTF POI (1H/15m)">MTF POI (1H/15m)</option>
+                  <option value="LTF Entry / MSS (1m/5m)">LTF Entry Trigger (1m/5m)</option>
+                  <option value="MTF POI (1H/15m)">MTF Setup Zone (1H/15m)</option>
                   <option value="HTF Bias (4H)">HTF Bias (4H)</option>
                   <option value="Outcome / Exit">Outcome / Exit</option>
                   <option value="General">General Markup / Strategy</option>
@@ -1155,7 +1155,7 @@ export const TradeModal: React.FC = () => {
                   type="text"
                   value={lessonsLearned}
                   onChange={(e) => setLessonsLearned(e.target.value)}
-                  placeholder="e.g. Waiting for the London sweep prevented an early stop-out."
+                  placeholder="e.g. Waiting for confirmation prevented an early stop-out."
                   className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 text-xs"
                 />
               </div>
@@ -1167,7 +1167,7 @@ export const TradeModal: React.FC = () => {
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Describe setup confluence, Asian range sweep, displacement candle quality, liquidity targets..."
+                placeholder="Describe setup context, confirmation trigger quality, key levels, and target rationale..."
                 className="w-full bg-[#141d2e] border border-slate-700 rounded p-2 text-slate-200 focus:outline-none focus:border-emerald-500 text-xs"
               />
             </div>

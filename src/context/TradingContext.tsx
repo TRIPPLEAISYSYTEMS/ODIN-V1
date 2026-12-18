@@ -34,6 +34,17 @@ import { formatSessionWindowInTimezone, NAIROBI_TIMEZONE } from '../lib/tradingD
 import { ALL_SEEDED_TRADES } from '../data/initialTrades';
 import { INITIAL_ACCOUNTS } from '../data/initialAccounts';
 import { INITIAL_STRATEGIES } from '../data/initialStrategies';
+import {
+  buildUserScopedAccountId,
+  isRlsPolicyViolationError,
+  remapSharedStarterAccountsForUser,
+} from '../lib/accountIdScoping';
+import {
+  TUTORIAL_VERSION,
+  readTutorialCompletion,
+  shouldAutoShowTutorial,
+  writeTutorialCompletion,
+} from '../lib/tutorialState';
 import * as supabaseMod from '../lib/supabase';
 import { DEFAULT_AI_MODELS } from '../lib/config/defaults';
 
@@ -254,6 +265,10 @@ interface TradingContextType {
   requestedSettingsTab: string | null;
   openSettingsSection: (tab: string) => void;
   clearRequestedSettingsTab: () => void;
+  isTutorialOpen: boolean;
+  openTutorial: () => void;
+  closeTutorial: (options?: { markCompleted?: boolean; skipped?: boolean }) => void;
+  completeTutorial: () => void;
 
   // Credentials Vault & Integrations (Cloud Server Vault + Local WebCrypto Vault)
   isCloudVaultMode: boolean;
@@ -929,7 +944,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       const stored = localStorage.getItem(STORAGE_KEY_ACTIVE_STRAT_ID);
       if (stored && strategies.some((s) => s.id === stored)) return stored;
     } catch {}
-    return strategies[0]?.id || 'strat-ict-smc';
+    return strategies[0]?.id || 'strat-general';
   });
 
   const activeStrategy = useMemo(() => {
@@ -983,7 +998,37 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     return getAccountCurrentBalance(activeAccount, trades);
   }, [activeAccount, trades]);
 
-  const syncAccountToCloud = (account: TradingAccount) => {
+  const applyAccountScopeRemap = (
+    userId: string,
+    ownedCloudAccountIds: ReadonlySet<string>,
+    forceAccountIds?: ReadonlySet<string>
+  ) => {
+    const result = remapSharedStarterAccountsForUser({
+      accounts: rawAccountsRef.current,
+      trades: tradesRef.current,
+      activeAccountId: activeAccountIdRef.current,
+      userId,
+      ownedCloudAccountIds,
+      forceAccountIds,
+    });
+    if (!result.didRemap) return result;
+
+    commitAccounts(result.accounts);
+    commitTrades(result.trades);
+    if (result.activeAccountId !== activeAccountIdRef.current) {
+      activeAccountIdRef.current = result.activeAccountId;
+      setActiveAccountId(result.activeAccountId);
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(result.accounts));
+      localStorage.setItem(STORAGE_KEY_ACTIVE_ACC_ID, result.activeAccountId);
+      localStorage.setItem(STORAGE_KEY_TRADES, JSON.stringify(sanitizeTradesForLocalStorage(result.trades)));
+    } catch {}
+    void saveTradesBatchToIDB(result.trades);
+    return result;
+  };
+
+  const syncAccountToCloud = (account: TradingAccount, retriedWithScope = false) => {
     const activeUser = userRef.current;
     if (!activeUser || !supabaseMod.isSupabaseConfigured || !supabaseMod.supabase) return;
     Promise.resolve(
@@ -992,7 +1037,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         .upsert(accountToDbRecord(account, activeUser.id), { onConflict: 'id' })
     )
       .then((res: any) => {
-        if (res?.error) reportCloudSyncError('Error syncing account to Supabase', res.error);
+        if (!res?.error) return;
+        if (!retriedWithScope && isRlsPolicyViolationError(res.error)) {
+          const remapped = applyAccountScopeRemap(
+            activeUser.id,
+            new Set<string>(),
+            new Set<string>([account.id])
+          );
+          const nextAccId = remapped.idMap[account.id];
+          const nextAcc = remapped.accounts.find((a) => a.id === nextAccId);
+          if (nextAcc) {
+            syncAccountToCloud(nextAcc, true);
+            return;
+          }
+        }
+        reportCloudSyncError('Error syncing account to Supabase', res.error);
       })
       .catch((err) => reportCloudSyncError('Error syncing account to Supabase', err));
   };
@@ -1262,9 +1321,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const createAccount = (data: Omit<TradingAccount, 'id' | 'createdAt' | 'updatedAt' | 'transactions'>): TradingAccount => {
     const now = Date.now();
+    const rawId = `acc-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+    const activeUser = userRef.current;
+    const scopedId = activeUser?.id ? buildUserScopedAccountId(rawId, activeUser.id) : rawId;
     const newAccount: TradingAccount = {
       ...data,
-      id: `acc-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+      id: scopedId,
       transactions: [],
       createdAt: now,
       updatedAt: now,
@@ -2452,7 +2514,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
         }
         const activeCloudAccs = filterOutDeleted(cloudAccountsRaw, tombstones.accounts);
-        const localAccs = filterOutDeleted(rawAccountsRef.current, tombstones.accounts);
+        const ownedCloudAccIds = new Set<string>(activeCloudAccs.map((ca) => String(ca.id)));
+        const remapped = applyAccountScopeRemap(userId, ownedCloudAccIds);
+        const localAccs = filterOutDeleted(remapped.accounts, tombstones.accounts);
         const mergedAccounts = mergeByUpdatedAt(localAccs, activeCloudAccs);
         if (mergedAccounts.length > 0) {
           commitAccounts(mergedAccounts);
@@ -2472,7 +2536,32 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
               accountsToPush.map((a) => accountToDbRecord(a, userId)),
               { onConflict: 'id' }
             )
-          ).catch(() => {});
+          )
+            .then((upsertRes: any) => {
+              if (!upsertRes?.error) return;
+              if (isRlsPolicyViolationError(upsertRes.error)) {
+                const retryIds = new Set(accountsToPush.map((a) => a.id));
+                const retryRemap = applyAccountScopeRemap(userId, new Set<string>(), retryIds);
+                const retryAccounts = accountsToPush
+                  .map((a) => retryRemap.accounts.find((ra) => ra.id === (retryRemap.idMap[a.id] || a.id)))
+                  .filter((x): x is TradingAccount => Boolean(x));
+                if (retryAccounts.length > 0) {
+                  Promise.resolve(
+                    supabase.from('trading_accounts').upsert(
+                      retryAccounts.map((a) => accountToDbRecord(a, userId)),
+                      { onConflict: 'id' }
+                    )
+                  )
+                    .then((r2: any) => {
+                      if (r2?.error) reportCloudSyncError('Error syncing account to Supabase', r2.error);
+                    })
+                    .catch((err2) => reportCloudSyncError('Error syncing account to Supabase', err2));
+                  return;
+                }
+              }
+              reportCloudSyncError('Error syncing account to Supabase', upsertRes.error);
+            })
+            .catch((err) => reportCloudSyncError('Error syncing account to Supabase', err));
         }
       }
 
@@ -2610,9 +2699,29 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (error) throw error;
 
       if (rawAccountsRef.current.length > 0) {
-        const accRecords = rawAccountsRef.current.map((a) => accountToDbRecord(a, user.id));
+        const localIds = new Set(rawAccountsRef.current.map((a) => a.id));
+        const accRes = await supabase
+          .from('trading_accounts')
+          .select('id')
+          .eq('user_id', user.id);
+        const ownedCloudAccIds = new Set<string>(
+          Array.isArray(accRes?.data) ? accRes.data.map((r: any) => String(r.id)) : []
+        );
+        const remapped = applyAccountScopeRemap(user.id, ownedCloudAccIds);
+        const accList = remapped.didRemap ? remapped.accounts : rawAccountsRef.current;
+        const accRecords = accList.map((a) => accountToDbRecord(a, user.id));
         const accUpsert = await supabase.from('trading_accounts').upsert(accRecords, { onConflict: 'id' });
-        if (accUpsert?.error) throw accUpsert.error;
+        if (accUpsert?.error) {
+          if (isRlsPolicyViolationError(accUpsert.error)) {
+            const retryRemap = applyAccountScopeRemap(user.id, new Set<string>(), localIds);
+            const retryUpsert = await supabase
+              .from('trading_accounts')
+              .upsert(retryRemap.accounts.map((a) => accountToDbRecord(a, user.id)), { onConflict: 'id' });
+            if (retryUpsert?.error) throw retryUpsert.error;
+          } else {
+            throw accUpsert.error;
+          }
+        }
       }
 
       if (strategiesRef.current.length > 0) {
@@ -2850,6 +2959,42 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (supabaseMod.isSupabaseConfigured && !user) return;
     void refreshCalendar(settingsRef.current);
   }, [isAuthChecking, user, supabaseReadyRev]);
+
+  // First-time user onboarding tutorial modal state
+  const [isTutorialOpen, setIsTutorialOpen] = useState(false);
+  const autoCheckedTutorialUserRef = useRef<string | null>(null);
+
+  const openTutorial = useCallback(() => {
+    setIsTutorialOpen(true);
+  }, []);
+
+  const closeTutorial = useCallback((options?: { markCompleted?: boolean; skipped?: boolean }) => {
+    setIsTutorialOpen(false);
+    if (options?.markCompleted !== false) {
+      const uid = userRef.current?.id ?? null;
+      writeTutorialCompletion(uid, { skipped: options?.skipped });
+      if (Number(settingsRef.current.onboardingCompletedVersion || 0) < TUTORIAL_VERSION) {
+        updateSettings({ onboardingCompletedVersion: TUTORIAL_VERSION });
+      }
+    }
+  }, []);
+
+  const completeTutorial = useCallback(() => {
+    closeTutorial({ markCompleted: true, skipped: false });
+  }, [closeTutorial]);
+
+  useEffect(() => {
+    if (isAuthChecking) return;
+    if (!user?.id) return;
+    if (autoCheckedTutorialUserRef.current === user.id) return;
+    autoCheckedTutorialUserRef.current = user.id;
+
+    const localCompletion = readTutorialCompletion(user.id);
+    const cloudVersion = Number(settingsRef.current.onboardingCompletedVersion || 0);
+    if (shouldAutoShowTutorial(localCompletion, TUTORIAL_VERSION) && cloudVersion < TUTORIAL_VERSION) {
+      setIsTutorialOpen(true);
+    }
+  }, [isAuthChecking, user?.id]);
 
   const [pendingConfirm, setPendingConfirm] = useState<{
     title: string;
@@ -4606,6 +4751,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         requestedSettingsTab,
         openSettingsSection,
         clearRequestedSettingsTab,
+        isTutorialOpen,
+        openTutorial,
+        closeTutorial,
+        completeTutorial,
         isCloudVaultMode,
         secretsMetadata,
         hasMarketDataConfigured,
