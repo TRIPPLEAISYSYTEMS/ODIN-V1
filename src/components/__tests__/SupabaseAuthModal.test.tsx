@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-libra
 const { authState } = vi.hoisted(() => ({
   authState: {
     configured: true,
+    embedded: true,
     session: null as any,
     signInWithOAuth: vi.fn(),
     exchangeCodeForSession: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('../../lib/supabase', () => ({
   },
   getAuthCallbackUrl: () => 'https://example.com/',
   getOAuthCallbackUrl: () => 'https://example.com/auth-callback.html',
-  isEmbeddedIframe: () => true,
+  isEmbeddedIframe: () => authState.embedded,
   initSupabaseRuntime: vi.fn(async () => ({ configured: true, url: 'https://proj.supabase.co' })),
   subscribeSupabaseConfig: vi.fn(() => () => {}),
 }));
@@ -80,6 +81,7 @@ describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
   beforeEach(() => {
     localStorage.clear();
     authState.configured = true;
+    authState.embedded = true;
     authState.session = null;
     authState.signInWithOAuth.mockReset();
     authState.exchangeCodeForSession.mockReset();
@@ -173,6 +175,57 @@ describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
       expect(authState.exchangeCodeForSession).toHaveBeenCalledWith('pkce-code-123', { flowId: 'flow-xyz' });
     });
     expect(screen.getByText(/Signed in with Google successfully/i)).toBeDefined();
+  });
+
+  it('uses standard full-page redirect (no popup window) when running outside an iframe', async () => {
+    authState.embedded = false;
+    const openSpy = vi.spyOn(window, 'open');
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign: assignMock },
+    });
+
+    try {
+      authState.signInWithOAuth.mockResolvedValue({
+        data: {
+          provider: 'google',
+          url: 'https://proj.supabase.co/auth/v1/authorize?provider=google',
+        },
+        error: null,
+      });
+
+      render(
+        <TradingProvider>
+          <SupabaseAuthModal isOpen={true} onClose={vi.fn()} />
+        </TradingProvider>
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Continue with Google/i }));
+
+      await waitFor(() => {
+        expect(authState.signInWithOAuth).toHaveBeenCalledWith({
+          provider: 'google',
+          options: {
+            redirectTo: 'https://example.com/',
+            skipBrowserRedirect: true,
+            queryParams: {
+              access_type: 'offline',
+              prompt: 'select_account',
+            },
+          },
+        });
+      });
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(assignMock).toHaveBeenCalledWith('https://proj.supabase.co/auth/v1/authorize?provider=google');
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      });
+    }
   });
 
   it('supports Email + Password sign in and passwordless Email Code (OTP) verification', async () => {

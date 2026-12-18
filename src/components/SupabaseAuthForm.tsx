@@ -118,7 +118,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [popupAuthFallbackUrl, setPopupAuthFallbackUrl] = useState<string | null>(null);
 
-  const [showSetupGuide, setShowSetupGuide] = useState(variant === 'page');
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [copiedCallback, setCopiedCallback] = useState(false);
 
   const popupRef = useRef<Window | null>(null);
@@ -226,6 +226,38 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
 
     const embedded = typeof isEmbeddedIframeFn === 'function' ? isEmbeddedIframeFn() : false;
 
+    // Regular standalone browser / live site (!embedded): use standard full-page OAuth redirect (no popup window)
+    if (!embedded) {
+      try {
+        const { data, error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: emailCallbackUrl,
+            skipBrowserRedirect: true,
+            queryParams: {
+              access_type: 'offline',
+              prompt: 'select_account',
+            },
+          },
+        });
+        if (error) throw error;
+        const authUrl = data?.url;
+        if (!authUrl || !authUrl.startsWith('https://')) {
+          throw new Error('Supabase did not return a valid HTTPS Google authorization URL.');
+        }
+        if (typeof window !== 'undefined') {
+          window.location.assign(authUrl);
+          return;
+        }
+      } catch (err: any) {
+        setIsGoogleLoading(false);
+        setErrorMessage(err?.message || 'Unable to start Google sign-in.');
+      }
+      return;
+    }
+
+    // Embedded iframe preview fallback: Google blocks iframe rendering (X-Frame-Options: DENY),
+    // so open OAuth in a dedicated popup/tab and return via auth-callback.html.
     const popup =
       typeof window !== 'undefined' && typeof window.open === 'function'
         ? window.open(
@@ -260,10 +292,6 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       }
 
       if (!popup || popup.closed) {
-        if (!embedded && typeof window !== 'undefined') {
-          window.location.assign(authUrl);
-          return;
-        }
         setPopupAuthFallbackUrl(authUrl);
         throw new Error(
           'Popup window was blocked by your browser. Tap "Open Google Sign-In in New Tab" below or allow popups for this site.'
