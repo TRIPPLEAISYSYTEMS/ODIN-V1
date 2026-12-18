@@ -41,6 +41,7 @@ export const DashboardView: React.FC = () => {
     addManualNewsEvent,
     removeManualNewsEvent,
     openSettingsSection,
+    settings,
   } = useTrading();
 
   const [viewMode, setViewMode] = useState<DashboardViewMode>('ALL');
@@ -104,7 +105,7 @@ export const DashboardView: React.FC = () => {
             <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
             <div className="min-w-0">
               <span className="font-bold text-rose-400 uppercase tracking-wide block">
-                Hard Gate Triggered: 3 Losses Today
+                Hard Gate Triggered: {settings.maxDailyLosses} Losses Today
               </span>
               <p className="text-rose-300/80 text-[11px] mt-0.5">
                 Session trading suspended to prevent revenge trading.
@@ -274,11 +275,13 @@ export const DashboardView: React.FC = () => {
 
         <div className="glass-tile rounded-xl p-2.5 min-w-0">
           <span className="text-[10px] font-semibold text-slate-400 uppercase block truncate">Today&apos;s Limits</span>
-          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-white mt-0.5">{metrics.todayTradesCount}/5 Trades</div>
+          <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-white mt-0.5">
+            {metrics.todayTradesCount}/{settings.maxDailyTrades} Trades
+          </div>
           <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex justify-between gap-1 tabular-nums">
             <span>Losses:</span>
-            <span className={metrics.todayLossCount >= 3 ? 'text-rose-400 font-bold' : 'text-slate-300'}>
-              {metrics.todayLossCount}/3
+            <span className={metrics.todayLossCount >= settings.maxDailyLosses ? 'text-rose-400 font-bold' : 'text-slate-300'}>
+              {metrics.todayLossCount}/{settings.maxDailyLosses}
             </span>
           </div>
         </div>

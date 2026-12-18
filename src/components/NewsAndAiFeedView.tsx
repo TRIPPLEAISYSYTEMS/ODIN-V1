@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTrading } from '../context/TradingContext';
-import { getAuthHeadersAsync } from '../lib/aiClient';
+import { fetchNewsWire, WireNewsItem } from '../lib/newsWireClient';
 import {
   RefreshCw,
   ExternalLink,
@@ -11,16 +11,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
-export interface WireNewsItem {
-  id: string;
-  title: string;
-  summary: string;
-  publisher: string;
-  url: string;
-  publishedAt: string;
-  impact: 'HIGH' | 'MEDIUM';
-  affectedAssets: string[];
-}
+export type { WireNewsItem };
 
 function formatUtcTimestamp(isoOrDate?: string): string {
   if (!isoOrDate) return '—';
@@ -44,52 +35,38 @@ export const NewsAndAiFeedView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [wireError, setWireError] = useState<string | null>(null);
   const [lastSynced, setLastSynced] = useState<string>('Pending');
+  const [streamSource, setStreamSource] = useState<'backend' | 'rss2json' | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedAssetFilter, setSelectedAssetFilter] = useState<string>('ALL');
   const [selectedImpactFilter, setSelectedImpactFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM'>('ALL');
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
 
-  const fetchWire = useCallback(async () => {
-    setIsLoading(true);
-    setWireError(null);
-    try {
-      const authHeaders = await getAuthHeadersAsync();
-      const headers: Record<string, string> = { ...authHeaders };
-      if (Array.isArray(settings?.newsFeeds) && settings.newsFeeds.length > 0) {
-        const validFeeds = settings.newsFeeds
-          .filter((f) => typeof f?.url === 'string' && f.url.trim().startsWith('https://'))
-          .slice(0, 10)
-          .map((f) => ({
-            name: typeof f.name === 'string' && f.name.trim() ? f.name.trim() : 'Custom RSS Feed',
-            url: f.url.trim(),
-          }));
-        if (validFeeds.length > 0) {
-          headers['x-news-feeds'] = JSON.stringify(validFeeds);
-        }
+  const fetchWire = useCallback(
+    async (forceRefresh: boolean = false) => {
+      setIsLoading(true);
+      setWireError(null);
+      try {
+        const result = await fetchNewsWire(settings?.newsFeeds, { forceRefresh });
+        setItems(result.items);
+        setStreamSource(result.source);
+        setLastSynced(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      } catch (err: any) {
+        setWireError(err?.message || 'Failed to fetch live financial news wire.');
+      } finally {
+        setIsLoading(false);
       }
-      const res = await fetch('/api/news/wire', { headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || `News stream error (HTTP ${res.status})`);
-      }
-      const incoming = Array.isArray(data.items) ? (data.items as WireNewsItem[]) : [];
-      setItems(incoming);
-      setLastSynced(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    } catch (err: any) {
-      setWireError(err?.message || 'Failed to fetch live financial news wire.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [settings?.newsFeeds]);
+    },
+    [settings?.newsFeeds]
+  );
 
   useEffect(() => {
-    fetchWire();
+    void fetchWire(false);
   }, [fetchWire]);
 
   useEffect(() => {
     if (!autoRefresh) return;
     const timer = setInterval(() => {
-      fetchWire();
+      void fetchWire(false);
     }, 60_000);
     return () => clearInterval(timer);
   }, [autoRefresh, fetchWire]);
@@ -146,7 +123,7 @@ export const NewsAndAiFeedView: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <h1 className="text-xl font-bold text-white tracking-tight">Market News Wire</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono">
-            <span>Public Financial Stream</span>
+            <span>{streamSource === 'rss2json' ? 'Direct RSS Stream' : 'Public Financial Stream'}</span>
             <span aria-hidden="true">·</span>
             <span>{items.length} headline(s)</span>
             <span aria-hidden="true">·</span>
@@ -175,7 +152,7 @@ export const NewsAndAiFeedView: React.FC = () => {
 
           <button
             type="button"
-            onClick={fetchWire}
+            onClick={() => void fetchWire(true)}
             disabled={isLoading}
             className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-lg flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
           >
@@ -259,7 +236,7 @@ export const NewsAndAiFeedView: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={fetchWire}
+                onClick={() => void fetchWire(true)}
                 className="px-3 py-1 bg-red-900/70 hover:bg-red-800 text-white rounded-md font-semibold cursor-pointer"
               >
                 Retry
@@ -286,7 +263,7 @@ export const NewsAndAiFeedView: React.FC = () => {
                   setSearchQuery('');
                   setSelectedAssetFilter('ALL');
                   setSelectedImpactFilter('ALL');
-                  if (items.length === 0) fetchWire();
+                  if (items.length === 0) void fetchWire(true);
                 }}
                 className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold rounded-lg cursor-pointer"
               >

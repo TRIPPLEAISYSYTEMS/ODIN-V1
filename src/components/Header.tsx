@@ -529,7 +529,11 @@ export const Header: React.FC = () => {
               onClick={() => openCreateTradeModal()}
               disabled={metrics.isDailyLossCapTripped}
               aria-label="Log New Trade Setup"
-              title={metrics.isDailyLossCapTripped ? 'Hard Gate: 3 losses reached today.' : 'Log new setup (Alt+N)'}
+              title={
+                metrics.isDailyLossCapTripped
+                  ? `Hard Gate: ${settings.maxDailyLosses} losses reached today.`
+                  : 'Log new setup (Alt+N)'
+              }
               className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 metrics.isDailyLossCapTripped
                   ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'

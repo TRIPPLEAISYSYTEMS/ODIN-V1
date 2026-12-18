@@ -154,14 +154,42 @@ export function getTradingDayKeyFromDate(
   return getTradingDayKey(iso.slice(0, 10), iso.slice(11, 16), rolloverHourUTC, timezone);
 }
 
+export const NAIROBI_TIMEZONE = 'Africa/Nairobi';
+
+export function getShortTimezoneLabel(
+  timezone: string = NAIROBI_TIMEZONE,
+  referenceDate: Date = new Date()
+): string {
+  const tz = (timezone || NAIROBI_TIMEZONE).trim();
+  if (tz === 'Africa/Nairobi') return 'EAT';
+  if (tz === 'UTC' || tz === 'Etc/UTC') return 'UTC';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      timeZoneName: 'short',
+    }).formatToParts(referenceDate);
+    return parts.find((p) => p.type === 'timeZoneName')?.value || tz;
+  } catch {
+    return tz;
+  }
+}
+
 /**
- * Formats a Date into HH:MM:SS + short zone label for any configured IANA timezone.
+ * Formats a Date into HH:MM:SS + zone labels for any configured IANA timezone.
  */
 export function formatClockInTimezone(
   dateObj: Date = new Date(),
-  timezone: string = 'Africa/Nairobi'
-): { hours: string; minutes: string; seconds: string; timeStr: string; timezoneLabel: string } {
-  const tz = timezone || 'Africa/Nairobi';
+  timezone: string = NAIROBI_TIMEZONE
+): {
+  hours: string;
+  minutes: string;
+  seconds: string;
+  timeStr: string;
+  fullTimeStr: string;
+  timezoneLabel: string;
+  shortLabel: string;
+} {
+  const tz = timezone || NAIROBI_TIMEZONE;
   try {
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: tz,
@@ -170,7 +198,8 @@ export function formatClockInTimezone(
       second: '2-digit',
       hour12: false,
     }).formatToParts(dateObj);
-    const hours = parts.find((p) => p.type === 'hour')?.value || '00';
+    const rawHours = parts.find((p) => p.type === 'hour')?.value || '00';
+    const hours = rawHours === '24' ? '00' : rawHours;
     const minutes = parts.find((p) => p.type === 'minute')?.value || '00';
     const seconds = parts.find((p) => p.type === 'second')?.value || '00';
     return {
@@ -178,12 +207,57 @@ export function formatClockInTimezone(
       minutes,
       seconds,
       timeStr: `${hours}:${minutes}`,
+      fullTimeStr: `${hours}:${minutes}:${seconds}`,
       timezoneLabel: tz,
+      shortLabel: getShortTimezoneLabel(tz, dateObj),
     };
   } catch {
     const hours = String(dateObj.getUTCHours()).padStart(2, '0');
     const minutes = String(dateObj.getUTCMinutes()).padStart(2, '0');
     const seconds = String(dateObj.getUTCSeconds()).padStart(2, '0');
-    return { hours, minutes, seconds, timeStr: `${hours}:${minutes}`, timezoneLabel: 'UTC' };
+    return {
+      hours,
+      minutes,
+      seconds,
+      timeStr: `${hours}:${minutes}`,
+      fullTimeStr: `${hours}:${minutes}:${seconds}`,
+      timezoneLabel: 'UTC',
+      shortLabel: 'UTC',
+    };
   }
+}
+
+/**
+ * Converts a HH:MM UTC time-of-day string to HH:MM in the target IANA timezone.
+ */
+export function formatUtcHHMMInTimezone(
+  hhmmUTC: string,
+  timezone: string = NAIROBI_TIMEZONE,
+  referenceDate: Date = new Date()
+): string {
+  const cleaned = (hhmmUTC || '').trim();
+  if (!TIME_REGEX.test(cleaned)) return cleaned;
+  const [hStr, mStr] = cleaned.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  const utcDate = new Date(
+    Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), referenceDate.getUTCDate(), h, m, 0)
+  );
+  return formatClockInTimezone(utcDate, timezone).timeStr;
+}
+
+/**
+ * Formats a UTC session window [startUTC, endUTC] in the target IANA timezone (e.g. "09:00–12:00 EAT").
+ */
+export function formatSessionWindowInTimezone(
+  startUTC: string,
+  endUTC: string,
+  timezone: string = NAIROBI_TIMEZONE,
+  referenceDate: Date = new Date()
+): string {
+  const tz = timezone || NAIROBI_TIMEZONE;
+  const startLocal = formatUtcHHMMInTimezone(startUTC || '06:00', tz, referenceDate);
+  const endLocal = formatUtcHHMMInTimezone(endUTC || '09:00', tz, referenceDate);
+  const shortLabel = getShortTimezoneLabel(tz, referenceDate);
+  return `${startLocal}–${endLocal} ${shortLabel}`;
 }

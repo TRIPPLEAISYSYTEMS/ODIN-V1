@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { DEFAULT_TRADE_PLAN, Pair } from '../types/trade';
 import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
+import { formatSessionWindowInTimezone, NAIROBI_TIMEZONE } from '../lib/tradingDay';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -418,11 +419,11 @@ export const RiskRulesHub: React.FC = () => {
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
                 <strong className="text-amber-400">
-                  {settings.sessionStartUTC}–{settings.sessionEndUTC} UTC
+                  {formatSessionWindowInTimezone(settings.sessionStartUTC, settings.sessionEndUTC, NAIROBI_TIMEZONE)}
                 </strong>{' '}
-                (Display timezone: <span className="text-slate-200 font-mono">{settings.timezone || 'Africa/Nairobi'}</span>).
+                (Nairobi time · Africa/Nairobi).
                 {settings.enableNYSession
-                  ? ` NY Session also active (${settings.nySessionStartUTC}–${settings.nySessionEndUTC} UTC).`
+                  ? ` NY Session also active (${formatSessionWindowInTimezone(settings.nySessionStartUTC, settings.nySessionEndUTC, NAIROBI_TIMEZONE)}).`
                   : ' Single primary kill zone enforced.'}
               </p>
             </div>

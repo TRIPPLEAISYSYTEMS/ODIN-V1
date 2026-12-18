@@ -579,6 +579,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   maxDailyTrades: 5,
   minConfluenceRequired: 7,
   primaryTimeframe: '15m',
+  timezone: 'Africa/Nairobi',
   tradePlan: DEFAULT_TRADE_PLAN,
   preTradingChecklist: DEFAULT_PRE_TRADING_CHECKLIST,
   strictPreTradeChecklist: false,

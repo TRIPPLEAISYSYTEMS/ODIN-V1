@@ -13,12 +13,17 @@ import {
   NotificationPreferences,
 } from '../types/trade';
 import { useInstruments } from '../lib/instruments/useInstruments';
-import { Instrument } from '../lib/instruments/registry';
+import { AssetClass, Instrument, getDefaultTemplateByAssetClass } from '../lib/instruments/registry';
 import { PairManager } from './PairManager';
 import { EditInstrumentModal } from './EditInstrumentModal';
 import { ImportBackupModal } from './ImportBackupModal';
 import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/IntegrationsSection';
 import type { ImportPreview } from '../lib/importExport';
+import {
+  formatSessionWindowInTimezone,
+  formatUtcHHMMInTimezone,
+  NAIROBI_TIMEZONE,
+} from '../lib/tradingDay';
 import {
   User,
   Palette,
@@ -160,7 +165,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     triggerTestNotification,
   } = useTrading();
 
-  const { activeInstruments, archiveInstrument } = useInstruments();
+  const { activeInstruments, allInstruments, addInstrument, restoreInstrument, archiveInstrument } = useInstruments();
   const [isPairManagerOpen, setIsPairManagerOpen] = useState(false);
   const [editingInstrument, setEditingInstrument] = useState<Instrument | null>(null);
   const [pendingImport, setPendingImport] = useState<{ file: File; preview: ImportPreview } | null>(null);
@@ -197,8 +202,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   const [timezone, setTimezone] = useState(settings.timezone || 'Africa/Nairobi');
   const [rolloverHourUTC, setRolloverHourUTC] = useState<number>(settings.rolloverHourUTC ?? 0);
 
-  const [maxDailyLosses, setMaxDailyLosses] = useState(settings.maxDailyLosses);
-  const [maxDailyTrades, setMaxDailyTrades] = useState(settings.maxDailyTrades);
+  const [maxDailyLossesDraft, setMaxDailyLossesDraft] = useState<string>(String(settings.maxDailyLosses ?? 3));
+  const [maxDailyTradesDraft, setMaxDailyTradesDraft] = useState<string>(String(settings.maxDailyTrades ?? 5));
   const [minConfluenceRequired, setMinConfluenceRequired] = useState(settings.minConfluenceRequired);
   const [riskPercentDraft, setRiskPercentDraft] = useState(defaultRiskPercent);
   const [equityDraft, setEquityDraft] = useState(accountEquity);
@@ -250,6 +255,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   );
 
   const [newPairInput, setNewPairInput] = useState('');
+  const [pairNotice, setPairNotice] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   // Account creation drafts
@@ -275,8 +281,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setEnableNYSession(settings.enableNYSession);
     setTimezone(settings.timezone || 'Africa/Nairobi');
     setRolloverHourUTC(settings.rolloverHourUTC ?? 0);
-    setMaxDailyLosses(settings.maxDailyLosses);
-    setMaxDailyTrades(settings.maxDailyTrades);
+    setMaxDailyLossesDraft(String(settings.maxDailyLosses ?? 3));
+    setMaxDailyTradesDraft(String(settings.maxDailyTrades ?? 5));
     setMinConfluenceRequired(settings.minConfluenceRequired);
     setTradePlanDraft(resolvePlan(settings.tradePlan));
     setChecklistDraft(resolveChecklist(settings.preTradingChecklist));
@@ -289,8 +295,68 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setEquityDraft(accountEquity);
   }, [defaultRiskPercent, accountEquity]);
 
+  const formatPairSymbol = (raw: string): string => {
+    const trimmed = raw.trim().toUpperCase().replace(/\s+/g, '');
+    if (!trimmed) return '';
+    if (!trimmed.includes('/') && /^[A-Z]{6}$/.test(trimmed)) {
+      return `${trimmed.slice(0, 3)}/${trimmed.slice(3)}`;
+    }
+    return trimmed;
+  };
+
+  const inferAssetClass = (symbol: string): AssetClass => {
+    const s = symbol.toUpperCase();
+    if (/^(XAU|XAG|XPT|XPD)/.test(s)) return 'metal';
+    if (/^(BTC|ETH|SOL|XRP|BNB|ADA|DOGE|AVAX|LTC|DOT)/.test(s)) return 'crypto';
+    if (/^(US30|NAS100|SPX|GER40|UK100|USTEC|NDX|DJI|JP225|AUS200|FRA40)/.test(s)) return 'index';
+    if (/^(WTI|BRENT|USOIL|UKOIL|NGAS|CL|OIL)/.test(s)) return 'commodity';
+    return 'forex';
+  };
+
+  const parseLimit = (raw: string, fallback: number, max: number): number => {
+    const num = Math.trunc(Number(raw));
+    if (!raw.trim() || !Number.isFinite(num) || num < 1) return Math.max(1, fallback);
+    return Math.min(max, num);
+  };
+
+  const commitNewPair = (rawValue: string): boolean => {
+    const formatted = formatPairSymbol(rawValue);
+    if (!formatted) {
+      setPairNotice({ type: 'error', message: 'Enter a symbol such as GBP/JPY or BTC/USD.' });
+      return false;
+    }
+
+    const addedToPairs = addCustomPair(formatted);
+    const existingInst = allInstruments.find((i) => i.symbol.toUpperCase() === formatted);
+    let updatedRegistry = false;
+
+    if (existingInst) {
+      if (existingInst.archived || !existingInst.enabled) {
+        void restoreInstrument(existingInst.symbol);
+        updatedRegistry = true;
+      }
+    } else {
+      const template = getDefaultTemplateByAssetClass(inferAssetClass(formatted), formatted);
+      void addInstrument(template).catch((err) => {
+        console.error('Failed adding instrument to registry:', err);
+      });
+      updatedRegistry = true;
+    }
+
+    if (addedToPairs || updatedRegistry) {
+      setNewPairInput('');
+      setPairNotice({ type: 'success', message: `Added ${formatted} to your watchlist.` });
+      return true;
+    }
+
+    setPairNotice({ type: 'info', message: `${formatted} is already in your watchlist.` });
+    return false;
+  };
+
   const commitDrafts = () => {
     const clampedRollover = Math.max(0, Math.min(23, Math.trunc(Number(rolloverHourUTC) || 0)));
+    const nextMaxDailyLosses = parseLimit(maxDailyLossesDraft, settings.maxDailyLosses || 3, 100);
+    const nextMaxDailyTrades = parseLimit(maxDailyTradesDraft, settings.maxDailyTrades || 5, 200);
     const cleanedRules = tradePlanDraft.entryRules.map((r) => r.trim()).filter(Boolean);
     const nextTradePlan: TradePlanConfig = {
       ...tradePlanDraft,
@@ -308,6 +374,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       .map((item) => ({ ...item, label: item.label.trim() }))
       .filter((item) => item.label.length > 0);
 
+    if (newPairInput.trim()) {
+      commitNewPair(newPairInput);
+    }
+
+    setMaxDailyLossesDraft(String(nextMaxDailyLosses));
+    setMaxDailyTradesDraft(String(nextMaxDailyTrades));
+
     updateSettings({
       username: username.trim() || 'TRADER',
       title: title.trim() || 'ICT Specialist',
@@ -321,8 +394,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       enableNYSession,
       timezone: timezone.trim() || 'Africa/Nairobi',
       rolloverHourUTC: clampedRollover,
-      maxDailyLosses: Number(maxDailyLosses) || 3,
-      maxDailyTrades: Number(maxDailyTrades) || 5,
+      maxDailyLosses: nextMaxDailyLosses,
+      maxDailyTrades: nextMaxDailyTrades,
       minConfluenceRequired: Number(minConfluenceRequired) || 7,
       defaultRiskPercent: Number(riskPercentDraft) || 1.0,
       tradePlan: nextTradePlan,
@@ -355,12 +428,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     }, 500);
   };
 
-  const handleAddPair = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPairInput.trim()) {
-      addCustomPair(newPairInput);
-      setNewPairInput('');
-    }
+  const handleAddPair = (e?: React.SyntheticEvent) => {
+    if (e) e.preventDefault();
+    commitNewPair(newPairInput);
   };
 
   const handleCreateAccountSubmit = (e: React.FormEvent) => {
@@ -868,6 +938,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   onChange={(e) => setSessionStartUTC(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
+                <span className="text-[11px] font-mono text-amber-300/90 block">
+                  Nairobi: {formatUtcHHMMInTimezone(sessionStartUTC || '06:00', NAIROBI_TIMEZONE)} EAT
+                </span>
               </div>
 
               <div className="space-y-1.5">
@@ -878,6 +951,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   onChange={(e) => setSessionEndUTC(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
+                <span className="text-[11px] font-mono text-amber-300/90 block">
+                  Nairobi: {formatUtcHHMMInTimezone(sessionEndUTC || '09:00', NAIROBI_TIMEZONE)} EAT
+                </span>
               </div>
             </div>
 
@@ -915,12 +991,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   onChange={(e) => setRolloverHourUTC(Math.max(0, Math.min(23, Number(e.target.value) || 0)))}
                   className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
+                <span className="text-[11px] font-mono text-amber-300/90 block">
+                  Nairobi: {formatUtcHHMMInTimezone(`${String(rolloverHourUTC).padStart(2, '0')}:00`, NAIROBI_TIMEZONE)} EAT
+                </span>
               </div>
             </div>
 
             <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer text-xs">
               <div>
-                <span className="font-semibold text-white block">Enable New York Session (12:00–15:00 UTC)</span>
+                <span className="font-semibold text-white block">
+                  Enable New York Session ({formatSessionWindowInTimezone(settings.nySessionStartUTC || '12:00', settings.nySessionEndUTC || '15:00', NAIROBI_TIMEZONE)})
+                </span>
                 <span className="text-[11px] text-slate-400">Includes NY AM session window in Kill Zone classification.</span>
               </div>
               <input
@@ -933,70 +1014,124 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
           </div>
         )}
 
-        {activeTab === 'pairs' && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-300 font-mono">
-                Watchlist Pairs & Instruments ({activeInstruments.length} Registry / {availablePairs.length} Total)
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsPairManagerOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>Manage Instrument Registry</span>
-              </button>
-            </div>
+        {activeTab === 'pairs' && (() => {
+          const activeSymbols = new Set(activeInstruments.map((i) => i.symbol.toUpperCase()));
+          const extraPairs = availablePairs.filter((p) => !activeSymbols.has(p.toUpperCase()));
+          const totalDisplayed = activeInstruments.length + extraPairs.length;
 
-            <div className="flex flex-wrap gap-2">
-              {activeInstruments.map((inst) => (
-                <div
-                  key={inst.symbol}
-                  onClick={() => setEditingInstrument(inst)}
-                  className="px-3 py-1.5 rounded-xl bg-black/60 border border-amber-500/30 hover:border-amber-400 text-xs font-mono text-amber-300 flex items-center gap-2 cursor-pointer"
-                >
-                  <span className="font-bold">{inst.symbol}</span>
-                  <span className="text-[10px] text-slate-400">{inst.assetClass}</span>
-                  {activeInstruments.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={`Remove ${inst.symbol}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        archiveInstrument(inst.symbol);
-                        removeCustomPair(inst.symbol);
-                      }}
-                      className="text-slate-400 hover:text-rose-400 font-bold"
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-              <span className="text-xs font-bold text-white uppercase tracking-wider block">Add Custom Pair</span>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newPairInput}
-                  onChange={(e) => setNewPairInput(e.target.value)}
-                  placeholder="e.g. GBP/JPY or BTC/USD"
-                  className="flex-1 px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono uppercase focus:outline-none focus:border-amber-400"
-                />
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300 font-mono">
+                  Watchlist Pairs &amp; Instruments ({totalDisplayed} Active)
+                </span>
                 <button
                   type="button"
-                  onClick={handleAddPair}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  onClick={() => setIsPairManagerOpen(true)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  Add Pair
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Manage Instrument Registry</span>
                 </button>
               </div>
+
+              <div className="flex flex-wrap gap-2">
+                {activeInstruments.map((inst) => (
+                  <div
+                    key={inst.symbol}
+                    onClick={() => setEditingInstrument(inst)}
+                    className="px-3 py-1.5 rounded-xl bg-black/60 border border-amber-500/30 hover:border-amber-400 text-xs font-mono text-amber-300 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="font-bold">{inst.symbol}</span>
+                    <span className="text-[10px] text-slate-400">{inst.assetClass}</span>
+                    {totalDisplayed > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${inst.symbol}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          archiveInstrument(inst.symbol);
+                          removeCustomPair(inst.symbol);
+                        }}
+                        className="text-slate-400 hover:text-rose-400 font-bold"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {extraPairs.map((pair) => (
+                  <div
+                    key={pair}
+                    className="px-3 py-1.5 rounded-xl bg-black/60 border border-amber-500/30 text-xs font-mono text-amber-300 flex items-center gap-2"
+                  >
+                    <span className="font-bold">{pair}</span>
+                    <span className="text-[10px] text-slate-400">custom</span>
+                    {totalDisplayed > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${pair}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeCustomPair(pair);
+                        }}
+                        className="text-slate-400 hover:text-rose-400 font-bold"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+                <label htmlFor="settings-add-pair-input" className="text-xs font-bold text-white uppercase tracking-wider block">
+                  Add Custom Pair
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="settings-add-pair-input"
+                    type="text"
+                    value={newPairInput}
+                    onChange={(e) => {
+                      setNewPairInput(e.target.value);
+                      if (pairNotice) setPairNotice(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddPair(e);
+                      }
+                    }}
+                    placeholder="e.g. GBP/JPY or BTC/USD"
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono uppercase focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddPair}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  >
+                    Add Pair
+                  </button>
+                </div>
+                {pairNotice && (
+                  <p
+                    role="status"
+                    className={`text-[11px] font-mono ${
+                      pairNotice.type === 'success'
+                        ? 'text-emerald-300'
+                        : pairNotice.type === 'error'
+                          ? 'text-rose-300'
+                          : 'text-amber-300'
+                    }`}
+                  >
+                    {pairNotice.message}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'risk' && (
           <div className="space-y-6">
@@ -1029,7 +1164,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 <div className="p-2.5 rounded-xl bg-black/45 border border-white/10">
                   <span className="text-slate-400 block">Daily Limits</span>
                   <strong className="text-white">
-                    {maxDailyLosses} Losses / {maxDailyTrades} Trades
+                    {parseLimit(maxDailyLossesDraft, settings.maxDailyLosses || 3, 100)} Losses /{' '}
+                    {parseLimit(maxDailyTradesDraft, settings.maxDailyTrades || 5, 200)} Trades
                   </strong>
                 </div>
                 <div className="p-2.5 rounded-xl bg-black/45 border border-white/10">
@@ -1213,32 +1349,62 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-slate-300">Max Daily Losses Cap (§2)</label>
+                <label htmlFor="settings-max-daily-losses" className="text-[11px] font-semibold text-slate-300">
+                  Max Daily Losses Cap (§2)
+                </label>
                 <input
+                  id="settings-max-daily-losses"
                   type="number"
-                  min="1"
-                  max="10"
-                  value={maxDailyLosses}
+                  min={1}
+                  max={100}
+                  step={1}
+                  inputMode="numeric"
+                  value={maxDailyLossesDraft}
                   onChange={(e) => {
-                    const val = Number(e.target.value) || 3;
-                    setMaxDailyLosses(val);
-                    if (mode === 'page') updateSettings({ maxDailyLosses: val });
+                    const raw = e.target.value;
+                    setMaxDailyLossesDraft(raw);
+                    const parsed = Math.trunc(Number(raw));
+                    if (mode === 'page' && raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 100) {
+                      updateSettings({ maxDailyLosses: parsed });
+                    }
+                  }}
+                  onBlur={() => {
+                    const normalized = parseLimit(maxDailyLossesDraft, settings.maxDailyLosses || 3, 100);
+                    setMaxDailyLossesDraft(String(normalized));
+                    if (mode === 'page' && normalized !== settings.maxDailyLosses) {
+                      updateSettings({ maxDailyLosses: normalized });
+                    }
                   }}
                   className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-slate-300">Max Daily Trades Cap (§2)</label>
+                <label htmlFor="settings-max-daily-trades" className="text-[11px] font-semibold text-slate-300">
+                  Max Daily Trades Cap (§2)
+                </label>
                 <input
+                  id="settings-max-daily-trades"
                   type="number"
-                  min="1"
-                  max="20"
-                  value={maxDailyTrades}
+                  min={1}
+                  max={200}
+                  step={1}
+                  inputMode="numeric"
+                  value={maxDailyTradesDraft}
                   onChange={(e) => {
-                    const val = Number(e.target.value) || 5;
-                    setMaxDailyTrades(val);
-                    if (mode === 'page') updateSettings({ maxDailyTrades: val });
+                    const raw = e.target.value;
+                    setMaxDailyTradesDraft(raw);
+                    const parsed = Math.trunc(Number(raw));
+                    if (mode === 'page' && raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
+                      updateSettings({ maxDailyTrades: parsed });
+                    }
+                  }}
+                  onBlur={() => {
+                    const normalized = parseLimit(maxDailyTradesDraft, settings.maxDailyTrades || 5, 200);
+                    setMaxDailyTradesDraft(String(normalized));
+                    if (mode === 'page' && normalized !== settings.maxDailyTrades) {
+                      updateSettings({ maxDailyTrades: normalized });
+                    }
                   }}
                   className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
                 />
@@ -2098,7 +2264,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
           </button>
         ) : (
           <span className="text-[11px] font-mono text-slate-400">
-            Timezone: {timezone} · Rollover: {String(rolloverHourUTC).padStart(2, '0')}:00 UTC
+            Session: {formatSessionWindowInTimezone(sessionStartUTC || '06:00', sessionEndUTC || '09:00', NAIROBI_TIMEZONE)} · Rollover:{' '}
+            {formatUtcHHMMInTimezone(`${String(rolloverHourUTC).padStart(2, '0')}:00`, NAIROBI_TIMEZONE)} EAT
             {integrationsDirty ? ' · Unsaved integration edits' : ''}
           </span>
         )}

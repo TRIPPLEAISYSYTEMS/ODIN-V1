@@ -29,6 +29,7 @@ import {
 import { evaluateImmediateTiltWarning } from '../lib/postTradeCoach';
 import { playNotificationChime } from '../lib/soundAlert';
 import { isLondonKillZone, checkNewsBlackout } from '../data/newsEvents';
+import { formatSessionWindowInTimezone, NAIROBI_TIMEZONE } from '../lib/tradingDay';
 import { ALL_SEEDED_TRADES } from '../data/initialTrades';
 import { INITIAL_ACCOUNTS } from '../data/initialAccounts';
 import { INITIAL_STRATEGIES } from '../data/initialStrategies';
@@ -3968,11 +3969,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         curSettings.sessionName
       );
       if (primaryKz.isActive) {
+        const primaryWindowEAT = formatSessionWindowInTimezone(
+          curSettings.sessionStartUTC,
+          curSettings.sessionEndUTC,
+          NAIROBI_TIMEZONE,
+          now
+        );
         pushNotification({
           category: 'SESSION',
           severity: 'info',
           title: `Kill Zone Active: ${curSettings.sessionName}`,
-          message: `${curSettings.sessionStartUTC}–${curSettings.sessionEndUTC} UTC (${primaryKz.minutesUntilClose}m remaining).`,
+          message: `${primaryWindowEAT} (${primaryKz.minutesUntilClose}m remaining).`,
           dedupeKey: `kz:${utcDateStr}:${curSettings.sessionName}:${curSettings.sessionStartUTC}`,
           actionLabel: 'Open Charts',
           actionTab: 'charts',
@@ -3987,11 +3994,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           'NY Kill Zone'
         );
         if (nyKz.isActive) {
+          const nyWindowEAT = formatSessionWindowInTimezone(
+            curSettings.nySessionStartUTC,
+            curSettings.nySessionEndUTC,
+            NAIROBI_TIMEZONE,
+            now
+          );
           pushNotification({
             category: 'SESSION',
             severity: 'info',
             title: 'Kill Zone Active: NY Session',
-            message: `${curSettings.nySessionStartUTC}–${curSettings.nySessionEndUTC} UTC (${nyKz.minutesUntilClose}m remaining).`,
+            message: `${nyWindowEAT} (${nyKz.minutesUntilClose}m remaining).`,
             dedupeKey: `kz-ny:${utcDateStr}:${curSettings.nySessionStartUTC}`,
             actionLabel: 'Open Charts',
             actionTab: 'charts',

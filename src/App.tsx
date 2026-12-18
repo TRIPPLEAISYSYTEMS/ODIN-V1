@@ -17,6 +17,7 @@ import { ConsentBanner } from './components/ConsentBanner';
 import { ArrowLeft, Bell, ShieldAlert, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { ODIN_SIGIL_IMAGE_PATH } from './components/OdinSigil';
 import { formatPriceByPair } from './lib/tradeTracker';
+import { formatSessionWindowInTimezone, NAIROBI_TIMEZONE } from './lib/tradingDay';
 import type { LegalDocTab } from './components/LegalDocumentView';
 import { QuickCommandModal } from './components/QuickCommandModal';
 
@@ -353,7 +354,9 @@ const AppContent: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
-            <span>Session: {settings.sessionStartUTC}–{settings.sessionEndUTC} UTC</span>
+            <span>
+              Session: {formatSessionWindowInTimezone(settings.sessionStartUTC, settings.sessionEndUTC, NAIROBI_TIMEZONE)}
+            </span>
             <span aria-hidden="true" className="hidden sm:inline">·</span>
             <span>$0 Platform Fee (BYO APIs billed by provider)</span>
           </div>

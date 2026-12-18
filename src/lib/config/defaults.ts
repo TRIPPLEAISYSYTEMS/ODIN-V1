@@ -116,7 +116,7 @@ export const DEFAULT_PUBLIC_NEWS_FEEDS: PublicNewsFeedDefault[] = [
   },
   {
     name: 'MarketWatch Top Stories',
-    url: 'https://feeds.marketwatch.com/marketwatch/topstories/',
+    url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories',
   },
   {
     name: 'BBC Business Macro',

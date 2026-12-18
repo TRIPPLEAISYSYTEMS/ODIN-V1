@@ -58,7 +58,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   height = 'calc(100vh - 170px)',
   showQuickLog = true,
 }) => {
-  const { selectedPair, setSelectedPair, availablePairs, openAddPairModal, openCreateTradeModal } = useTrading();
+  const { selectedPair, setSelectedPair, availablePairs, openAddPairModal, openCreateTradeModal, settings } = useTrading();
   const { consent, updateThirdPartyEmbeds, openPreferences } = useConsent();
   const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>('15m');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -484,7 +484,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             </ul>
             <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
               <span>Risk: 0.5%–1.0% Fixed</span>
-              <span className="text-rose-400 font-medium">Max 3 losses / day</span>
+              <span className="text-rose-400 font-medium">Max {settings.maxDailyLosses} losses / day</span>
             </div>
           </div>
         )}
