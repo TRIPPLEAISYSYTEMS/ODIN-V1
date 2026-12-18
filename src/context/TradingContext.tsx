@@ -131,6 +131,8 @@ import {
   isLocalVaultRememberEnabled,
   maskSecretValue,
   generateClientWebhookSecret,
+  persistDeviceSecrets,
+  hydrateDeviceSecrets,
 } from '../lib/localVault';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
@@ -691,13 +693,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [settings, setSettings] = useState<UserSettings>(() => {
     const { sanitizedSettings, legacySecrets, hasAnyLegacySecrets, hasStoredSettings } = initialLegacyRef.current!;
     if (hasAnyLegacySecrets && !supabaseMod.isSupabaseConfigured) {
-      setLocalSecretsInMemory({
+      const migratedMem = setLocalSecretsInMemory({
         ...(legacySecrets.ai?.apiKey ? { aiApiKey: legacySecrets.ai.apiKey } : {}),
         ...(legacySecrets.marketdata?.apiKey ? { marketApiKey: legacySecrets.marketdata.apiKey } : {}),
         ...(legacySecrets.calendar?.apiKey ? { calendarApiKey: legacySecrets.calendar.apiKey } : {}),
         ...(legacySecrets.webhook?.secretToken ? { webhookSecretToken: legacySecrets.webhook.secretToken } : {}),
         ...(legacySecrets.supabase_override?.anonKey ? { supabaseAnonKey: legacySecrets.supabase_override.anonKey } : {}),
       });
+      void persistDeviceSecrets(migratedMem);
       try {
         localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(sanitizedSettings));
         localStorage.removeItem(LEGACY_WEBHOOK_STORAGE_KEY);
@@ -1532,6 +1535,60 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const serverVaultAvailableRef = useRef<boolean>(true);
   const healthzPromiseRef = useRef<Promise<void>>(Promise.resolve());
 
+  // Automatically restore device-persisted API keys across refreshes, updates, and logouts
+  useEffect(() => {
+    let cancelled = false;
+    void hydrateDeviceSecrets().then((bundle) => {
+      if (cancelled || !bundle) return;
+      const hasAny = Boolean(
+        bundle.aiApiKey ||
+        bundle.marketApiKey ||
+        bundle.calendarApiKey ||
+        bundle.webhookSecretToken ||
+        bundle.supabaseAnonKey
+      );
+      if (!hasAny) return;
+      setLocalVaultRev((r) => r + 1);
+      const current = settingsRef.current;
+      const hydrated: UserSettings = {
+        ...current,
+        aiConfig: {
+          ...current.aiConfig,
+          apiKey: current.aiConfig.apiKey || bundle.aiApiKey || '',
+        },
+        marketDataConfig: current.marketDataConfig
+          ? {
+              ...current.marketDataConfig,
+              apiKey: current.marketDataConfig.apiKey || bundle.marketApiKey || '',
+            }
+          : DEFAULT_USER_SETTINGS.marketDataConfig,
+        calendarConfig: current.calendarConfig
+          ? {
+              ...current.calendarConfig,
+              apiKey: current.calendarConfig.apiKey || bundle.calendarApiKey || '',
+            }
+          : DEFAULT_USER_SETTINGS.calendarConfig,
+        webhookConfig: current.webhookConfig
+          ? {
+              ...current.webhookConfig,
+              secretToken: current.webhookConfig.secretToken || bundle.webhookSecretToken || '',
+            }
+          : DEFAULT_USER_SETTINGS.webhookConfig,
+        supabaseOverride: current.supabaseOverride
+          ? {
+              ...current.supabaseOverride,
+              anonKey: current.supabaseOverride.anonKey || bundle.supabaseAnonKey || '',
+            }
+          : DEFAULT_USER_SETTINGS.supabaseOverride,
+      };
+      settingsRef.current = hydrated;
+      setSettings(hydrated);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     setServerVaultEnabled(true);
     let cancelled = false;
@@ -1887,6 +1944,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           baseUrl: payload.baseUrl ?? '',
         },
       });
+      void persistDeviceSecrets(getLocalSecrets());
       return { ok: true };
     }
 
@@ -1908,6 +1966,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           oandaEnv: payload.oandaEnvironment === 'live' ? 'live' : 'practice',
         },
       });
+      void persistDeviceSecrets(getLocalSecrets());
       return { ok: true };
     }
 
@@ -1923,6 +1982,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           apiKey: nextKey,
         },
       });
+      void persistDeviceSecrets(getLocalSecrets());
       return { ok: true };
     }
 
@@ -1944,6 +2004,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           isEnabled: Boolean(payload.isEnabled ?? true),
         },
       });
+      void persistDeviceSecrets(getLocalSecrets());
       return { ok: true, ...(generatedSecret ? { generatedSecret } : {}) };
     }
 
@@ -1958,6 +2019,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         anonKey: nextAnon,
       },
     });
+    void persistDeviceSecrets(getLocalSecrets());
     return { ok: true };
   };
 
@@ -2011,6 +2073,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
     if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
     if (kind === 'supabase_override') updateSettings({ supabaseOverride: { url: '', anonKey: '' } });
+    void persistDeviceSecrets(getLocalSecrets());
     return { ok: true };
   };
 

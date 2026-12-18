@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTrading } from '../context/TradingContext';
 import type { NotificationCategory, OdinNotification } from '../types/trade';
 import {
-  PlusCircle,
+  Plus,
   ShieldAlert,
   Sparkles,
   Settings as SettingsIcon,
@@ -223,24 +223,26 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 xl:gap-4 px-3 sm:px-5 py-2 sm:py-2.5 odin-header-surface backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)] transition-colors duration-300">
-        {/* Mobile/Tablet Top Row: spread icons naturally across full width; xl+ unwraps into top-level flex slots */}
-        <div className="order-1 w-full flex items-center justify-between gap-2 sm:gap-4 xl:contents">
+      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 xl:gap-4 px-2.5 sm:px-5 py-2 sm:py-2.5 odin-header-surface backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)] transition-colors duration-300">
+        {/* Mobile/Tablet Top Row: spread icons cleanly across full width; xl+ unwraps into top-level flex slots */}
+        <div className="order-1 w-full min-w-0 flex items-center justify-between gap-1 sm:gap-2 xl:contents">
           {/* Slot 1: Brand Wordmark (+ Logo on desktop where mobile logo menu trigger is hidden) */}
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
             aria-label="ODIN Terminal Dashboard"
             title="ODIN Terminal Dashboard"
-            className="xl:order-1 flex items-center gap-2 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="xl:order-1 flex items-center gap-2 px-2 sm:px-2.5 py-1.5 min-h-[36px] rounded-xl bg-white/[0.04] hover:bg-amber-500/10 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            <OdinSigil
-              size="xs"
-              decorative
-              withGlow={false}
-              className="hidden xl:inline-flex border border-amber-400/40"
-            />
-            <span className="text-xs font-black tracking-[0.22em] text-amber-300 font-mono uppercase whitespace-nowrap">
+            <span className="hidden xl:inline-flex shrink-0">
+              <OdinSigil
+                size="xs"
+                decorative
+                withGlow={false}
+                className="border border-amber-400/40"
+              />
+            </span>
+            <span className="text-xs font-black tracking-[0.2em] sm:tracking-[0.22em] text-amber-300 font-mono uppercase whitespace-nowrap">
               ODIN
             </span>
             {settings.username && (
@@ -250,7 +252,7 @@ export const Header: React.FC = () => {
             )}
           </button>
 
-          {/* Slot 2: Distributed Right Actions (Quick Jump, Notifications, Auth, + Trade, Logo Menu Toggle on < xl) */}
+          {/* Slot 2: Distributed Right Actions (Quick Jump, Notifications, Auth, +, Logo Menu Toggle on < xl) */}
           <div className="contents xl:order-4 xl:flex xl:items-center xl:gap-2 xl:shrink-0">
             {metrics.isDailyLossCapTripped && (
               <div className="hidden lg:flex items-center gap-1 px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl text-xs font-semibold whitespace-nowrap">
@@ -268,7 +270,7 @@ export const Header: React.FC = () => {
               }}
               aria-label="Quick Jump Command Palette (Ctrl+K)"
               title="Quick Jump & Actions (Ctrl+K / Cmd+K)"
-              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-slate-300 hover:text-amber-300 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] 2xl:w-auto 2xl:px-2.5 text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-slate-300 hover:text-amber-300 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             >
               <Search className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
               <span className="hidden 2xl:inline font-mono text-[10px] text-slate-400">⌘K</span>
@@ -283,7 +285,7 @@ export const Header: React.FC = () => {
                 aria-expanded={isNotificationsOpen}
                 aria-haspopup="dialog"
                 title="ODIN Notification Center"
-                className={`relative flex items-center justify-center min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`relative flex items-center justify-center w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   hasCriticalUnread
                     ? 'bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-[0_0_14px_rgba(244,63,94,0.3)]'
                     : isNotificationsOpen
@@ -498,7 +500,7 @@ export const Header: React.FC = () => {
                   ? 'Sign in with Google or Email'
                   : 'Open Account & Cloud Sign-In'
               }
-              className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              className={`flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:px-2.5 text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 user
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:border-emerald-400/60'
                   : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
@@ -527,7 +529,7 @@ export const Header: React.FC = () => {
                 onClick={() => void signOutUser()}
                 aria-label="Sign Out"
                 title="Sign Out of ODIN Terminal"
-                className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-rose-500/20 text-slate-300 hover:text-rose-200 border border-white/10 hover:border-rose-500/40 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:px-2.5 text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-rose-500/20 text-slate-300 hover:text-rose-200 border border-white/10 hover:border-rose-500/40 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="hidden md:inline font-mono text-[10px]">Sign Out</span>
@@ -544,14 +546,13 @@ export const Header: React.FC = () => {
                   ? `Hard Gate: ${settings.maxDailyLosses} losses reached today.`
                   : 'Log new setup (Alt+N)'
               }
-              className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              className={`flex items-center justify-center w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl transition-all shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 metrics.isDailyLossCapTripped
                   ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'
                   : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 shadow-[0_0_15px_rgba(245,158,11,0.3)] active:scale-95'
               }`}
             >
-              <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="font-mono">+ Trade</span>
+              <Plus className="w-4 h-4 stroke-[2.5] shrink-0" aria-hidden="true" />
             </button>
 
             <button
@@ -560,7 +561,7 @@ export const Header: React.FC = () => {
               aria-expanded={isNavExpanded}
               aria-label={isNavExpanded ? 'Collapse navigation menu' : 'Expand all navigation pages'}
               title={isNavExpanded ? 'Collapse sections menu' : 'Expand all sections'}
-              className={`xl:hidden flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-xl border transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              className={`xl:hidden flex items-center justify-center w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl border transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 isNavExpanded
                   ? 'bg-amber-500/20 border-amber-400/70 shadow-[0_0_16px_rgba(245,158,11,0.4)] scale-105'
                   : 'bg-white/[0.06] hover:bg-amber-500/15 border-white/15 hover:border-amber-400/50'
@@ -570,7 +571,7 @@ export const Header: React.FC = () => {
                 size="sm"
                 decorative
                 withGlow={isNavExpanded}
-                className="w-7 h-7 sm:w-6 sm:h-6 rounded-lg border border-amber-400/45"
+                className="w-6 h-6 rounded-lg border border-amber-400/45"
               />
             </button>
           </div>
@@ -715,13 +716,13 @@ export const Header: React.FC = () => {
           )}
         </div>
 
-        {/* Slot 4: Primary Navigation (Hidden on mobile/tablet until ODIN Logo toggled; evenly distributed across xl+ bar) */}
+        {/* Slot 4: Primary Navigation (Horizontally scrollable strip on mobile/tablet when expanded, and safely scrollable on xl+) */}
         <nav
           aria-label="Primary Terminal Navigation"
           className={
             isNavExpanded
-              ? 'order-4 xl:order-3 w-full xl:w-auto xl:flex-1 xl:max-w-2xl grid grid-cols-2 sm:grid-cols-4 xl:flex xl:items-center xl:justify-evenly gap-1.5 xl:gap-2 bg-white/[0.04] border border-white/10 rounded-2xl p-1.5 xl:px-2.5 xl:py-1 backdrop-blur-md'
-              : 'order-4 xl:order-3 hidden xl:flex xl:flex-1 xl:max-w-2xl xl:items-center xl:justify-evenly gap-2 bg-white/[0.03] border border-white/10 rounded-2xl px-2.5 py-1 backdrop-blur-md'
+              ? 'order-4 xl:order-3 w-full max-w-full min-w-0 xl:w-auto xl:flex-1 xl:max-w-2xl flex items-center justify-start 2xl:justify-evenly gap-1.5 xl:gap-2 overflow-x-auto scroll-strip flex-nowrap bg-white/[0.04] border border-white/10 rounded-2xl p-1.5 xl:px-2.5 xl:py-1 backdrop-blur-md'
+              : 'order-4 xl:order-3 hidden xl:flex xl:flex-1 xl:min-w-0 xl:max-w-2xl xl:items-center xl:justify-start 2xl:justify-evenly gap-1.5 xl:gap-2 xl:overflow-x-auto scroll-strip xl:flex-nowrap bg-white/[0.03] border border-white/10 rounded-2xl px-2.5 py-1 backdrop-blur-md'
           }
         >
           {navItems.map((item) => {

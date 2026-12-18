@@ -10,6 +10,10 @@
  */
 
 export const LOCAL_VAULT_STORAGE_KEY = 'odin_local_vault_v1';
+const DEVICE_VAULT_DB_NAME = 'odin_device_secrets_v1';
+const DEVICE_VAULT_STORE_NAME = 'vault';
+const DEVICE_KEY_RECORD = 'aes_key';
+const DEVICE_PAYLOAD_RECORD = 'payload';
 const PBKDF2_ITERATIONS = 120_000;
 
 export interface LocalSecretsBundle {
@@ -26,6 +30,12 @@ interface EncryptedVaultEnvelope {
   kdf: 'PBKDF2-SHA256';
   iterations: number;
   salt: string;
+  iv: string;
+  ciphertext: string;
+}
+
+interface DeviceEncryptedEnvelope {
+  v: 1;
   iv: string;
   ciphertext: string;
 }
@@ -131,6 +141,267 @@ async function persistEncryptedEnvelope(bundle: LocalSecretsBundle, key: CryptoK
   }
 }
 
+function isIndexedDbSupported(): boolean {
+  return typeof globalThis.indexedDB !== 'undefined' && typeof globalThis.indexedDB.open === 'function';
+}
+
+function openDeviceVaultDb(): Promise<IDBDatabase | null> {
+  if (!isIndexedDbSupported()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(db);
+    };
+    const timer = setTimeout(() => finish(null), 1500);
+    try {
+      const req = globalThis.indexedDB.open(DEVICE_VAULT_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(DEVICE_VAULT_STORE_NAME)) {
+            db.createObjectStore(DEVICE_VAULT_STORE_NAME);
+          }
+        } catch {}
+      };
+      req.onsuccess = () => {
+        clearTimeout(timer);
+        const db = req.result;
+        if (!db || !db.objectStoreNames?.contains?.(DEVICE_VAULT_STORE_NAME)) {
+          try { db?.close?.(); } catch {}
+          finish(null);
+          return;
+        }
+        finish(db);
+      };
+      req.onerror = () => {
+        clearTimeout(timer);
+        finish(null);
+      };
+    } catch {
+      clearTimeout(timer);
+      finish(null);
+    }
+  });
+}
+
+function idbGet<T>(db: IDBDatabase, key: string): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: T | undefined) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(undefined), 1000);
+    try {
+      const tx = db.transaction(DEVICE_VAULT_STORE_NAME, 'readonly');
+      const store = tx.objectStore(DEVICE_VAULT_STORE_NAME);
+      if (typeof store.get !== 'function') {
+        clearTimeout(timer);
+        finish(undefined);
+        return;
+      }
+      const req = store.get(key);
+      req.onsuccess = () => {
+        clearTimeout(timer);
+        finish(req.result as T | undefined);
+      };
+      req.onerror = () => {
+        clearTimeout(timer);
+        finish(undefined);
+      };
+    } catch {
+      clearTimeout(timer);
+      finish(undefined);
+    }
+  });
+}
+
+function idbPut(db: IDBDatabase, key: string, value: unknown): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(finish, 1000);
+    try {
+      const tx = db.transaction(DEVICE_VAULT_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(DEVICE_VAULT_STORE_NAME);
+      if (typeof store.put !== 'function') {
+        clearTimeout(timer);
+        finish();
+        return;
+      }
+      const req = store.put(value, key);
+      if (req && typeof req === 'object') {
+        req.onsuccess = () => {
+          clearTimeout(timer);
+          finish();
+        };
+        req.onerror = () => {
+          clearTimeout(timer);
+          finish();
+        };
+      } else {
+        clearTimeout(timer);
+        finish();
+      }
+    } catch {
+      clearTimeout(timer);
+      finish();
+    }
+  });
+}
+
+function idbDelete(db: IDBDatabase, key: string): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(finish, 1000);
+    try {
+      const tx = db.transaction(DEVICE_VAULT_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(DEVICE_VAULT_STORE_NAME);
+      if (typeof store.delete !== 'function') {
+        clearTimeout(timer);
+        finish();
+        return;
+      }
+      const req = store.delete(key);
+      if (req && typeof req === 'object') {
+        req.onsuccess = () => {
+          clearTimeout(timer);
+          finish();
+        };
+        req.onerror = () => {
+          clearTimeout(timer);
+          finish();
+        };
+      } else {
+        clearTimeout(timer);
+        finish();
+      }
+    } catch {
+      clearTimeout(timer);
+      finish();
+    }
+  });
+}
+
+async function getOrCreateDeviceKey(db: IDBDatabase): Promise<CryptoKey | null> {
+  try {
+    const existing = await idbGet<CryptoKey>(db, DEVICE_KEY_RECORD);
+    if (existing && typeof existing === 'object' && 'type' in existing) {
+      return existing;
+    }
+    const subtle = getWebCrypto();
+    const generated = await subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    await idbPut(db, DEVICE_KEY_RECORD, generated);
+    return generated;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearDeviceSecretsStore(): Promise<void> {
+  const db = await openDeviceVaultDb();
+  if (!db) return;
+  try {
+    await idbDelete(db, DEVICE_PAYLOAD_RECORD);
+  } finally {
+    try { db.close(); } catch {}
+  }
+}
+
+/**
+ * Encrypts and persists saved credentials in IndexedDB using a non-extractable
+ * device-bound AES-GCM CryptoKey so keys survive reloads, app updates, and logouts.
+ * Skips silently when the user has opted into passphrase-locked storage.
+ */
+export async function persistDeviceSecrets(bundle: LocalSecretsBundle): Promise<void> {
+  if (hasEncryptedLocalVault()) return;
+  const normalized = normalizeBundle(bundle);
+  const hasAnySecret = Boolean(
+    normalized.aiApiKey ||
+    normalized.marketApiKey ||
+    normalized.calendarApiKey ||
+    normalized.webhookSecretToken ||
+    normalized.supabaseAnonKey
+  );
+  if (!hasAnySecret) {
+    await clearDeviceSecretsStore();
+    return;
+  }
+  const db = await openDeviceVaultDb();
+  if (!db) return;
+  try {
+    const key = await getOrCreateDeviceKey(db);
+    if (!key) return;
+    const iv = getRandomBytes(12);
+    const encoded = new TextEncoder().encode(JSON.stringify(normalized));
+    const encrypted = await getWebCrypto().encrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource },
+      key,
+      encoded
+    );
+    const envelope: DeviceEncryptedEnvelope = {
+      v: 1,
+      iv: toBase64(iv),
+      ciphertext: toBase64(new Uint8Array(encrypted)),
+    };
+    await idbPut(db, DEVICE_PAYLOAD_RECORD, envelope);
+  } catch {
+    // Graceful no-op when WebCrypto or IndexedDB is restricted
+  } finally {
+    try { db.close(); } catch {}
+  }
+}
+
+/**
+ * Restores device-persisted credentials into memory on startup when the vault is
+ * not locked by a user passphrase. Never overwrites keys already typed into memory.
+ */
+export async function hydrateDeviceSecrets(): Promise<LocalSecretsBundle | null> {
+  if (hasEncryptedLocalVault()) return null;
+  const db = await openDeviceVaultDb();
+  if (!db) return null;
+  try {
+    const [key, envelope] = await Promise.all([
+      idbGet<CryptoKey>(db, DEVICE_KEY_RECORD),
+      idbGet<DeviceEncryptedEnvelope>(db, DEVICE_PAYLOAD_RECORD),
+    ]);
+    if (!key || !envelope || envelope.v !== 1 || !envelope.iv || !envelope.ciphertext) {
+      return null;
+    }
+    const iv = fromBase64(envelope.iv);
+    const ciphertext = fromBase64(envelope.ciphertext);
+    const decrypted = await getWebCrypto().decrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource },
+      key,
+      ciphertext as BufferSource
+    );
+    const parsed = JSON.parse(new TextDecoder().decode(decrypted)) as LocalSecretsBundle;
+    const normalized = normalizeBundle(parsed);
+    memorySecrets = normalizeBundle({ ...normalized, ...memorySecrets });
+    return { ...memorySecrets };
+  } catch {
+    return null;
+  } finally {
+    try { db.close(); } catch {}
+  }
+}
+
 export function maskSecretValue(secret?: string | null): {
   configured: boolean;
   last4: string | null;
@@ -231,6 +502,7 @@ export async function enableEncryptedLocalVault(
   const salt = getRandomBytes(16);
   const key = await deriveAesKey(passphrase, salt, PBKDF2_ITERATIONS);
   await persistEncryptedEnvelope(bundle, key, salt);
+  await clearDeviceSecretsStore();
   memorySecrets = bundle;
   cachedCryptoKey = key;
   cachedSaltBytes = salt;
@@ -303,6 +575,7 @@ export function clearLocalVault(): void {
       localStorage.removeItem(LOCAL_VAULT_STORAGE_KEY);
     }
   } catch {}
+  void clearDeviceSecretsStore();
 }
 
 export function resetLocalVaultForTests(): void {

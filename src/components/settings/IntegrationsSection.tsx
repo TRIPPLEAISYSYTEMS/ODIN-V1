@@ -663,13 +663,13 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
                 <Lock className="w-4 h-4 text-amber-400 shrink-0" />
               )}
               <span>
-                {isCloudVaultMode ? 'Encrypted Server Vault Active' : 'Local Session Credential Vault'}
+                {isCloudVaultMode ? 'Encrypted Server Vault Active' : 'Persistent Local Credential Vault'}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
               {isCloudVaultMode
-                ? 'Secrets are encrypted server-side with AES-256-GCM and never returned to the browser.'
-                : 'Secrets stay in volatile session memory by default and are never stored in plaintext.'}
+                ? 'Secrets are encrypted server-side with AES-256-GCM and stay linked to your account across updates and logouts.'
+                : 'Saved keys are encrypted on this device and stay saved across refreshes, app updates, and logouts. Optional passphrase lock below.'}
             </p>
           </div>
 

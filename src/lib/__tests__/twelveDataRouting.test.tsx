@@ -205,7 +205,7 @@ describe('TwelveData API Key Routing & Static/Backend Fallback', () => {
       expect(screen.getByText(/Market feed active \(TWELVEDATA\): EUR\/USD = 1.0904/i)).toBeDefined();
     });
 
-    expect(screen.getByText(/Local Session Credential Vault/i)).toBeDefined();
+    expect(screen.getByText(/Persistent Local Credential Vault/i)).toBeDefined();
     expect(tdRequests).toHaveLength(1);
     expect(tdRequests[0].auth).toBe('apikey td-cloud-static-key-42');
     expect(new URL(tdRequests[0].url).searchParams.get('apikey')).toBeNull();
