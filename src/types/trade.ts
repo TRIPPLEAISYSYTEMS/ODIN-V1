@@ -226,6 +226,7 @@ export interface Trade {
   strategyId?: string;               // Associated strategy playbook ID
   customRules?: Record<string, boolean>; // Map of rule ID -> true/false
   rules: ConfluenceChecklist;
+  preTradingChecklist?: Record<string, boolean>; // Pre-trading checklist item ID -> completed
   ruleComplianceScore: number;       // 0 to 10 (count of rules followed)
   gateOverrides?: GateOverride[];    // Audited risk gate override reasons
   tracking?: TradeTrackingState;     // Live progress tracking, MFE/MAE & lifecycle milestones
@@ -423,6 +424,40 @@ export const DEFAULT_TRADE_PLAN: TradePlanConfig = {
   ],
 };
 
+export interface PreTradingChecklistItem {
+  id: string;
+  label: string;
+  required: boolean;
+}
+
+export const DEFAULT_PRE_TRADING_CHECKLIST: PreTradingChecklistItem[] = [
+  {
+    id: 'pt-bias',
+    label: 'Higher timeframe (4H / 1D) directional bias & key liquidity levels marked',
+    required: true,
+  },
+  {
+    id: 'pt-news',
+    label: 'Checked economic calendar for upcoming high-impact news blackouts',
+    required: true,
+  },
+  {
+    id: 'pt-risk',
+    label: 'Verified position size, stop-loss placement, and daily loss cushion',
+    required: true,
+  },
+  {
+    id: 'pt-mindset',
+    label: 'Mental state is calm, objective, and free from FOMO or revenge bias',
+    required: true,
+  },
+  {
+    id: 'pt-plan',
+    label: 'Invalidation level & take-profit targets defined prior to execution',
+    required: false,
+  },
+];
+
 export interface UserSettings {
   username: string;
   avatar: string; // URL or preset id
@@ -446,6 +481,8 @@ export interface UserSettings {
   timezone?: string;
   rolloverHourUTC?: number;
   tradePlan?: TradePlanConfig;
+  preTradingChecklist?: PreTradingChecklistItem[];
+  strictPreTradeChecklist?: boolean;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
   calendarConfig?: CalendarFeedConfig;
@@ -478,6 +515,8 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   minConfluenceRequired: 7,
   primaryTimeframe: '15m',
   tradePlan: DEFAULT_TRADE_PLAN,
+  preTradingChecklist: DEFAULT_PRE_TRADING_CHECKLIST,
+  strictPreTradeChecklist: false,
   aiConfig: {
     provider: 'GEMINI',
     apiKey: '',

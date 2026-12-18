@@ -38,6 +38,9 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
       accountEquity: trade.accountEquity,
       source: trade.source ?? null,
       ...(trade.tracking ? { tracking: trade.tracking } : {}),
+      ...(trade.preTradingChecklist && Object.keys(trade.preTradingChecklist).length > 0
+        ? { preTradingChecklist: trade.preTradingChecklist }
+        : {}),
     },
     screenshots: trade.screenshots || [],
     mindset: trade.mindset || 'Calm & Objective',
@@ -56,6 +59,12 @@ export function dbRecordToTrade(row: any): Trade {
   const rawCustomRules =
     row.custom_rules && typeof row.custom_rules === 'object' && Object.keys(row.custom_rules).length > 0
       ? row.custom_rules
+      : undefined;
+  const rawPreTradingChecklist =
+    execMeta.preTradingChecklist &&
+    typeof execMeta.preTradingChecklist === 'object' &&
+    Object.keys(execMeta.preTradingChecklist).length > 0
+      ? execMeta.preTradingChecklist
       : undefined;
 
   const equityVal = row.account_equity ?? execMeta.accountEquity ?? 50000;
@@ -88,6 +97,7 @@ export function dbRecordToTrade(row: any): Trade {
     pnlUSD: row.pnl_usd !== null && row.pnl_usd !== undefined ? Number(row.pnl_usd) : undefined,
     status: row.status,
     rules: row.confluence_rules || {},
+    ...(rawPreTradingChecklist ? { preTradingChecklist: rawPreTradingChecklist } : {}),
     ...(rawCustomRules ? { customRules: rawCustomRules } : {}),
     ruleComplianceScore: Number(row.rule_compliance_score ?? 0),
     ...(rawOverrides ? { gateOverrides: rawOverrides } : {}),

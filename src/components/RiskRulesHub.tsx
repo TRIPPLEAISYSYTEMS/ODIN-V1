@@ -44,12 +44,16 @@ export const RiskRulesHub: React.FC = () => {
     setTimeout(() => setAuditSuccessMsg(null), 6000);
   };
 
-  const handleEditRulesInSettings = () => {
+  const navigateSettingsSection = (section: 'risk' | 'sessions' | 'pairs') => {
     if (typeof openSettingsSection === 'function') {
-      openSettingsSection('risk');
+      openSettingsSection(section);
     } else {
       setActiveTab('settings');
     }
+  };
+
+  const handleEditRulesInSettings = () => {
+    navigateSettingsSection('risk');
   };
 
   // Position Size Calculator State
@@ -278,7 +282,13 @@ export const RiskRulesHub: React.FC = () => {
               </div>
               <span>Section 2: Risk Hard Gates (Live Settings)</span>
             </h2>
-            <span className="text-[11px] text-slate-400 font-mono">Editable in Settings</span>
+            <button
+              type="button"
+              onClick={() => navigateSettingsSection('risk')}
+              className="text-[11px] text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-mono cursor-pointer transition-colors"
+            >
+              Editable in Settings
+            </button>
           </div>
 
           <div className="space-y-2.5 text-xs text-slate-300">
@@ -354,9 +364,18 @@ export const RiskRulesHub: React.FC = () => {
               </div>
               <span>Section 6: Entry Confluence Checklist</span>
             </h2>
-            <span className="text-[11px] text-slate-400 font-mono">
-              Min {settings.minConfluenceRequired}/10 Score
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="text-[11px] text-slate-400 font-mono">
+                Min {settings.minConfluenceRequired}/10 Score
+              </span>
+              <button
+                type="button"
+                onClick={() => navigateSettingsSection('risk')}
+                className="text-[11px] text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-mono cursor-pointer transition-colors"
+              >
+                Editable in Settings
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2 text-xs text-slate-300 font-mono">
@@ -385,9 +404,18 @@ export const RiskRulesHub: React.FC = () => {
 
           <div className="space-y-3 text-xs text-slate-300">
             <div className="p-3.5 glass-tile-subtle rounded-xl">
-              <span className="font-bold text-white block mb-1">
-                {settings.sessionName || 'London Kill Zone'} Window (§7)
-              </span>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="font-bold text-white block">
+                  {settings.sessionName || 'London Kill Zone'} Window (§7)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigateSettingsSection('sessions')}
+                  className="text-[11px] text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-mono cursor-pointer transition-colors shrink-0"
+                >
+                  Editable in Settings
+                </button>
+              </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
                 <strong className="text-amber-400">
                   {settings.sessionStartUTC}–{settings.sessionEndUTC} UTC
@@ -400,7 +428,16 @@ export const RiskRulesHub: React.FC = () => {
             </div>
 
             <div className="p-3.5 glass-tile-subtle rounded-xl">
-              <span className="font-bold text-amber-300 block mb-1">Economic News Blackout Windows (§8)</span>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="font-bold text-amber-300 block">Economic News Blackout Windows (§8)</span>
+                <button
+                  type="button"
+                  onClick={() => navigateSettingsSection('risk')}
+                  className="text-[11px] text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-mono cursor-pointer transition-colors shrink-0"
+                >
+                  Editable in Settings
+                </button>
+              </div>
               <div className="space-y-1.5 text-slate-400 text-[11px]">
                 <div>
                   • <strong>Standard Red Folder:</strong> {plan.standardNewsBlackoutMin} min before → {plan.standardNewsBlackoutMin} min after
@@ -419,7 +456,16 @@ export const RiskRulesHub: React.FC = () => {
             </div>
 
             <div className="p-3.5 glass-tile-subtle rounded-xl">
-              <span className="font-bold text-white block mb-1">Active Pairs Traded (§10)</span>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="font-bold text-white block">Active Pairs Traded (§10)</span>
+                <button
+                  type="button"
+                  onClick={() => navigateSettingsSection('pairs')}
+                  className="text-[11px] text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-mono cursor-pointer transition-colors shrink-0"
+                >
+                  Editable in Settings
+                </button>
+              </div>
               <div className="flex flex-wrap items-center gap-2 font-mono text-amber-400 font-semibold text-xs mt-1">
                 {activeInstruments.map((item) => (
                   <span key={item.symbol} className="px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/10">

@@ -47,7 +47,17 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
     secretsMetadata,
     isCloudVaultMode,
     setActiveTab,
+    openSettingsSection,
   } = useTrading();
+
+  const navigateToIntegrationsSettings = () => {
+    if (typeof openSettingsSection === 'function') {
+      openSettingsSection('ai_keys');
+    } else {
+      setActiveTab('settings');
+    }
+    onClose();
+  };
   const [activeSubTab, setActiveSubTab] = useState<'ALERTS' | 'WEBHOOKS' | 'LOGS'>('ALERTS');
 
   const [alerts, setAlerts] = useState<PriceAlert[]>(() => {
@@ -463,9 +473,17 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                     <strong className="text-amber-300 block">
                       No live market price feed configured
                     </strong>
-                    <span className="text-[11px] text-amber-200/80">
-                      Alert creation and bulk monitoring are disabled because `/api/market/quotes` has no active live price feed. Configure a Market Data API key in App Settings (Integrations & Secrets) to enable price alerts.
+                    <span className="text-[11px] text-amber-200/80 block">
+                      Alert creation and bulk monitoring are disabled because `/api/market/quotes` has no active live price feed. Configure a Market Data API key in App Settings (Integrations &amp; Secrets) to enable price alerts.
                     </span>
+                    <button
+                      type="button"
+                      onClick={navigateToIntegrationsSettings}
+                      className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-semibold text-amber-200 cursor-pointer transition-colors"
+                    >
+                      <SettingsIcon className="w-3 h-3" />
+                      <span>Open Settings → Integrations &amp; Secrets</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -779,14 +797,11 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                 </h3>
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveTab('settings');
-                    onClose();
-                  }}
+                  onClick={navigateToIntegrationsSettings}
                   className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <SettingsIcon className="w-3.5 h-3.5" />
-                  <span>Open Settings → Integrations & Secrets</span>
+                  <span>Open Settings → Integrations &amp; Secrets</span>
                 </button>
               </div>
 

@@ -30,7 +30,7 @@ interface ScreenerRow {
 }
 
 export const MarketScreenerView: React.FC = () => {
-  const { settings, setSelectedPair, setActiveTab } = useTrading();
+  const { settings, setSelectedPair, setActiveTab, openSettingsSection } = useTrading();
   const { activeInstruments } = useInstruments();
 
   const [subView, setSubView] = useState<'SCREENER' | 'HEATMAP' | 'FUNDAMENTALS_OPTIONS'>('SCREENER');
@@ -413,7 +413,13 @@ export const MarketScreenerView: React.FC = () => {
               </p>
               <button
                 type="button"
-                onClick={() => setActiveTab('settings')}
+                onClick={() => {
+                  if (typeof openSettingsSection === 'function') {
+                    openSettingsSection('ai_keys');
+                  } else {
+                    setActiveTab('settings');
+                  }
+                }}
                 className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs cursor-pointer"
               >
                 Configure Market Provider

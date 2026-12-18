@@ -10,7 +10,7 @@ interface SupabaseAuthModalProps {
 }
 
 export const SupabaseAuthModal: React.FC<SupabaseAuthModalProps> = ({ isOpen, onClose }) => {
-  const { setActiveTab } = useTrading();
+  const { setActiveTab, openSettingsSection } = useTrading();
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useFocusTrap(dialogRef, isOpen, onClose);
@@ -45,7 +45,11 @@ export const SupabaseAuthModal: React.FC<SupabaseAuthModalProps> = ({ isOpen, on
           onAuthComplete={onClose}
           onNavigateSettings={() => {
             onClose();
-            setActiveTab('settings');
+            if (typeof openSettingsSection === 'function') {
+              openSettingsSection('ai_keys');
+            } else {
+              setActiveTab('settings');
+            }
           }}
           onOpenLoginPage={() => {
             onClose();

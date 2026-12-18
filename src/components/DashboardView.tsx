@@ -40,6 +40,7 @@ export const DashboardView: React.FC = () => {
     calendarProviderName,
     addManualNewsEvent,
     removeManualNewsEvent,
+    openSettingsSection,
   } = useTrading();
 
   const [viewMode, setViewMode] = useState<DashboardViewMode>('ALL');
@@ -482,7 +483,21 @@ export const DashboardView: React.FC = () => {
                           : 'Economic calendar not configured'}
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        Add dated news events above or configure a calendar feed in Settings → Integrations &amp; Secrets.
+                        Add dated news events above or configure a calendar feed in{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof openSettingsSection === 'function') {
+                              openSettingsSection('ai_keys');
+                            } else {
+                              setActiveTab('settings');
+                            }
+                          }}
+                          className="text-amber-300 hover:text-amber-200 underline decoration-amber-400/50 underline-offset-2 font-semibold cursor-pointer transition-colors"
+                        >
+                          Settings → Integrations &amp; Secrets
+                        </button>
+                        .
                       </p>
                     </div>
                   ) : (

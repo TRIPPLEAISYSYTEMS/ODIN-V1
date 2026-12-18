@@ -369,6 +369,7 @@ export const ActiveTradesTracker: React.FC = () => {
     trackerError,
     syncActiveTradesNow,
     setActiveTab,
+    openSettingsSection,
   } = useTrading();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -424,7 +425,13 @@ export const ActiveTradesTracker: React.FC = () => {
           {trackerFeedStatus === 'UNCONFIGURED' && (
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => {
+                if (typeof openSettingsSection === 'function') {
+                  openSettingsSection('ai_keys');
+                } else {
+                  setActiveTab('settings');
+                }
+              }}
               className="inline-flex items-center gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 px-2.5 py-1 rounded-lg cursor-pointer transition-colors"
             >
               <SettingsIcon className="w-3 h-3" />

@@ -1,7 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { useConsent } from '../context/ConsentContext';
-import { ThemeId, LayoutDensity, AccountType, DEFAULT_TRADE_PLAN, TradePlanConfig } from '../types/trade';
+import {
+  ThemeId,
+  LayoutDensity,
+  AccountType,
+  DEFAULT_TRADE_PLAN,
+  TradePlanConfig,
+  DEFAULT_PRE_TRADING_CHECKLIST,
+  PreTradingChecklistItem,
+} from '../types/trade';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { Instrument } from '../lib/instruments/registry';
 import { PairManager } from './PairManager';
@@ -30,6 +38,9 @@ import {
   Mail,
   Plus,
   RotateCcw,
+  ClipboardCheck,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
@@ -96,6 +107,7 @@ export type SettingsTabId =
   | 'sessions'
   | 'pairs'
   | 'risk'
+  | 'checklist'
   | 'supabase'
   | 'data'
   | 'legal';
@@ -198,6 +210,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   const [tradePlanDraft, setTradePlanDraft] = useState<TradePlanConfig>(() => resolvePlan(settings.tradePlan));
   const [newRuleInput, setNewRuleInput] = useState('');
 
+  const resolveChecklist = (raw?: PreTradingChecklistItem[]): PreTradingChecklistItem[] =>
+    Array.isArray(raw)
+      ? raw.map((item) => ({
+          id: item.id,
+          label: item.label,
+          required: Boolean(item.required),
+        }))
+      : DEFAULT_PRE_TRADING_CHECKLIST.map((item) => ({ ...item }));
+
+  const [checklistDraft, setChecklistDraft] = useState<PreTradingChecklistItem[]>(() =>
+    resolveChecklist(settings.preTradingChecklist)
+  );
+  const [strictPreTradeDraft, setStrictPreTradeDraft] = useState<boolean>(
+    Boolean(settings.strictPreTradeChecklist ?? false)
+  );
+  const [newChecklistLabel, setNewChecklistLabel] = useState('');
+  const [newChecklistRequired, setNewChecklistRequired] = useState(true);
+
   const [newPairInput, setNewPairInput] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -228,6 +258,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setMaxDailyTrades(settings.maxDailyTrades);
     setMinConfluenceRequired(settings.minConfluenceRequired);
     setTradePlanDraft(resolvePlan(settings.tradePlan));
+    setChecklistDraft(resolveChecklist(settings.preTradingChecklist));
+    setStrictPreTradeDraft(Boolean(settings.strictPreTradeChecklist ?? false));
   }, [settings]);
 
   useEffect(() => {
@@ -250,6 +282,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       entryRules: cleanedRules.length > 0 ? cleanedRules : [...DEFAULT_TRADE_PLAN.entryRules],
     };
 
+    const cleanedChecklist = checklistDraft
+      .map((item) => ({ ...item, label: item.label.trim() }))
+      .filter((item) => item.label.length > 0);
+
     updateSettings({
       username: username.trim() || 'TRADER',
       title: title.trim() || 'ICT Specialist',
@@ -268,6 +304,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       minConfluenceRequired: Number(minConfluenceRequired) || 7,
       defaultRiskPercent: Number(riskPercentDraft) || 1.0,
       tradePlan: nextTradePlan,
+      preTradingChecklist: cleanedChecklist,
+      strictPreTradeChecklist: strictPreTradeDraft,
     });
 
     if (commitIntegrationsRef.current) {
@@ -354,6 +392,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     { id: 'sessions', label: 'Sessions & Rollover', icon: <Clock className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'pairs', label: 'Currency Pairs', icon: <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'risk', label: 'Risk Rules & Trade Plan', icon: <Shield className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'checklist', label: 'Pre-Trading Checklist', icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'supabase', label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'legal', label: 'Legal & Privacy', icon: <Scale className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
@@ -1366,6 +1405,235 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Rule</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'checklist' && (
+          <div className="space-y-5">
+            <section
+              aria-label="Pre-Trading Checklist Configuration"
+              className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/35 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
+                    Trade Entry Gate &amp; Routine
+                  </div>
+                  <h3 className="text-sm font-bold text-white mt-0.5 flex items-center gap-2">
+                    <ClipboardCheck className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                    <span>Pre-Trading Checklist</span>
+                  </h3>
+                </div>
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-black/50 border border-white/15 text-amber-300 tabular-nums">
+                  {checklistDraft.length} Items · {checklistDraft.filter((i) => i.required).length} Required
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                These checks appear at the top of the Log Trade modal so you verify market context, news blackouts, risk sizing, and mindset before entering a setup.
+              </p>
+            </section>
+
+            <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer gap-3 text-xs">
+              <div>
+                <span className="font-semibold text-white block">
+                  Require mandatory items before logging live trades
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  When enabled, live setups cannot be saved until every item marked Required is checked off.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Require mandatory pre-trading checklist items"
+                checked={strictPreTradeDraft}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setStrictPreTradeDraft(checked);
+                  if (mode === 'page') updateSettings({ strictPreTradeChecklist: checked });
+                }}
+                className="w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
+                    Checklist Items
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Synced automatically with the Pre-Trading Checklist in Log Trade.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const reset = DEFAULT_PRE_TRADING_CHECKLIST.map((item) => ({ ...item }));
+                    setChecklistDraft(reset);
+                    if (mode === 'page') updateSettings({ preTradingChecklist: reset });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] text-slate-200 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 text-amber-300" />
+                  <span>Reset Default Checklist</span>
+                </button>
+              </div>
+
+              {checklistDraft.length === 0 ? (
+                <div className="p-4 rounded-xl bg-black/40 border border-white/10 text-center text-slate-400 text-xs">
+                  No pre-trading checklist items yet. Add one below or reset defaults.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {checklistDraft.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2 rounded-xl bg-black/50 border border-white/10"
+                    >
+                      <span className="w-6 text-right font-mono text-amber-400 font-bold shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        type="text"
+                        aria-label={`Pre-trading checklist item ${idx + 1}`}
+                        value={item.label}
+                        onChange={(e) => {
+                          const next = checklistDraft.map((entry, i) =>
+                            i === idx ? { ...entry, label: e.target.value } : entry
+                          );
+                          setChecklistDraft(next);
+                          if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                        }}
+                        className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg bg-black/60 border border-white/10 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Toggle required for item ${idx + 1}`}
+                          onClick={() => {
+                            const next = checklistDraft.map((entry, i) =>
+                              i === idx ? { ...entry, required: !entry.required } : entry
+                            );
+                            setChecklistDraft(next);
+                            if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                            item.required
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                              : 'bg-slate-800/80 text-slate-400 border-white/10 hover:text-slate-200'
+                          }`}
+                        >
+                          {item.required ? 'Required' : 'Optional'}
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Move item ${idx + 1} up`}
+                          disabled={idx === 0}
+                          onClick={() => {
+                            if (idx === 0) return;
+                            const next = [...checklistDraft];
+                            [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                            setChecklistDraft(next);
+                            if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                          }}
+                          className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] disabled:opacity-30 text-slate-300 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Move item ${idx + 1} down`}
+                          disabled={idx === checklistDraft.length - 1}
+                          onClick={() => {
+                            if (idx === checklistDraft.length - 1) return;
+                            const next = [...checklistDraft];
+                            [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                            setChecklistDraft(next);
+                            if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                          }}
+                          className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] disabled:opacity-30 text-slate-300 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Remove checklist item ${idx + 1}`}
+                          onClick={() => {
+                            const next = checklistDraft.filter((_, i) => i !== idx);
+                            setChecklistDraft(next);
+                            if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                          }}
+                          className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-white/10">
+                <input
+                  type="text"
+                  aria-label="New pre-trading checklist item"
+                  value={newChecklistLabel}
+                  onChange={(e) => setNewChecklistLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const trimmed = newChecklistLabel.trim();
+                      if (!trimmed) return;
+                      const created: PreTradingChecklistItem = {
+                        id: `pt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                        label: trimmed,
+                        required: newChecklistRequired,
+                      };
+                      const next = [...checklistDraft, created];
+                      setChecklistDraft(next);
+                      setNewChecklistLabel('');
+                      if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                    }
+                  }}
+                  placeholder="Add a pre-trading check (e.g. DXY alignment confirmed)..."
+                  className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewChecklistRequired((v) => !v)}
+                  className={`px-3 py-2 rounded-xl text-[11px] font-mono font-bold border cursor-pointer shrink-0 ${
+                    newChecklistRequired
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      : 'bg-slate-800 text-slate-300 border-white/15'
+                  }`}
+                >
+                  {newChecklistRequired ? 'Required' : 'Optional'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = newChecklistLabel.trim();
+                    if (!trimmed) return;
+                    const created: PreTradingChecklistItem = {
+                      id: `pt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                      label: trimmed,
+                      required: newChecklistRequired,
+                    };
+                    const next = [...checklistDraft, created];
+                    setChecklistDraft(next);
+                    setNewChecklistLabel('');
+                    if (mode === 'page') updateSettings({ preTradingChecklist: next });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Checklist Item</span>
                 </button>
               </div>
             </div>

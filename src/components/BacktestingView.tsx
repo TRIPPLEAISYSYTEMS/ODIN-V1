@@ -204,7 +204,7 @@ function buildEntryCondition(
 }
 
 export const BacktestingView: React.FC = () => {
-  const { settings, batchAddTrades, activeAccount, setActiveTab, hasMarketDataConfigured } = useTrading();
+  const { settings, batchAddTrades, activeAccount, setActiveTab, openSettingsSection, hasMarketDataConfigured } = useTrading();
   const { activeInstruments, getInstrumentBySymbol } = useInstruments();
 
   const hasMarketKey = hasMarketDataConfigured;
@@ -960,7 +960,13 @@ export const BacktestingView: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setActiveTab('settings')}
+                        onClick={() => {
+                          if (typeof openSettingsSection === 'function') {
+                            openSettingsSection('ai_keys');
+                          } else {
+                            setActiveTab('settings');
+                          }
+                        }}
                         className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1 whitespace-nowrap cursor-pointer"
                       >
                         <Settings className="w-3 h-3" />

@@ -39,6 +39,7 @@ export const Header: React.FC = () => {
     activeAccountId,
     activeAccount,
     switchAccount,
+    openSettingsSection,
   } = useTrading();
 
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
@@ -380,7 +381,11 @@ export const Header: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setIsAccountMenuOpen(false);
-                      setActiveTab('settings');
+                      if (typeof openSettingsSection === 'function') {
+                        openSettingsSection('accounts');
+                      } else {
+                        setActiveTab('settings');
+                      }
                     }}
                     className="flex-1 px-2.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-slate-300 text-center transition-colors cursor-pointer"
                   >

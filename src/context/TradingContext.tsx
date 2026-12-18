@@ -7,6 +7,7 @@ import {
   UserSettings,
   DEFAULT_USER_SETTINGS,
   DEFAULT_TRADE_PLAN,
+  DEFAULT_PRE_TRADING_CHECKLIST,
   TradingAccount,
   AccountTransaction,
   CustomStrategy,
@@ -464,6 +465,10 @@ export function readLegacyPlaintextData(): {
           ? parsedSettings.tradePlan.entryRules
           : DEFAULT_TRADE_PLAN.entryRules,
     },
+    preTradingChecklist: Array.isArray(parsedSettings?.preTradingChecklist)
+      ? parsedSettings.preTradingChecklist
+      : DEFAULT_PRE_TRADING_CHECKLIST,
+    strictPreTradeChecklist: Boolean(parsedSettings?.strictPreTradeChecklist ?? false),
   };
 
   // Preserve non-secret webhook logs if migrating from odin_webhook_config_v1
@@ -970,6 +975,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const openSettingsSection = useCallback((tab: string) => {
     setRequestedSettingsTab(tab);
+    setIsSettingsModalOpen(false);
     setActiveTab('settings');
   }, [setActiveTab]);
 
@@ -2066,6 +2072,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             newsFeeds: settingsRef.current.newsFeeds ?? DEFAULT_USER_SETTINGS.newsFeeds,
             allowedAiHosts: settingsRef.current.allowedAiHosts ?? DEFAULT_USER_SETTINGS.allowedAiHosts,
             tradePlan: settingsRef.current.tradePlan ?? DEFAULT_TRADE_PLAN,
+            preTradingChecklist: settingsRef.current.preTradingChecklist ?? DEFAULT_PRE_TRADING_CHECKLIST,
+            strictPreTradeChecklist: Boolean(settingsRef.current.strictPreTradeChecklist ?? false),
           });
           settingsRef.current = restoredSettings;
           settingsUpdatedAtRef.current = cloudSettingsTs;

@@ -12,6 +12,7 @@ import {
   MindsetState,
   ConfluenceChecklist,
   TradeScreenshot,
+  DEFAULT_PRE_TRADING_CHECKLIST,
 } from '../types/trade';
 import {
   X,
@@ -25,6 +26,8 @@ import {
   Trash2,
   Plus,
   FileText,
+  ClipboardCheck,
+  Sliders,
 } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
 import { useInstruments } from '../lib/instruments/useInstruments';
@@ -57,6 +60,7 @@ export const TradeModal: React.FC = () => {
     settings,
     calendarEvents,
     user,
+    openSettingsSection,
   } = useTrading();
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -107,6 +111,15 @@ export const TradeModal: React.FC = () => {
   const [lessonsLearned, setLessonsLearned] = useState('');
   const [gateError, setGateError] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
+  const [preTradeChecked, setPreTradeChecked] = useState<Record<string, boolean>>({});
+
+  const preTradingChecklistItems = useMemo(
+    () =>
+      Array.isArray(settings.preTradingChecklist)
+        ? settings.preTradingChecklist
+        : DEFAULT_PRE_TRADING_CHECKLIST,
+    [settings.preTradingChecklist]
+  );
 
   // Pre-populate or reset form on open
   useEffect(() => {
@@ -135,6 +148,7 @@ export const TradeModal: React.FC = () => {
       setMindset(editingTrade.mindset);
       setNotes(editingTrade.notes || '');
       setLessonsLearned(editingTrade.lessonsLearned || '');
+      setPreTradeChecked(editingTrade.preTradingChecklist ? { ...editingTrade.preTradingChecklist } : {});
     } else {
       // Default new trade
       const today = new Date();
@@ -178,6 +192,7 @@ export const TradeModal: React.FC = () => {
       setMindset('Calm & Objective');
       setNotes('');
       setLessonsLearned('');
+      setPreTradeChecked({});
     }
     setGateError(null);
     setOverrideReason('');
@@ -263,8 +278,30 @@ export const TradeModal: React.FC = () => {
     }
   };
 
+  const preTradeCompletedCount = preTradingChecklistItems.filter((item) => Boolean(preTradeChecked[item.id])).length;
+  const missingRequiredPreTrade = preTradingChecklistItems.filter(
+    (item) => item.required && !preTradeChecked[item.id]
+  );
+  const isStrictPreTradeBlocked =
+    !editingTrade &&
+    !isBacktest &&
+    Boolean(settings.strictPreTradeChecklist) &&
+    missingRequiredPreTrade.length > 0;
+
+  const handleNavigateToSettingsSection = (section: string) => {
+    closeTradeModal();
+    openSettingsSection(section);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isStrictPreTradeBlocked) {
+      setGateError(
+        `Pre-Trading Checklist incomplete: check all required items before logging this trade (${missingRequiredPreTrade.length} remaining).`
+      );
+      return;
+    }
 
     const parsedCustomExit = exitPrice ? parseFloat(exitPrice) : NaN;
     const hasCustomExit = Number.isFinite(parsedCustomExit) && parsedCustomExit > 0;
@@ -345,6 +382,7 @@ export const TradeModal: React.FC = () => {
       status,
       ...(updatedTracking ? { tracking: updatedTracking } : {}),
       rules: effectiveRules,
+      preTradingChecklist: preTradeChecked,
       screenshots,
       mindset,
       notes: finalNotes,
@@ -422,6 +460,98 @@ export const TradeModal: React.FC = () => {
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="overflow-y-auto p-3 sm:p-6 space-y-5 sm:space-y-6 flex-1">
+          {/* Section 0: Pre-Trading Checklist (Editable in Settings) */}
+          <section
+            aria-label="Pre-Trading Checklist"
+            className="bg-[#090d14] border border-amber-500/30 rounded-xl p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                  <ClipboardCheck className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Pre-Trading Checklist</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Verify your pre-entry routine before logging this setup.
+                  {settings.strictPreTradeChecklist && !isBacktest && !editingTrade
+                    ? ' Required items are enforced.'
+                    : ''}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg border tabular-nums ${
+                    preTradingChecklistItems.length > 0 && missingRequiredPreTrade.length === 0
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  }`}
+                >
+                  {preTradeCompletedCount}/{preTradingChecklistItems.length} Checked
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigateToSettingsSection('checklist')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-amber-500/20 border border-white/15 hover:border-amber-400/50 text-[11px] font-mono text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+                >
+                  <Sliders className="w-3 h-3" />
+                  <span>Editable in Settings</span>
+                </button>
+              </div>
+            </div>
+
+            {preTradingChecklistItems.length === 0 ? (
+              <div className="p-3 rounded-lg bg-black/40 border border-white/10 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                <span>No pre-trading checklist items configured.</span>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateToSettingsSection('checklist')}
+                  className="text-amber-300 hover:underline font-mono font-semibold cursor-pointer"
+                >
+                  Configure in Settings →
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                {preTradingChecklistItems.map((item) => {
+                  const isChecked = Boolean(preTradeChecked[item.id]);
+                  return (
+                    <label
+                      key={item.id}
+                      className={`flex items-start justify-between gap-2.5 p-2.5 rounded-lg border transition-colors cursor-pointer ${
+                        isChecked
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-slate-100'
+                          : 'bg-[#141d2e]/60 hover:bg-[#141d2e] border-white/5 text-slate-300'
+                      }`}
+                    >
+                      <span className="flex items-start gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) =>
+                            setPreTradeChecked((prev) => ({ ...prev, [item.id]: e.target.checked }))
+                          }
+                          className="mt-0.5 rounded accent-amber-400 cursor-pointer shrink-0"
+                        />
+                        <span className="leading-snug">{item.label}</span>
+                      </span>
+                      <span
+                        className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                          item.required
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                            : 'bg-slate-800 text-slate-400 border border-white/10'
+                        }`}
+                      >
+                        {item.required ? 'Required' : 'Optional'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Section 1: Execution Context */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 text-xs font-mono">
             <div>
@@ -739,6 +869,14 @@ export const TradeModal: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleNavigateToSettingsSection('risk')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-amber-500/20 border border-white/15 hover:border-amber-400/50 text-[11px] font-mono text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+                >
+                  <Sliders className="w-3 h-3" />
+                  <span>Editable in Settings</span>
+                </button>
                 <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded">
                   4 Objective Rules Auto-Derived
                 </span>

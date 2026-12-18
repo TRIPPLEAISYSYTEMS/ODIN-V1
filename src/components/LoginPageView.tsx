@@ -6,7 +6,14 @@ import { OdinSigil } from './OdinSigil';
 import { SupabaseAuthForm } from './SupabaseAuthForm';
 
 export const LoginPageView: React.FC = () => {
-  const { user, setActiveTab } = useTrading();
+  const { user, setActiveTab, openSettingsSection } = useTrading();
+  const navigateToIntegrations = () => {
+    if (typeof openSettingsSection === 'function') {
+      openSettingsSection('ai_keys');
+    } else {
+      setActiveTab('settings');
+    }
+  };
   const { openPreferences } = useConsent();
 
   return (
@@ -75,7 +82,7 @@ export const LoginPageView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('settings')}
+                onClick={navigateToIntegrations}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-transparent hover:bg-white/[0.06] border border-white/15 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
               >
                 <span>Integration Settings</span>
@@ -90,7 +97,7 @@ export const LoginPageView: React.FC = () => {
             variant="page"
             isActive={true}
             onAuthComplete={() => setActiveTab('dashboard')}
-            onNavigateSettings={() => setActiveTab('settings')}
+            onNavigateSettings={navigateToIntegrations}
           />
         </section>
       </div>
