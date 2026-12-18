@@ -371,7 +371,7 @@ export const MarketQuotesQuerySchema = z.object({
 
 // Phase 3 Vault secret schemas (strict server-side input validation)
 export const VaultAiSecretSchema = z.object({
-  provider: z.enum(['GEMINI', 'ANTHROPIC', 'OPENAI', 'OPENROUTER', 'DEEPSEEK', 'NVIDIA', 'CUSTOM']),
+  provider: z.enum(['GEMINI', 'ANTHROPIC', 'OPENAI', 'OPENROUTER', 'DEEPSEEK', 'GROQ', 'NVIDIA', 'CUSTOM']),
   apiKey: z.string().trim().max(512).optional().default(''),
   model: z.string().trim().min(1, 'AI model is required').max(128),
   baseUrl: z.string().trim().max(512).optional().default(''),

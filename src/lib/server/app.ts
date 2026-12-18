@@ -804,7 +804,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return { text };
     }
 
-    // 3. OpenAI-Compatible Providers (OPENAI / OPENROUTER / DEEPSEEK / NVIDIA / CUSTOM)
+    // 3. OpenAI-Compatible Providers (OPENAI / OPENROUTER / DEEPSEEK / GROQ / NVIDIA / CUSTOM)
     const defaultBaseUrl = PROVIDER_BASE_URL_DEFAULTS[provider];
     if (!baseUrl && !defaultBaseUrl) {
       throw new HttpStatusError(400, `Unsupported AI provider "${provider}".`);
@@ -816,6 +816,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
       if (provider === 'OPENROUTER' && parsedBase.hostname.toLowerCase() === 'openrouter.ai') {
         if (cleanPath === '' || cleanPath === '/api') {
           normalizedBaseUrl = `${parsedBase.origin}/api/v1`;
+        }
+      } else if (provider === 'GROQ' && parsedBase.hostname.toLowerCase() === 'api.groq.com') {
+        if (cleanPath === '' || cleanPath === '/openai') {
+          normalizedBaseUrl = `${parsedBase.origin}/openai/v1`;
         }
       } else if (cleanPath === '' && !normalizedBaseUrl.endsWith('/v1')) {
         normalizedBaseUrl = `${parsedBase.origin}/v1`;

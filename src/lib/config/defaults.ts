@@ -4,6 +4,7 @@ export type AiProviderId =
   | 'ANTHROPIC'
   | 'OPENROUTER'
   | 'DEEPSEEK'
+  | 'GROQ'
   | 'NVIDIA'
   | 'CUSTOM';
 
@@ -25,6 +26,7 @@ export const BUILTIN_ALLOWED_AI_HOSTS: readonly string[] = [
   'api.openai.com',
   'openrouter.ai',
   'api.deepseek.com',
+  'api.groq.com',
   'integrate.api.nvidia.com',
   'api.anthropic.com',
 ] as const;
@@ -33,6 +35,7 @@ export const PROVIDER_BASE_URL_DEFAULTS: Record<string, string> = {
   OPENAI: 'https://api.openai.com/v1',
   OPENROUTER: 'https://openrouter.ai/api/v1',
   DEEPSEEK: 'https://api.deepseek.com/v1',
+  GROQ: 'https://api.groq.com/openai/v1',
   NVIDIA: 'https://integrate.api.nvidia.com/v1',
   CUSTOM: 'http://localhost:11434/v1',
 };
@@ -42,6 +45,7 @@ export const DEFAULT_AI_MODELS: Record<AiProviderId, string> = {
   OPENAI: 'gpt-6.2-sol',
   ANTHROPIC: 'claude-sonnet-5-5',
   DEEPSEEK: 'deepseek-chat',
+  GROQ: 'llama-3.3-70b-versatile',
   NVIDIA: 'meta/llama-3.3-70b-instruct',
   OPENROUTER: 'deepseek/deepseek-chat',
   CUSTOM: 'llama3',
@@ -75,6 +79,18 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
     desc: 'DeepSeek Chat & DeepSeek-R1 Reasoner',
     defaultModel: DEFAULT_AI_MODELS.DEEPSEEK,
     recommendedModels: ['deepseek-chat', 'deepseek-reasoner'],
+  },
+  {
+    id: 'GROQ',
+    name: 'Groq',
+    desc: 'Ultra-fast LPU inference (Llama 3.3 & GPT-OSS models)',
+    defaultModel: DEFAULT_AI_MODELS.GROQ,
+    recommendedModels: [
+      'llama-3.3-70b-versatile',
+      'llama-3.1-8b-instant',
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b',
+    ],
   },
   {
     id: 'NVIDIA',

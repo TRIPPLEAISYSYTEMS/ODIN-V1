@@ -44,6 +44,7 @@ describe('Phase 3 Server Security & Honesty (S1-S4)', () => {
     delete process.env.OPENAI_MODEL;
     delete process.env.OPENROUTER_MODEL;
     delete process.env.DEEPSEEK_MODEL;
+    delete process.env.GROQ_MODEL;
     delete process.env.NVIDIA_MODEL;
     delete process.env.CUSTOM_MODEL;
   });
@@ -101,6 +102,7 @@ describe('Phase 3 Server Security & Honesty (S1-S4)', () => {
       { provider: 'OPENAI', envVar: 'OPENAI_MODEL', customModel: 'gpt-6.2-astra' },
       { provider: 'OPENROUTER', envVar: 'OPENROUTER_MODEL', customModel: 'deepseek/deepseek-r1' },
       { provider: 'DEEPSEEK', envVar: 'DEEPSEEK_MODEL', customModel: 'deepseek-reasoner' },
+      { provider: 'GROQ', envVar: 'GROQ_MODEL', customModel: 'llama-3.1-8b-instant' },
       { provider: 'NVIDIA', envVar: 'NVIDIA_MODEL', customModel: 'meta/llama-3.3-70b-instruct' },
       { provider: 'CUSTOM', envVar: 'CUSTOM_MODEL', customModel: 'qwen2.5:14b' },
     ];
