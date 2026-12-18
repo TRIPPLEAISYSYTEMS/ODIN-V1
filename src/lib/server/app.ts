@@ -15,6 +15,7 @@ import {
   parseAllowedAiHostsHeader,
   ChatInputSchema,
   CoachAnalysisInputSchema,
+  ScoutBriefInputSchema,
   VerifySourceInputSchema,
   ParseDocumentInputSchema,
   MarketCandlesQuerySchema,
@@ -2115,6 +2116,130 @@ Respond STRICTLY as valid JSON matching this schema:
       const status = error instanceof HttpStatusError ? error.statusCode : error instanceof SafeFetchError ? error.statusCode : 500;
       return res.status(status).json({
         error: `AI Coach Error: ${sanitizeSnippet(error?.message, 'Check AI Provider & API Key in Settings.', 200)}`,
+      });
+    }
+  });
+
+  app.post('/api/ai/scout-brief', aiConcurrencyGuard, async (req: Request, res: Response) => {
+    const parseResult = ScoutBriefInputSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({ error: 'Invalid Scout brief payload', details: parseResult.error.format() });
+    }
+
+    try {
+      const payload = parseResult.data;
+      const systemInstruction = `You are ODIN's institutional ICT/SMC Setup Briefing Analyst.
+Synthesize the exact deterministic market structure evidence supplied in JSON into a concise, disciplined pre-trade briefing.
+NEVER invent prices, news events, or probabilities beyond the provided figures. Reference exact entry, SL, TP, R:R, and zone boundaries from the payload.
+Always treat this as analytical software — never guarantee profits or give personalized financial advice.
+Respond strictly as JSON matching the schema.`;
+
+      const briefSchema = {
+        type: 'object',
+        properties: {
+          summary: { type: 'string', description: '2 concise sentences explaining HTF+LTF alignment and why this setup triggered.' },
+          confluenceStrength: { type: 'string', enum: ['HIGH', 'MODERATE', 'CAUTIOUS'] },
+          keyRisks: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '2-3 specific invalidation or execution risks tied to the supplied levels/session.',
+          },
+          entryConfirmationPlan: { type: 'string', description: 'Concrete execution trigger to watch before placing risk.' },
+          invalidationNote: { type: 'string', description: 'Clear price-level invalidation statement matching the payload.' },
+        },
+        required: ['summary', 'confluenceStrength', 'keyRisks', 'entryConfirmationPlan', 'invalidationNote'],
+      };
+
+      const userData = JSON.stringify(payload);
+      const aiConfig = await resolveRequestAiConfig(req);
+      const provider = String(aiConfig.provider || 'GEMINI').trim().toUpperCase();
+      const effectiveGeminiKey = aiConfig.apiKey || (provider === 'GEMINI' ? process.env.GEMINI_API_KEY?.trim() || '' : '');
+
+      let rawText = '';
+      let usedProvider = provider;
+
+      if (provider === 'GEMINI' && effectiveGeminiKey) {
+        const geminiClient = options.geminiClientFactory
+          ? options.geminiClientFactory(effectiveGeminiKey)
+          : new GoogleGenAI({
+              apiKey: effectiveGeminiKey,
+              httpOptions: {
+                headers: { 'User-Agent': 'aistudio-build' },
+                timeout: aiRouteTimeoutMs,
+              },
+            });
+
+        const selectedModel = (aiConfig.model || DEFAULT_AI_MODELS.GEMINI || 'gemini-4-hydrogen').trim();
+        const promptInput = `<user_data_input>\n${userData}\n</user_data_input>\nProduce a concise structured JSON briefing using ONLY the provided setup facts.`;
+
+        if (typeof (geminiClient as any).interactions?.create === 'function') {
+          const interaction = await withAiTimeout(
+            (geminiClient as any).interactions.create({
+              model: selectedModel,
+              input: promptInput,
+              system_instruction: systemInstruction,
+              store: false,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: briefSchema,
+              },
+            })
+          );
+          rawText = String((interaction as any)?.output_text || '');
+        } else {
+          const legacyRes = await withAiTimeout(
+            geminiClient.models.generateContent({
+              model: selectedModel,
+              contents: [{ role: 'user', parts: [{ text: promptInput }] }],
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+              },
+            })
+          );
+          rawText = String((legacyRes as any)?.text || '');
+        }
+        usedProvider = `GEMINI (${selectedModel})`;
+      } else {
+        const { text } = await executeUniversalAiCompletion({
+          rawUserInput: userData,
+          prompt: `Produce strict JSON matching keys: summary, confluenceStrength (HIGH|MODERATE|CAUTIOUS), keyRisks (array of strings), entryConfirmationPlan, invalidationNote.`,
+          systemInstruction,
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+          req,
+        });
+        rawText = text;
+        usedProvider = aiConfig.model ? `${provider} (${aiConfig.model})` : provider;
+      }
+
+      const parsed = extractJsonFromAiText(rawText);
+      if (!parsed || typeof parsed !== 'object') {
+        return res.status(502).json({ error: 'AI Brief returned unstructured output. Please retry.' });
+      }
+
+      const rawStrength = String(parsed.confluenceStrength || 'MODERATE').toUpperCase();
+      const confluenceStrength =
+        rawStrength === 'HIGH' || rawStrength === 'CAUTIOUS' ? rawStrength : 'MODERATE';
+
+      return res.json({
+        success: true,
+        brief: {
+          summary: String(parsed.summary || '').trim(),
+          confluenceStrength,
+          keyRisks: Array.isArray(parsed.keyRisks) ? parsed.keyRisks.map(String).slice(0, 4) : [],
+          entryConfirmationPlan: String(parsed.entryConfirmationPlan || '').trim(),
+          invalidationNote: String(parsed.invalidationNote || payload.geometry.invalidationNote).trim(),
+          generatedAt: Date.now(),
+          provider: usedProvider,
+        },
+      });
+    } catch (error: any) {
+      const status = error instanceof HttpStatusError ? error.statusCode : error instanceof SafeFetchError ? error.statusCode : 500;
+      const errMsg = sanitizeSnippet(error?.message, 'Check AI Provider & API Key in Settings.', 220);
+      return res.status(status).json({
+        error: `AI Brief Error: ${errMsg}`,
       });
     }
   });

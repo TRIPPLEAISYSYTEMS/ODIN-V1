@@ -1960,6 +1960,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                       label: 'AI Coach Tilt & Checklist Warnings',
                       desc: 'Immediate alerts on FOMO/Revenge mindset or skipped checklist rules',
                     },
+                    {
+                      key: 'scoutAlerts',
+                      label: 'Scout Agent Setup Alerts',
+                      desc: 'Kill-zone and cooldown-gated HTF/LTF confluence detections',
+                    },
                   ] as const
                 ).map((cat) => (
                   <label
@@ -1972,7 +1977,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                     </div>
                     <input
                       type="checkbox"
-                      checked={notifPrefsDraft.categories[cat.key]}
+                      checked={Boolean(notifPrefsDraft.categories[cat.key] ?? (cat.key === 'scoutAlerts'))}
                       onChange={(e) => {
                         const next: NotificationPreferences = {
                           ...notifPrefsDraft,

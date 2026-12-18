@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   GridMode,
   ExtendedTimeframe,
@@ -35,6 +35,7 @@ import {
   ExternalLink,
   Search,
   FlaskConical,
+  Radar,
 } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
 
@@ -49,7 +50,14 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
   onToggleTradingViewEmbedded,
   isEmbeddedMode = false,
 }) => {
-  const { selectedPair, availablePairs, openCreateTradeModal, setActiveTab } = useTrading();
+  const {
+    selectedPair,
+    availablePairs,
+    openCreateTradeModal,
+    setActiveTab,
+    scoutChartFocus,
+    clearScoutChartFocus,
+  } = useTrading();
 
   // Grid Mode
   const [gridMode, setGridMode] = useState<GridMode>('4');
@@ -224,6 +232,40 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
       return prev.slice(0, count);
     });
   }, [gridMode, availablePairs]);
+
+  const appliedScoutAlertRef = useRef<string | null>(null);
+  const firstPaneIdRef = useRef<string>('pane-1');
+
+  useEffect(() => {
+    if (panes[0]?.id) {
+      firstPaneIdRef.current = panes[0].id;
+    }
+  }, [panes]);
+
+  useEffect(() => {
+    if (!scoutChartFocus) {
+      appliedScoutAlertRef.current = null;
+      return;
+    }
+    if (appliedScoutAlertRef.current === scoutChartFocus.alertId) return;
+    appliedScoutAlertRef.current = scoutChartFocus.alertId;
+    setUseNativeCanvas(true);
+    const targetId = firstPaneIdRef.current || 'pane-1';
+    setPanes((prev) =>
+      prev.map((p, idx) =>
+        idx === 0
+          ? {
+              ...p,
+              pair: scoutChartFocus.pair,
+              timeframe: scoutChartFocus.timeframe,
+              formulaExpression: undefined,
+            }
+          : p
+      )
+    );
+    setActivePaneId(targetId);
+    setMaximizedPaneId(targetId);
+  }, [scoutChartFocus]);
 
   const updatePane = (paneId: string, updater: (p: ChartPaneConfig) => ChartPaneConfig) => {
     setPanes((prev) => prev.map((p) => (p.id === paneId ? updater(p) : p)));
@@ -564,6 +606,34 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
         </div>
       </div>
 
+      {scoutChartFocus && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Radar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="font-semibold text-amber-200 truncate">
+              {scoutChartFocus.primaryLabel} · {scoutChartFocus.pair} ({scoutChartFocus.timeframe})
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('scout')}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Back to Scout
+            </button>
+            <button
+              type="button"
+              onClick={clearScoutChartFocus}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 text-[11px] font-semibold cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <X className="w-3 h-3" />
+              <span>Clear Overlay</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Multi-Chart Grid Container */}
       <div className={`grid ${getGridCss()} gap-2.5 min-h-[calc(100vh-210px)] w-full`}>
         {visiblePanes.map((pane) => (
@@ -710,6 +780,13 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
                   onViewWindowSync={(win) => {
                     if (syncSettings.syncDateRange) setSyncedViewWindow(win);
                   }}
+                  scoutOverlay={
+                    scoutChartFocus &&
+                    pane.pair === scoutChartFocus.pair &&
+                    pane.timeframe === scoutChartFocus.timeframe
+                      ? scoutChartFocus
+                      : null
+                  }
                 />
               ) : (
                 <TradingViewPane
@@ -774,6 +851,13 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
                 setActiveTab('backtest');
               }}
               isActivePane
+              scoutOverlay={
+                scoutChartFocus &&
+                popoutPane.pair === scoutChartFocus.pair &&
+                popoutPane.timeframe === scoutChartFocus.timeframe
+                  ? scoutChartFocus
+                  : null
+              }
             />
           </div>
         </div>

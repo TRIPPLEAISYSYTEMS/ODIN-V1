@@ -1,0 +1,835 @@
+import {
+  detectSwings,
+  detectMarketStructureShift,
+  detectFairValueGap,
+  detectOrderBlocks,
+  detectCausalLiquiditySweeps,
+  detectChartPatterns,
+  detectCandlestickPatterns,
+  detectSupplyDemandZones,
+  evaluateZoneFreshness,
+} from '../detectors';
+import { calculateATR, calculateEMA, type CandleData } from '../indicators';
+import { classifyTradeSession } from '../tradingDay';
+import type { POIType, Timeframe, Trade, UserSettings } from '../../types/trade';
+import type {
+  ScoutAlert,
+  ScoutChartFocus,
+  ScoutChartOverlay,
+  ScoutCooldownMap,
+  ScoutDetectorConfig,
+  ScoutDetectorFamily,
+  ScoutEvidenceItem,
+  ScoutGateResult,
+  ScoutTimeframePreset,
+  ScoutTradeGeometry,
+  ZoneFreshnessStatus,
+} from '../../types/scout';
+
+export function resolvePresetTimeframes(preset: ScoutTimeframePreset): {
+  htf: Timeframe;
+  ltf: Timeframe;
+} {
+  switch (preset) {
+    case '4h/15m':
+      return { htf: '4h', ltf: '15m' };
+    case '15m/1m':
+      return { htf: '15m', ltf: '1m' };
+    case '1h/5m':
+    default:
+      return { htf: '1h', ltf: '5m' };
+  }
+}
+
+export function getPriceDecimalsForPair(pair: string, samplePrice?: number): number {
+  const upper = (pair || '').toUpperCase();
+  if (upper.includes('JPY')) return 3;
+  if (upper.includes('XAU') || upper.includes('XAG') || upper.includes('BTC') || upper.includes('US30') || upper.includes('NAS')) {
+    return 2;
+  }
+  if (typeof samplePrice === 'number' && Number.isFinite(samplePrice) && samplePrice >= 50) return 2;
+  return 5;
+}
+
+export function roundPrice(price: number, decimals: number): number {
+  if (!Number.isFinite(price)) return 0;
+  return Number(price.toFixed(decimals));
+}
+
+function getFamilyColor(family: ScoutDetectorFamily, direction: 'BULLISH' | 'BEARISH'): string {
+  if (family === 'liquiditySweep') return direction === 'BULLISH' ? '#22d3ee' : '#f472b6';
+  if (family === 'mss') return '#fbbf24';
+  if (family === 'patterns') return '#a78bfa';
+  return direction === 'BULLISH' ? '#10b981' : '#f43f5e';
+}
+
+function mapFamilyToPoiType(family: ScoutDetectorFamily): POIType {
+  switch (family) {
+    case 'fvg':
+      return 'FVG';
+    case 'supplyDemand':
+      return 'Supply / Demand Zone';
+    case 'orderBlock':
+      return 'Order Block';
+    case 'liquiditySweep':
+      return 'Liquidity Pool';
+    case 'mss':
+      return 'Flip Zone / Breaker';
+    case 'patterns':
+    default:
+      return 'Supply / Demand Zone';
+  }
+}
+
+function isZoneEventRecent(
+  candlesLen: number,
+  confirmationBarIndex: number,
+  firstTapBarIndex: number | undefined,
+  recencyBars: number
+): { match: boolean; triggerEvent: 'FORMATION' | 'FIRST_TAP'; eventBarIndex: number } {
+  const cutoff = Math.max(0, candlesLen - recencyBars);
+  // Prefer reporting FIRST_TAP when a fresh tap occurred recently on an already-formed zone
+  if (firstTapBarIndex !== undefined && firstTapBarIndex >= cutoff && firstTapBarIndex > confirmationBarIndex) {
+    return { match: true, triggerEvent: 'FIRST_TAP', eventBarIndex: firstTapBarIndex };
+  }
+  if (confirmationBarIndex >= cutoff) {
+    return { match: true, triggerEvent: 'FORMATION', eventBarIndex: confirmationBarIndex };
+  }
+  return { match: false, triggerEvent: 'FORMATION', eventBarIndex: confirmationBarIndex };
+}
+
+function collectHtfEvidence(
+  candles: CandleData[],
+  timeframe: Timeframe,
+  config: ScoutDetectorConfig
+): { bullish: ScoutEvidenceItem[]; bearish: ScoutEvidenceItem[] } {
+  const bullish: ScoutEvidenceItem[] = [];
+  const bearish: ScoutEvidenceItem[] = [];
+  if (candles.length < 15) return { bullish, bearish };
+
+  const atr = calculateATR(candles, 14);
+  const closes = candles.map((c) => c.close);
+  const ema50 = calculateEMA(closes, Math.min(50, Math.max(10, Math.floor(candles.length / 2))));
+  const lastIdx = candles.length - 1;
+  const lastBar = candles[lastIdx];
+  const lastEma = ema50[lastIdx];
+  const lastTs = lastBar.timestamp;
+
+  // Baseline HTF trend alignment from EMA slope / price position
+  if (lastEma !== null && Number.isFinite(lastEma)) {
+    const prevEma = ema50[Math.max(0, lastIdx - 3)] ?? lastEma;
+    if (lastBar.close > lastEma && lastEma >= prevEma) {
+      bullish.push({
+        id: `htf-trend-bull-${lastTs}`,
+        family: 'mss',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: 'BULLISH',
+        label: `HTF Trend Bullish (${timeframe})`,
+        detail: `Close above rising EMA (${lastEma.toFixed(5)})`,
+        priceTop: lastBar.close,
+        priceBottom: lastEma,
+        confirmationBarIndex: lastIdx,
+        timestamp: lastTs,
+        triggerEvent: 'FORMATION',
+      });
+    } else if (lastBar.close < lastEma && lastEma <= prevEma) {
+      bearish.push({
+        id: `htf-trend-bear-${lastTs}`,
+        family: 'mss',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: 'BEARISH',
+        label: `HTF Trend Bearish (${timeframe})`,
+        detail: `Close below falling EMA (${lastEma.toFixed(5)})`,
+        priceTop: lastEma,
+        priceBottom: lastBar.close,
+        confirmationBarIndex: lastIdx,
+        timestamp: lastTs,
+        triggerEvent: 'FORMATION',
+      });
+    }
+  }
+
+  const swings = detectSwings(candles, 2, 2);
+
+  if (config.detectors.mss) {
+    const shifts = detectMarketStructureShift(candles, swings).slice(-3);
+    for (const sh of shifts) {
+      const target = sh.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `htf-mss-${sh.type}-${sh.index}`,
+        family: 'mss',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: sh.type,
+        label: `HTF ${sh.type === 'BULLISH' ? 'Bullish' : 'Bearish'} MSS`,
+        detail: `Broke ${sh.brokenSwing.type.toLowerCase()} swing at ${sh.brokenSwing.price}`,
+        priceTop: Math.max(sh.price, sh.brokenSwing.price),
+        priceBottom: Math.min(sh.price, sh.brokenSwing.price),
+        confirmationBarIndex: sh.confirmationBarIndex,
+        timestamp: candles[sh.confirmationBarIndex]?.timestamp ?? lastTs,
+        triggerEvent: 'FORMATION',
+      });
+    }
+  }
+
+  if (config.detectors.supplyDemand) {
+    const sdZones = detectSupplyDemandZones(candles, {
+      minImpulseAtr: config.minImpulseAtr,
+      atrSeries: atr,
+    })
+      .filter((z) => z.status !== 'MITIGATED')
+      .slice(-6);
+    for (const z of sdZones) {
+      const dir = z.type === 'DEMAND' ? 'BULLISH' : 'BEARISH';
+      const target = dir === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `htf-sd-${z.id}`,
+        family: 'supplyDemand',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: dir,
+        label: `HTF ${z.type === 'DEMAND' ? 'Demand' : 'Supply'} (${z.pattern})`,
+        detail: `${z.status} zone · ${z.impulseAtrRatio}x ATR departure`,
+        priceTop: z.top,
+        priceBottom: z.bottom,
+        confirmationBarIndex: z.confirmationBarIndex,
+        timestamp: candles[z.confirmationBarIndex]?.timestamp ?? lastTs,
+        triggerEvent: z.status === 'TAPPED' ? 'FIRST_TAP' : 'FORMATION',
+        freshness: z.status,
+      });
+    }
+  }
+
+  if (config.detectors.fvg) {
+    const fvgs = detectFairValueGap(candles, config.minFvgAtr).slice(-12);
+    for (const f of fvgs) {
+      const fresh = evaluateZoneFreshness(candles, f.top, f.bottom, f.type, f.confirmationBarIndex);
+      if (fresh.status === 'MITIGATED') continue;
+      const target = f.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `htf-fvg-${f.type}-${f.endIndex}`,
+        family: 'fvg',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: f.type,
+        label: `HTF ${f.type === 'BULLISH' ? 'Bullish' : 'Bearish'} FVG`,
+        detail: `${fresh.status} imbalance on ${timeframe}`,
+        priceTop: f.top,
+        priceBottom: f.bottom,
+        confirmationBarIndex: f.confirmationBarIndex,
+        timestamp: candles[f.confirmationBarIndex]?.timestamp ?? lastTs,
+        triggerEvent: fresh.status === 'TAPPED' ? 'FIRST_TAP' : 'FORMATION',
+        freshness: fresh.status,
+      });
+    }
+  }
+
+  if (config.detectors.orderBlock) {
+    const obs = detectOrderBlocks(candles, { minSizeAtr: Math.max(0.8, config.minImpulseAtr - 0.2), atrSeries: atr }).slice(-10);
+    for (const ob of obs) {
+      const fresh = evaluateZoneFreshness(candles, ob.top, ob.bottom, ob.type, ob.confirmationBarIndex);
+      if (fresh.status === 'MITIGATED') continue;
+      const target = ob.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `htf-ob-${ob.type}-${ob.candleIndex}`,
+        family: 'orderBlock',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: ob.type,
+        label: `HTF ${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} OB`,
+        detail: `${fresh.status} order block on ${timeframe}`,
+        priceTop: ob.top,
+        priceBottom: ob.bottom,
+        confirmationBarIndex: ob.confirmationBarIndex,
+        timestamp: candles[ob.confirmationBarIndex]?.timestamp ?? lastTs,
+        triggerEvent: fresh.status === 'TAPPED' ? 'FIRST_TAP' : 'FORMATION',
+        freshness: fresh.status,
+      });
+    }
+  }
+
+  if (config.detectors.liquiditySweep) {
+    const sweeps = detectCausalLiquiditySweeps(candles, { swings, atrSeries: atr }).slice(-6);
+    for (const sw of sweeps) {
+      if (sw.confirmationBarIndex < Math.max(0, candles.length - 12)) continue;
+      const dir = sw.type === 'BULLISH_SWEEP' ? 'BULLISH' : 'BEARISH';
+      const target = dir === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `htf-sweep-${sw.referenceLevelName}-${sw.index}`,
+        family: 'liquiditySweep',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: dir,
+        label: `HTF Sweep (${sw.referenceLevelName})`,
+        detail: `Wick swept ${sw.sweptPrice} and reclaimed`,
+        priceTop: Math.max(sw.sweptPrice, sw.closePrice),
+        priceBottom: Math.min(sw.sweptPrice, sw.closePrice),
+        confirmationBarIndex: sw.confirmationBarIndex,
+        timestamp: candles[sw.confirmationBarIndex]?.timestamp ?? lastTs,
+        triggerEvent: 'FORMATION',
+      });
+    }
+  }
+
+  return { bullish, bearish };
+}
+
+function collectLtfEvidence(
+  candles: CandleData[],
+  timeframe: Timeframe,
+  config: ScoutDetectorConfig
+): { bullish: ScoutEvidenceItem[]; bearish: ScoutEvidenceItem[] } {
+  const bullish: ScoutEvidenceItem[] = [];
+  const bearish: ScoutEvidenceItem[] = [];
+  if (candles.length < 10) return { bullish, bearish };
+
+  const atr = calculateATR(candles, 14);
+  const swings = detectSwings(candles, 2, 2);
+  const recency = Math.max(4, config.recencyBars || 18);
+  const cutoff = Math.max(0, candles.length - recency);
+
+  if (config.detectors.fvg) {
+    const fvgs = detectFairValueGap(candles, config.minFvgAtr);
+    for (const f of fvgs) {
+      const fresh = evaluateZoneFreshness(candles, f.top, f.bottom, f.type, f.confirmationBarIndex);
+      if (fresh.status === 'MITIGATED') continue;
+      const rec = isZoneEventRecent(candles.length, f.confirmationBarIndex, fresh.firstTapBarIndex, recency);
+      if (!rec.match) continue;
+      const target = f.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-fvg-${f.type}-${f.endIndex}-${rec.triggerEvent}`,
+        family: 'fvg',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: f.type,
+        label: `${f.type === 'BULLISH' ? 'Bullish' : 'Bearish'} FVG`,
+        detail: rec.triggerEvent === 'FIRST_TAP' ? 'First fresh retest into gap' : 'Fresh imbalance formed',
+        priceTop: f.top,
+        priceBottom: f.bottom,
+        confirmationBarIndex: rec.eventBarIndex,
+        timestamp: candles[rec.eventBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: rec.triggerEvent,
+        freshness: fresh.status,
+      });
+    }
+  }
+
+  if (config.detectors.supplyDemand) {
+    const sdZones = detectSupplyDemandZones(candles, {
+      minImpulseAtr: config.minImpulseAtr,
+      atrSeries: atr,
+    });
+    for (const z of sdZones) {
+      if (z.status === 'MITIGATED') continue;
+      const rec = isZoneEventRecent(candles.length, z.confirmationBarIndex, z.firstTapBarIndex, recency);
+      if (!rec.match) continue;
+      const dir = z.type === 'DEMAND' ? 'BULLISH' : 'BEARISH';
+      const target = dir === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-sd-${z.id}-${rec.triggerEvent}`,
+        family: 'supplyDemand',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: dir,
+        label: `${z.type === 'DEMAND' ? 'Demand' : 'Supply'} Zone (${z.pattern})`,
+        detail:
+          rec.triggerEvent === 'FIRST_TAP'
+            ? `First fresh tap · ${z.impulseAtrRatio}x ATR base`
+            : `Fresh ${z.pattern} base · ${z.impulseAtrRatio}x ATR leg-out`,
+        priceTop: z.top,
+        priceBottom: z.bottom,
+        confirmationBarIndex: rec.eventBarIndex,
+        timestamp: candles[rec.eventBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: rec.triggerEvent,
+        freshness: z.status,
+      });
+    }
+  }
+
+  if (config.detectors.orderBlock) {
+    const obs = detectOrderBlocks(candles, {
+      minSizeAtr: Math.max(0.8, config.minImpulseAtr - 0.2),
+      atrSeries: atr,
+    });
+    for (const ob of obs) {
+      const fresh = evaluateZoneFreshness(candles, ob.top, ob.bottom, ob.type, ob.confirmationBarIndex);
+      if (fresh.status === 'MITIGATED') continue;
+      const rec = isZoneEventRecent(candles.length, ob.confirmationBarIndex, fresh.firstTapBarIndex, recency);
+      if (!rec.match) continue;
+      const target = ob.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-ob-${ob.type}-${ob.candleIndex}-${rec.triggerEvent}`,
+        family: 'orderBlock',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: ob.type,
+        label: `${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} Order Block`,
+        detail: rec.triggerEvent === 'FIRST_TAP' ? 'First fresh OB tap' : 'Fresh OB after displacement',
+        priceTop: ob.top,
+        priceBottom: ob.bottom,
+        confirmationBarIndex: rec.eventBarIndex,
+        timestamp: candles[rec.eventBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: rec.triggerEvent,
+        freshness: fresh.status,
+      });
+    }
+  }
+
+  if (config.detectors.mss) {
+    const shifts = detectMarketStructureShift(candles, swings);
+    for (const sh of shifts) {
+      if (sh.confirmationBarIndex < cutoff) continue;
+      const target = sh.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-mss-${sh.type}-${sh.index}`,
+        family: 'mss',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: sh.type,
+        label: `${sh.type === 'BULLISH' ? 'Bullish' : 'Bearish'} MSS`,
+        detail: `Close broke prior ${sh.brokenSwing.type.toLowerCase()} swing`,
+        priceTop: Math.max(sh.price, sh.brokenSwing.price),
+        priceBottom: Math.min(sh.price, sh.brokenSwing.price),
+        confirmationBarIndex: sh.confirmationBarIndex,
+        timestamp: candles[sh.confirmationBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: 'FORMATION',
+      });
+    }
+  }
+
+  if (config.detectors.liquiditySweep) {
+    const sweeps = detectCausalLiquiditySweeps(candles, { swings, atrSeries: atr });
+    for (const sw of sweeps) {
+      if (sw.confirmationBarIndex < cutoff) continue;
+      const dir = sw.type === 'BULLISH_SWEEP' ? 'BULLISH' : 'BEARISH';
+      const target = dir === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-sweep-${sw.referenceLevelName}-${sw.index}`,
+        family: 'liquiditySweep',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: dir,
+        label: `Liquidity Sweep (${sw.referenceLevelName})`,
+        detail: `Swept ${sw.sweptPrice} and closed inside`,
+        priceTop: Math.max(sw.sweptPrice, sw.closePrice),
+        priceBottom: Math.min(sw.sweptPrice, sw.closePrice),
+        confirmationBarIndex: sw.confirmationBarIndex,
+        timestamp: candles[sw.confirmationBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: 'FORMATION',
+      });
+    }
+  }
+
+  if (config.detectors.patterns) {
+    const chartPats = detectChartPatterns(candles, swings);
+    for (const cp of chartPats) {
+      if (cp.direction === 'NEUTRAL' || cp.confirmationBarIndex < cutoff) continue;
+      const target = cp.direction === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-cpat-${cp.id}`,
+        family: 'patterns',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: cp.direction,
+        label: cp.name,
+        detail: cp.necklinePrice ? `Chart pattern · Neckline ${cp.necklinePrice}` : 'Confirmed chart pattern',
+        priceTop: cp.necklinePrice ?? candles[cp.confirmationBarIndex]?.high ?? candles[candles.length - 1].high,
+        priceBottom: cp.necklinePrice ?? candles[cp.confirmationBarIndex]?.low ?? candles[candles.length - 1].low,
+        confirmationBarIndex: cp.confirmationBarIndex,
+        timestamp: candles[cp.confirmationBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: 'FORMATION',
+      });
+    }
+
+    const candlePats = detectCandlestickPatterns(candles);
+    for (const cp of candlePats) {
+      if (cp.direction === 'NEUTRAL' || cp.confirmationBarIndex < cutoff) continue;
+      const target = cp.direction === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-kpat-${cp.type}-${cp.index}`,
+        family: 'patterns',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: cp.direction,
+        label: cp.name,
+        detail: `Candlestick signal on ${timeframe}`,
+        priceTop: candles[cp.index]?.high ?? cp.price,
+        priceBottom: candles[cp.index]?.low ?? cp.price,
+        confirmationBarIndex: cp.confirmationBarIndex,
+        timestamp: candles[cp.confirmationBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: 'FORMATION',
+      });
+    }
+  }
+
+  // Sort most recent first
+  bullish.sort((a, b) => b.confirmationBarIndex - a.confirmationBarIndex);
+  bearish.sort((a, b) => b.confirmationBarIndex - a.confirmationBarIndex);
+  return { bullish, bearish };
+}
+
+function buildGeometry(
+  pair: string,
+  direction: 'BULLISH' | 'BEARISH',
+  anchor: ScoutEvidenceItem,
+  candles: CandleData[],
+  minTargetRR: number
+): ScoutTradeGeometry {
+  const decimals = getPriceDecimalsForPair(pair, candles[candles.length - 1]?.close);
+  const atrSeries = calculateATR(candles, 14);
+  const fallbackAtr = Math.max(1e-5, (candles[candles.length - 1]?.high - candles[candles.length - 1]?.low) || 0.0005);
+  const lastAtr = atrSeries[atrSeries.length - 1] || fallbackAtr;
+  const buffer = lastAtr * 0.25;
+
+  const lastClose = candles[candles.length - 1].close;
+  const zoneHeight = Math.max(0, anchor.priceTop - anchor.priceBottom);
+  const isZoneAnchor = anchor.family === 'fvg' || anchor.family === 'supplyDemand' || anchor.family === 'orderBlock';
+
+  let entryPrice: number;
+  let stopLossPrice: number;
+
+  if (direction === 'BULLISH') {
+    entryPrice = isZoneAnchor ? (anchor.priceTop + anchor.priceBottom) / 2 : lastClose;
+    stopLossPrice = Math.min(anchor.priceBottom, entryPrice - lastAtr * 0.6) - buffer;
+  } else {
+    entryPrice = isZoneAnchor ? (anchor.priceTop + anchor.priceBottom) / 2 : lastClose;
+    stopLossPrice = Math.max(anchor.priceTop, entryPrice + lastAtr * 0.6) + buffer;
+  }
+
+  const risk = Math.max(Math.abs(entryPrice - stopLossPrice), lastAtr * 0.4);
+  if (direction === 'BULLISH') {
+    stopLossPrice = entryPrice - risk;
+  } else {
+    stopLossPrice = entryPrice + risk;
+  }
+
+  const targetRR = Math.max(2.0, minTargetRR || 2.0);
+  const takeProfitPrice = direction === 'BULLISH' ? entryPrice + risk * targetRR : entryPrice - risk * targetRR;
+
+  // Discount / Premium check against last 60 candles range
+  const recent = candles.slice(-60);
+  let hh = -Infinity;
+  let ll = Infinity;
+  for (const c of recent) {
+    if (c.high > hh) hh = c.high;
+    if (c.low < ll) ll = c.low;
+  }
+  const eq = Number.isFinite(hh) && Number.isFinite(ll) ? (hh + ll) / 2 : lastClose;
+  const zoneType = entryPrice <= eq ? 'Discount' : 'Premium';
+
+  const roundedEntry = roundPrice(entryPrice, decimals);
+  const roundedSL = roundPrice(stopLossPrice, decimals);
+  const roundedTP = roundPrice(takeProfitPrice, decimals);
+  const actualRisk = Math.abs(roundedEntry - roundedSL);
+  const projectedRR = actualRisk > 0 ? Number((Math.abs(roundedTP - roundedEntry) / actualRisk).toFixed(2)) : targetRR;
+
+  return {
+    entryPrice: roundedEntry,
+    stopLossPrice: roundedSL,
+    takeProfitPrice: roundedTP,
+    projectedRR,
+    invalidationNote:
+      direction === 'BULLISH'
+        ? `Invalidated on close below ${roundedSL.toFixed(decimals)} (distal edge + buffer)`
+        : `Invalidated on close above ${roundedSL.toFixed(decimals)} (distal edge + buffer)`,
+    zoneType,
+    primaryPoiType: mapFamilyToPoiType(anchor.family),
+    htfBias: direction === 'BULLISH' ? 'Bullish' : 'Bearish',
+    direction: direction === 'BULLISH' ? 'BUY' : 'SELL',
+  };
+}
+
+function buildOverlaysForAlert(
+  evidence: ScoutEvidenceItem[],
+  geometry: ScoutTradeGeometry,
+  candles: CandleData[]
+): ScoutChartOverlay[] {
+  const overlays: ScoutChartOverlay[] = [];
+  const lastTs = candles[candles.length - 1]?.timestamp ?? Date.now();
+  const barStep =
+    candles.length >= 2 ? Math.max(60_000, candles[candles.length - 1].timestamp - candles[candles.length - 2].timestamp) : 300_000;
+  const endExtendTs = lastTs + barStep * 12;
+
+  for (const ev of evidence.slice(0, 6)) {
+    const color = getFamilyColor(ev.family, ev.direction);
+    if (ev.family === 'fvg' || ev.family === 'supplyDemand' || ev.family === 'orderBlock') {
+      overlays.push({
+        kind: 'zone',
+        id: `ov-${ev.id}`,
+        label: ev.label,
+        color,
+        top: ev.priceTop,
+        bottom: ev.priceBottom,
+        startTs: ev.timestamp,
+        endTs: endExtendTs,
+        status: ev.freshness,
+      });
+    } else if (ev.family === 'mss') {
+      overlays.push({
+        kind: 'line',
+        id: `ov-${ev.id}`,
+        label: ev.label,
+        color,
+        price: ev.direction === 'BULLISH' ? ev.priceBottom : ev.priceTop,
+        startTs: Math.max(candles[0]?.timestamp ?? ev.timestamp, ev.timestamp - barStep * 15),
+        endTs: endExtendTs,
+        dashed: true,
+      });
+    } else {
+      overlays.push({
+        kind: 'marker',
+        id: `ov-${ev.id}`,
+        label: ev.label,
+        color,
+        price: ev.direction === 'BULLISH' ? ev.priceBottom : ev.priceTop,
+        timestamp: ev.timestamp,
+        position: ev.direction === 'BULLISH' ? 'below' : 'above',
+      });
+    }
+  }
+
+  // Trade plan levels
+  overlays.push(
+    {
+      kind: 'line',
+      id: 'ov-entry',
+      label: `Entry ${geometry.entryPrice}`,
+      color: '#f59e0b',
+      price: geometry.entryPrice,
+      endTs: endExtendTs,
+    },
+    {
+      kind: 'line',
+      id: 'ov-sl',
+      label: `SL ${geometry.stopLossPrice}`,
+      color: '#f43f5e',
+      price: geometry.stopLossPrice,
+      endTs: endExtendTs,
+      dashed: true,
+    },
+    {
+      kind: 'line',
+      id: 'ov-tp',
+      label: `TP ${geometry.takeProfitPrice}`,
+      color: '#10b981',
+      price: geometry.takeProfitPrice,
+      endTs: endExtendTs,
+      dashed: true,
+    }
+  );
+
+  return overlays;
+}
+
+export interface EvaluatePairScoutInput {
+  pair: string;
+  htfCandles: CandleData[];
+  ltfCandles: CandleData[];
+  htfTimeframe: Timeframe;
+  ltfTimeframe: Timeframe;
+  config: ScoutDetectorConfig;
+  settings: UserSettings;
+  dataSource: 'LIVE' | 'CACHED' | 'RESAMPLED';
+  nowMs?: number;
+  cooldownMap?: ScoutCooldownMap;
+}
+
+/**
+ * Evaluates a single pair for stacked HTF + LTF confluence setups, firing on
+ * both formation and first fresh zone tap/retest, gated by Kill Zone session
+ * windows (when enabled) and per-pair cooldowns.
+ */
+export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
+  const {
+    pair,
+    htfCandles,
+    ltfCandles,
+    htfTimeframe,
+    ltfTimeframe,
+    config,
+    settings,
+    dataSource,
+    nowMs = Date.now(),
+    cooldownMap = {},
+  } = input;
+
+  if (ltfCandles.length < 10) return [];
+
+  const htfEv = collectHtfEvidence(htfCandles, htfTimeframe, config);
+  const ltfEv = collectLtfEvidence(ltfCandles, ltfTimeframe, config);
+
+  const nowDate = new Date(nowMs);
+  const hhmmUTC = `${String(nowDate.getUTCHours()).padStart(2, '0')}:${String(nowDate.getUTCMinutes()).padStart(2, '0')}`;
+  const sessionLabel = classifyTradeSession(hhmmUTC, settings);
+  const inKillZone = sessionLabel !== 'Off-Session';
+  const minTargetRR = settings.tradePlan?.minTargetRR ?? 2.0;
+
+  const alerts: ScoutAlert[] = [];
+
+  for (const dir of ['BULLISH', 'BEARISH'] as const) {
+    const htfMatches = dir === 'BULLISH' ? htfEv.bullish : htfEv.bearish;
+    const ltfMatches = dir === 'BULLISH' ? ltfEv.bullish : ltfEv.bearish;
+
+    // Stacked confluence requires HTF context + at least 1 LTF trigger
+    if (htfMatches.length === 0 || ltfMatches.length === 0) continue;
+
+    // Strict mode requires either (Sweep or MSS) + a zone/POI (FVG, S&D, or OB) on LTF
+    if (config.strictness === 'STRICT') {
+      const hasTrigger = ltfMatches.some((e) => e.family === 'liquiditySweep' || e.family === 'mss');
+      const hasZone = ltfMatches.some((e) => e.family === 'fvg' || e.family === 'supplyDemand' || e.family === 'orderBlock');
+      if (!hasTrigger || !hasZone) continue;
+    }
+
+    // Prefer a fresh tap or fresh zone anchor as primary setup handle
+    const anchor =
+      ltfMatches.find((e) => e.triggerEvent === 'FIRST_TAP') ||
+      ltfMatches.find((e) => e.family === 'supplyDemand' || e.family === 'fvg' || e.family === 'orderBlock') ||
+      ltfMatches[0];
+
+    const lastBar = ltfCandles[ltfCandles.length - 1];
+    const barStep =
+      ltfCandles.length >= 2
+        ? Math.max(60_000, ltfCandles[ltfCandles.length - 1].timestamp - ltfCandles[ltfCandles.length - 2].timestamp)
+        : 300_000;
+
+    const geometry = buildGeometry(pair, dir, anchor, ltfCandles, minTargetRR);
+    const overlays = buildOverlaysForAlert(ltfMatches, geometry, ltfCandles);
+
+    // Gate 1: Kill Zone / Session window only
+    let gateResult: ScoutGateResult = 'PASSED';
+    let gateReason: string | undefined;
+    if (config.killZoneOnly && !inKillZone) {
+      gateResult = 'BLOCKED_SESSION';
+      gateReason = `Outside configured session (${settings.sessionStartUTC || '06:00'}-${settings.sessionEndUTC || '09:00'} UTC)`;
+    }
+
+    // Gate 2: Per-pair cooldown
+    const cooldownKey = `${pair}:${dir}`;
+    const lastAlertTs = cooldownMap[cooldownKey] ?? cooldownMap[pair];
+    if (gateResult === 'PASSED' && config.cooldownMinutes > 0 && lastAlertTs) {
+      const elapsedMs = nowMs - lastAlertTs;
+      const requiredMs = config.cooldownMinutes * 60_000;
+      if (elapsedMs < requiredMs) {
+        gateResult = 'BLOCKED_COOLDOWN';
+        const remMin = Math.max(1, Math.ceil((requiredMs - elapsedMs) / 60_000));
+        gateReason = `Cooldown active (${remMin}m remaining)`;
+      }
+    }
+
+    const alertId = `scout-${pair.replace(/[^A-Z0-9]/gi, '')}-${ltfTimeframe}-${dir}-${anchor.family}-${anchor.triggerEvent}-${anchor.timestamp}`;
+    const uniqueFamilies = new Set([
+      ...htfMatches.map((e) => `H:${e.family}`),
+      ...ltfMatches.map((e) => `L:${e.family}`),
+    ]);
+
+    const windowStartTs = Math.max(ltfCandles[0].timestamp, anchor.timestamp - barStep * 25);
+    const windowEndTs = lastBar.timestamp + barStep * 10;
+
+    const zoneStatus: ZoneFreshnessStatus = anchor.freshness ?? (anchor.triggerEvent === 'FIRST_TAP' ? 'TAPPED' : 'FRESH');
+
+    alerts.push({
+      id: alertId,
+      pair,
+      direction: dir,
+      htfTimeframe,
+      ltfTimeframe,
+      triggerEvent: anchor.triggerEvent,
+      primaryLabel: anchor.label,
+      primaryFamily: anchor.family,
+      zoneStatus,
+      zoneTop: roundPrice(anchor.priceTop, getPriceDecimalsForPair(pair, lastBar.close)),
+      zoneBottom: roundPrice(anchor.priceBottom, getPriceDecimalsForPair(pair, lastBar.close)),
+      currentPrice: roundPrice(lastBar.close, getPriceDecimalsForPair(pair, lastBar.close)),
+      htfEvidence: htfMatches.slice(0, 5),
+      ltfEvidence: ltfMatches.slice(0, 6),
+      confluenceCount: uniqueFamilies.size,
+      geometry,
+      sessionLabel,
+      gateResult,
+      gateReason,
+      dataSource,
+      detectedAt: nowMs,
+      barTimestamp: anchor.timestamp,
+      windowStartTs,
+      windowEndTs,
+      userState: 'NEW',
+      overlays,
+    });
+  }
+
+  return alerts;
+}
+
+export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocus {
+  return {
+    alertId: alert.id,
+    pair: alert.pair,
+    timeframe: alert.ltfTimeframe,
+    direction: alert.direction,
+    primaryLabel: alert.primaryLabel,
+    windowStartTs: alert.windowStartTs,
+    windowEndTs: alert.windowEndTs,
+    overlays: alert.overlays,
+    createdAt: Date.now(),
+  };
+}
+
+export function buildTradePrefillFromScoutAlert(
+  alert: ScoutAlert,
+  accountEquity: number,
+  defaultRiskPercent: number
+): Partial<Trade> {
+  const now = new Date();
+  const date = now.toISOString().split('T')[0];
+  const timeUTC = `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`;
+  const allFamilies = new Set(alert.ltfEvidence.map((e) => e.family));
+  const riskAmountUSD = Number(((accountEquity * defaultRiskPercent) / 100).toFixed(2));
+
+  const ltfMapped: '1m' | '5m' = alert.ltfTimeframe === '1m' ? '1m' : '5m';
+  const mtfMapped: '15m' | '1h' = alert.htfTimeframe === '1h' ? '1h' : '15m';
+
+  const summaryLines = [
+    `Scout Alert: ${alert.primaryLabel} (${alert.triggerEvent === 'FIRST_TAP' ? 'First Fresh Retest' : 'Formation'})`,
+    `HTF (${alert.htfTimeframe}): ${alert.htfEvidence.map((e) => e.label).join(', ')}`,
+    `LTF (${alert.ltfTimeframe}): ${alert.ltfEvidence.map((e) => e.label).join(', ')}`,
+    alert.geometry.invalidationNote,
+    ...(alert.aiBrief?.summary ? [`AI Brief: ${alert.aiBrief.summary}`] : []),
+  ];
+
+  return {
+    isBacktest: false,
+    date,
+    timeUTC,
+    pair: alert.pair,
+    direction: alert.geometry.direction,
+    htfBias: alert.geometry.htfBias,
+    zone: alert.geometry.zoneType,
+    poiType: alert.geometry.primaryPoiType,
+    timeframeLTF: ltfMapped,
+    timeframeMTF: mtfMapped,
+    timeframeHTF: '4h',
+    entryPrice: alert.geometry.entryPrice,
+    stopLossPrice: alert.geometry.stopLossPrice,
+    takeProfitPrice: alert.geometry.takeProfitPrice,
+    riskPercentage: defaultRiskPercent,
+    riskAmountUSD,
+    projectedRR: alert.geometry.projectedRR,
+    status: 'OPEN',
+    rules: {
+      notRangingAlignedHTF: alert.htfEvidence.length > 0,
+      validPOI: allFamilies.has('fvg') || allFamilies.has('orderBlock') || allFamilies.has('supplyDemand'),
+      volumeAndZoneConfirmation: allFamilies.has('supplyDemand'),
+      liquiditySweep: allFamilies.has('liquiditySweep'),
+      mssConfirmed: allFamilies.has('mss'),
+      inKillZone: alert.sessionLabel !== 'Off-Session',
+      noNewsBlackout: true,
+      minRRMet: alert.geometry.projectedRR >= 2.0,
+      fixedRiskSizing: true,
+      heldPerPlan: true,
+    },
+    notes: summaryLines.join('\n'),
+    tags: ['scout-agent', alert.triggerEvent.toLowerCase(), alert.primaryFamily],
+  };
+}

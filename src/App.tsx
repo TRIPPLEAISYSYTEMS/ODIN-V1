@@ -25,6 +25,7 @@ import { QuickCommandModal } from './components/QuickCommandModal';
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
 const ChartsView = lazy(() => import('./components/ChartsView').then((m) => ({ default: m.ChartsView })));
 const MarketScreenerView = lazy(() => import('./components/MarketScreenerView').then((m) => ({ default: m.MarketScreenerView })));
+const ScoutAgentView = lazy(() => import('./components/ScoutAgentView').then((m) => ({ default: m.ScoutAgentView })));
 const AnalyticsView = lazy(() => import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView })));
 const JournalView = lazy(() => import('./components/JournalView').then((m) => ({ default: m.JournalView })));
 const BacktestingView = lazy(() => import('./components/BacktestingView').then((m) => ({ default: m.BacktestingView })));
@@ -62,6 +63,7 @@ const AppContent: React.FC = () => {
     markNotificationRead,
     openSettingsSection,
     openCoachForTrade,
+    openScoutAlert,
   } = useTrading();
   const { openPreferences } = useConsent();
 
@@ -182,6 +184,7 @@ const AppContent: React.FC = () => {
           {activeTab === 'dashboard' && <DashboardView />}
           {activeTab === 'charts' && <ChartsView />}
           {activeTab === 'screener' && <MarketScreenerView />}
+          {activeTab === 'scout' && <ScoutAgentView />}
           {activeTab === 'analytics' && <AnalyticsView />}
           {activeTab === 'journal' && <JournalView />}
           {activeTab === 'backtest' && <BacktestingView />}
@@ -266,14 +269,16 @@ const AppContent: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-300 leading-snug">{toast.message}</p>
-              {(toast.actionTab || toast.actionSettingsSection || toast.actionTradeId) && (
+              {(toast.actionTab || toast.actionSettingsSection || toast.actionTradeId || toast.actionScoutAlertId) && (
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       markNotificationRead?.(toast.id);
                       dismissToastNotification?.(toast.id);
-                      if (toast.actionTradeId && typeof openCoachForTrade === 'function') {
+                      if (toast.actionScoutAlertId && typeof openScoutAlert === 'function') {
+                        openScoutAlert(toast.actionScoutAlertId);
+                      } else if (toast.actionTradeId && typeof openCoachForTrade === 'function') {
                         openCoachForTrade(toast.actionTradeId);
                       } else if (toast.actionSettingsSection && typeof openSettingsSection === 'function') {
                         openSettingsSection(toast.actionSettingsSection);

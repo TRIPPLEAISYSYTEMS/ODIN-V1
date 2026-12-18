@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   Info,
   CheckCircle2,
+  Radar,
 } from 'lucide-react';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -56,13 +57,14 @@ export const Header: React.FC = () => {
     dismissNotification,
     clearAllNotifications,
     openCoachForTrade,
+    openScoutAlert,
   } = useTrading();
 
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
   const [isNavExpanded, setIsNavExpanded] = useState(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [notifFilter, setNotifFilter] = useState<'ALL' | 'TRADE' | 'RISK' | 'SESSION_NEWS' | 'COACH'>('ALL');
+  const [notifFilter, setNotifFilter] = useState<'ALL' | 'TRADE' | 'SCOUT' | 'RISK' | 'SESSION_NEWS' | 'COACH'>('ALL');
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
   const accountListboxRef = useRef<HTMLDivElement | null>(null);
@@ -100,6 +102,7 @@ export const Header: React.FC = () => {
     return notifications.filter((n) => {
       if (notifFilter === 'ALL') return true;
       if (notifFilter === 'TRADE') return n.category === 'TRADE' || n.category === 'PRICE_ALERT';
+      if (notifFilter === 'SCOUT') return n.category === 'SCOUT';
       if (notifFilter === 'RISK') return n.category === 'RISK';
       if (notifFilter === 'SESSION_NEWS') return n.category === 'SESSION' || n.category === 'NEWS';
       if (notifFilter === 'COACH') return n.category === 'COACH';
@@ -110,6 +113,10 @@ export const Header: React.FC = () => {
   const handleNotificationAction = (n: OdinNotification) => {
     markNotificationRead?.(n.id);
     setIsNotificationsOpen(false);
+    if (n.actionScoutAlertId && typeof openScoutAlert === 'function') {
+      openScoutAlert(n.actionScoutAlertId);
+      return;
+    }
     if (n.actionTradeId && typeof openCoachForTrade === 'function') {
       openCoachForTrade(n.actionTradeId);
       return;
@@ -125,6 +132,7 @@ export const Header: React.FC = () => {
 
   const formatCategoryBadge = (cat: NotificationCategory) => {
     if (cat === 'PRICE_ALERT') return 'PRICE ALERT';
+    if (cat === 'SCOUT') return 'SCOUT';
     return cat;
   };
 
@@ -187,7 +195,7 @@ export const Header: React.FC = () => {
   };
 
   interface NavItem {
-    tab: 'dashboard' | 'charts' | 'screener' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
+    tab: 'dashboard' | 'charts' | 'screener' | 'scout' | 'analytics' | 'journal' | 'backtest' | 'risk_rules' | 'news_ai' | 'settings';
     label: string;
     shortLabel: string;
     icon: React.ReactNode;
@@ -197,6 +205,7 @@ export const Header: React.FC = () => {
     { tab: 'dashboard', label: 'Dashboard Overview', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
     { tab: 'charts', label: 'Live 16 Grid Charts', shortLabel: 'Charts', icon: <LineChart className="w-4 h-4 shrink-0" /> },
     { tab: 'screener', label: 'Multi-Asset Screener & Heatmap', shortLabel: 'Screener', icon: <ScanSearch className="w-4 h-4 shrink-0" /> },
+    { tab: 'scout', label: 'Scout Agent Scanner', shortLabel: 'Scout', icon: <Radar className="w-4 h-4 shrink-0" /> },
     { tab: 'analytics', label: 'Analytics & Strategy Edge', shortLabel: 'Analytics', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
     { tab: 'journal', label: 'Trade Executions Journal', shortLabel: 'Journal', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
     { tab: 'backtest', label: 'AI Backtesting Lab', shortLabel: 'Backtest', icon: <Sparkles className="w-4 h-4 shrink-0" /> },
@@ -351,6 +360,7 @@ export const Header: React.FC = () => {
                     {(
                       [
                         { id: 'ALL', label: 'All' },
+                        { id: 'SCOUT', label: 'Scout' },
                         { id: 'TRADE', label: 'Trades' },
                         { id: 'RISK', label: 'Risk' },
                         { id: 'SESSION_NEWS', label: 'Session/News' },

@@ -10,6 +10,7 @@ import {
   ObjectTreeGroup,
   CHART_TYPES_METADATA,
 } from '../types/charting';
+import type { ScoutChartFocus } from '../types/scout';
 import {
   computeIndicators,
   computeVolumeProfile,
@@ -119,6 +120,7 @@ interface UltimateChartCanvasProps {
   onCrosshairSync?: (payload: CrosshairSyncPayload | null) => void;
   syncedViewWindow?: ViewWindowState | null;
   onViewWindowSync?: (win: ViewWindowState) => void;
+  scoutOverlay?: ScoutChartFocus | null;
 }
 
 function formatCandleTime(ts: number): string {
@@ -188,6 +190,7 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
   onCrosshairSync,
   syncedViewWindow,
   onViewWindowSync,
+  scoutOverlay,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tradingCtx = useOptionalTrading();
@@ -542,6 +545,21 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
   const patternOverlays = useMemo(() => {
     return computePatternOverlays(activeDataset, indicators);
   }, [activeDataset, indicators]);
+
+  // Auto-zoom chart viewport around Scout alert setup window when loaded
+  const lastFocusedScoutIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!scoutOverlay || activeDataset.length < 10) return;
+    if (lastFocusedScoutIdRef.current === scoutOverlay.alertId) return;
+    lastFocusedScoutIdRef.current = scoutOverlay.alertId;
+    const startIdx = activeDataset.findIndex((b) => b.timestamp >= scoutOverlay.windowStartTs);
+    const resolvedStart = startIdx >= 0 ? startIdx : Math.max(0, activeDataset.length - 60);
+    const desiredCount = Math.min(activeDataset.length, Math.max(30, activeDataset.length - resolvedStart + 8));
+    setViewWindow({
+      visibleCount: Math.min(200, desiredCount),
+      offsetRight: 0,
+    });
+  }, [scoutOverlay, activeDataset]);
 
   // Helper to get coordinate geometry for both rendering and mouse interaction
   const getCoordHelpers = useCallback(
@@ -1211,6 +1229,60 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
         ctx.arc(x, y, 4, 0, Math.PI * 2);
         ctx.fill();
       });
+    }
+
+    // Draw Scout Agent Setup Overlay (Zones, MSS/Entry/SL/TP Lines, Sweep/Pattern Markers)
+    if (scoutOverlay && scoutOverlay.overlays.length > 0) {
+      ctx.save();
+      for (const ov of scoutOverlay.overlays) {
+        if (ov.kind === 'zone') {
+          const x1 = Math.max(0, helpers.getXForTimestamp(ov.startTs));
+          const x2 = plotWidth;
+          const yTop = getY(ov.top);
+          const yBot = getY(ov.bottom);
+          const rectH = Math.max(4, Math.abs(yBot - yTop));
+          const rectY = Math.min(yTop, yBot);
+          ctx.globalAlpha = 0.16;
+          ctx.fillStyle = ov.color;
+          ctx.fillRect(x1, rectY, Math.max(20, x2 - x1), rectH);
+          ctx.globalAlpha = 0.78;
+          ctx.strokeStyle = ov.color;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x1, rectY, Math.max(20, x2 - x1), rectH);
+          ctx.fillStyle = ov.color;
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(ov.label, x1 + 6, Math.max(12, rectY + 11));
+        } else if (ov.kind === 'line') {
+          const y = getY(ov.price);
+          if (y < 0 || y > chartHeight) continue;
+          const x1 = ov.startTs ? Math.max(0, helpers.getXForTimestamp(ov.startTs)) : 0;
+          ctx.globalAlpha = 0.9;
+          ctx.strokeStyle = ov.color;
+          ctx.lineWidth = 1.25;
+          if (ov.dashed) ctx.setLineDash([5, 4]);
+          else ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(plotWidth, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = ov.color;
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(ov.label, Math.max(6, plotWidth - Math.min(180, ov.label.length * 6.2 + 8)), Math.max(10, y - 4));
+        } else if (ov.kind === 'marker') {
+          const x = helpers.getXForTimestamp(ov.timestamp);
+          if (x < 0 || x > plotWidth) continue;
+          const y = getY(ov.price) + (ov.position === 'below' ? 14 : -10);
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = ov.color;
+          ctx.beginPath();
+          ctx.arc(x, getY(ov.price), 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(ov.label.slice(0, 22), Math.max(4, Math.min(plotWidth - 110, x - 18)), y);
+        }
+      }
+      ctx.restore();
     }
 
     // Draw Sub-Panes (RSI, MACD, STOCH, ATR, ADX, CCI, OBV, MFI, Sub-pane Custom Script)

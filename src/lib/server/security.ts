@@ -257,6 +257,40 @@ export const CoachAnalysisInputSchema = z.object({
   }).optional(),
 });
 
+export const ScoutBriefInputSchema = z.object({
+  pair: z.string().min(1).max(32),
+  direction: z.enum(['BULLISH', 'BEARISH']),
+  htfTimeframe: z.string().min(1).max(16),
+  ltfTimeframe: z.string().min(1).max(16),
+  triggerEvent: z.enum(['FORMATION', 'FIRST_TAP']),
+  primaryLabel: z.string().min(1).max(120),
+  zoneStatus: z.string().max(32),
+  zoneTop: z.number(),
+  zoneBottom: z.number(),
+  currentPrice: z.number(),
+  sessionLabel: z.string().max(80),
+  htfEvidence: z.array(z.object({
+    label: z.string().max(120),
+    detail: z.string().max(240),
+    freshness: z.string().optional(),
+  })).max(8),
+  ltfEvidence: z.array(z.object({
+    label: z.string().max(120),
+    detail: z.string().max(240),
+    triggerEvent: z.string().optional(),
+    freshness: z.string().optional(),
+  })).max(10),
+  geometry: z.object({
+    entryPrice: z.number(),
+    stopLossPrice: z.number(),
+    takeProfitPrice: z.number(),
+    projectedRR: z.number(),
+    invalidationNote: z.string().max(240),
+    zoneType: z.string().max(32),
+    primaryPoiType: z.string().max(64),
+  }),
+});
+
 export const ALLOWED_MARKET_INTERVALS = ['1m', '5m', '15m', '30m', '1h', '4h', '1D'] as const;
 export const MAX_MARKET_RANGE_DAYS = 1100;
 const MAX_MARKET_RANGE_MS = MAX_MARKET_RANGE_DAYS * 86_400_000;

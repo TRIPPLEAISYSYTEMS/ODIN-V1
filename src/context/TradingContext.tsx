@@ -18,6 +18,7 @@ import {
   NotificationCategory,
   DEFAULT_NOTIFICATION_PREFERENCES,
 } from '../types/trade';
+import type { ScoutChartFocus } from '../types/scout';
 import {
   computeRAtPrice,
   createInitialTrackingState,
@@ -285,6 +286,7 @@ interface TradingContextType {
     | 'dashboard'
     | 'charts'
     | 'screener'
+    | 'scout'
     | 'analytics'
     | 'journal'
     | 'backtest'
@@ -303,6 +305,7 @@ interface TradingContextType {
       | 'dashboard'
       | 'charts'
       | 'screener'
+      | 'scout'
       | 'analytics'
       | 'journal'
       | 'backtest'
@@ -417,6 +420,14 @@ interface TradingContextType {
   coachFocusTradeId: string | null;
   openCoachForTrade: (tradeId?: string) => void;
   clearCoachFocusTradeId: () => void;
+
+  // Scout Agent Handoffs
+  scoutChartFocus: ScoutChartFocus | null;
+  openScoutChartFocus: (focus: ScoutChartFocus) => void;
+  clearScoutChartFocus: () => void;
+  pendingScoutAlertId: string | null;
+  openScoutAlert: (alertId: string) => void;
+  clearPendingScoutAlertId: () => void;
 
   // Data management
   loadSampleTrades: () => void;
@@ -1012,6 +1023,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     | 'dashboard'
     | 'charts'
     | 'screener'
+    | 'scout'
     | 'analytics'
     | 'journal'
     | 'backtest'
@@ -1051,6 +1063,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const TAB_PATH_MAP: Partial<Record<AppTab, string>> = {
     screener: '/screener',
+    scout: '/scout',
     login: '/login',
     privacy: '/privacy',
     terms: '/terms',
@@ -1143,6 +1156,34 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
   const [selectedPair, setSelectedPair] = useState<Pair>('EUR/USD');
+  const [scoutChartFocus, setScoutChartFocus] = useState<ScoutChartFocus | null>(null);
+  const [pendingScoutAlertId, setPendingScoutAlertId] = useState<string | null>(null);
+
+  const openScoutChartFocus = useCallback(
+    (focus: ScoutChartFocus) => {
+      setSelectedPair(focus.pair);
+      setScoutChartFocus(focus);
+      setActiveTab('charts');
+    },
+    [setActiveTab]
+  );
+
+  const clearScoutChartFocus = useCallback(() => {
+    setScoutChartFocus(null);
+  }, []);
+
+  const openScoutAlert = useCallback(
+    (alertId: string) => {
+      setPendingScoutAlertId(alertId);
+      setActiveTab('scout');
+    },
+    [setActiveTab]
+  );
+
+  const clearPendingScoutAlertId = useCallback(() => {
+    setPendingScoutAlertId(null);
+  }, []);
+
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [isAddPairModalOpen, setIsAddPairModalOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<Trade | null>(null);
@@ -3772,6 +3813,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         return Boolean(cats.priceAlerts);
       case 'COACH':
         return Boolean(cats.coachTilt);
+      case 'SCOUT':
+        return Boolean(cats.scoutAlerts ?? true);
       default:
         return true;
     }
@@ -4581,6 +4624,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         coachFocusTradeId,
         openCoachForTrade,
         clearCoachFocusTradeId,
+        scoutChartFocus,
+        openScoutChartFocus,
+        clearScoutChartFocus,
+        pendingScoutAlertId,
+        openScoutAlert,
+        clearPendingScoutAlertId,
         loadSampleTrades,
         resetToDefaultData,
         clearAllTrades,

@@ -19,6 +19,7 @@ import {
   RefreshCw,
   X,
   ArrowRight,
+  Radar,
 } from 'lucide-react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 
@@ -182,6 +183,15 @@ export const QuickCommandModal: React.FC = () => {
         keywords: 'screener heatmap pairs scanner',
         icon: <ScanSearch className="w-4 h-4 text-amber-400" />,
         run: () => setActiveTab('screener'),
+      },
+      {
+        id: 'nav-scout',
+        group: 'Navigation',
+        label: 'Scout Agent Scanner',
+        subtitle: 'HTF/LTF FVG, S&D, MSS, sweeps, OB & pattern alerts',
+        keywords: 'scout agent scanner fvg supply demand mss sweep order block alert',
+        icon: <Radar className="w-4 h-4 text-amber-400" />,
+        run: () => setActiveTab('scout'),
       },
       {
         id: 'nav-analytics',

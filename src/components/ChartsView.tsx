@@ -1,10 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { TradingViewWidget } from './TradingViewWidget';
 import { UltimateMultiChartWorkspace } from './UltimateMultiChartWorkspace';
+import { useTrading } from '../context/TradingContext';
 
 export const ChartsView: React.FC = () => {
+  const { scoutChartFocus } = useTrading();
   // Default to TradingView live widget with 1-click toggle to upgraded ODIN Supercharts workspace
-  const [useEmbeddedTradingView, setUseEmbeddedTradingView] = useState(true);
+  const [useEmbeddedTradingView, setUseEmbeddedTradingView] = useState(!scoutChartFocus);
+
+  // Auto-switch to native ODIN Supercharts when jumping from a Scout Alert so overlays can render
+  useEffect(() => {
+    if (scoutChartFocus) {
+      setUseEmbeddedTradingView(false);
+    }
+  }, [scoutChartFocus]);
 
   return (
     <div className="space-y-4">

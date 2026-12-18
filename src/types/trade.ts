@@ -464,7 +464,8 @@ export type NotificationCategory =
   | 'NEWS'
   | 'RISK'
   | 'PRICE_ALERT'
-  | 'COACH';
+  | 'COACH'
+  | 'SCOUT';
 
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
 
@@ -482,6 +483,7 @@ export interface OdinNotification {
     | 'dashboard'
     | 'charts'
     | 'screener'
+    | 'scout'
     | 'analytics'
     | 'journal'
     | 'backtest'
@@ -490,6 +492,7 @@ export interface OdinNotification {
     | 'settings';
   actionSettingsSection?: string;
   actionTradeId?: string;
+  actionScoutAlertId?: string;
 }
 
 export interface NotificationCategoryPreferences {
@@ -499,6 +502,7 @@ export interface NotificationCategoryPreferences {
   riskLimits: boolean;
   priceAlerts: boolean;
   coachTilt: boolean;
+  scoutAlerts?: boolean;
 }
 
 export interface NotificationPreferences {
@@ -519,6 +523,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     riskLimits: true,
     priceAlerts: true,
     coachTilt: true,
+    scoutAlerts: true,
   },
 };
 

@@ -163,34 +163,50 @@ export const TradeModal: React.FC = () => {
       setDate(tradeModalPrefill?.date || todayDate);
       setTimeUTC(tradeModalPrefill?.timeUTC || todayTime);
       setPair(tradeModalPrefill?.pair || 'EUR/USD');
-      setDirection('BUY');
-      setHtfBias('Bullish');
-      setZone('Discount');
-      setPoiType('Order Block');
+      setDirection(tradeModalPrefill?.direction || 'BUY');
+      setHtfBias(tradeModalPrefill?.htfBias || 'Bullish');
+      setZone(tradeModalPrefill?.zone || 'Discount');
+      setPoiType(tradeModalPrefill?.poiType || 'Order Block');
       setTimeframeLTF(tradeModalPrefill?.timeframeLTF || '5m');
       setTimeframeMTF(tradeModalPrefill?.timeframeMTF || '15m');
-      setEntryPrice('1.08500');
-      setStopLossPrice('1.08350');
-      setTakeProfitPrice('1.08900');
+      setEntryPrice(
+        typeof tradeModalPrefill?.entryPrice === 'number' && Number.isFinite(tradeModalPrefill.entryPrice)
+          ? String(tradeModalPrefill.entryPrice)
+          : '1.08500'
+      );
+      setStopLossPrice(
+        typeof tradeModalPrefill?.stopLossPrice === 'number' && Number.isFinite(tradeModalPrefill.stopLossPrice)
+          ? String(tradeModalPrefill.stopLossPrice)
+          : '1.08350'
+      );
+      setTakeProfitPrice(
+        typeof tradeModalPrefill?.takeProfitPrice === 'number' && Number.isFinite(tradeModalPrefill.takeProfitPrice)
+          ? String(tradeModalPrefill.takeProfitPrice)
+          : '1.08900'
+      );
       setExitPrice('');
-      setRiskPercentage(defaultRiskPercent);
+      setRiskPercentage(
+        typeof tradeModalPrefill?.riskPercentage === 'number' && Number.isFinite(tradeModalPrefill.riskPercentage)
+          ? tradeModalPrefill.riskPercentage
+          : defaultRiskPercent
+      );
       setStatus(defaultStatus);
       setRealizedR(defaultStatus === 'WIN' ? '2.67' : '');
       setRules({
-        notRangingAlignedHTF: true,
-        validPOI: true,
-        volumeAndZoneConfirmation: true,
-        liquiditySweep: true,
-        mssConfirmed: true,
-        inKillZone: true,
-        noNewsBlackout: true,
-        minRRMet: true,
-        fixedRiskSizing: true,
-        heldPerPlan: true,
+        notRangingAlignedHTF: tradeModalPrefill?.rules?.notRangingAlignedHTF ?? true,
+        validPOI: tradeModalPrefill?.rules?.validPOI ?? true,
+        volumeAndZoneConfirmation: tradeModalPrefill?.rules?.volumeAndZoneConfirmation ?? true,
+        liquiditySweep: tradeModalPrefill?.rules?.liquiditySweep ?? true,
+        mssConfirmed: tradeModalPrefill?.rules?.mssConfirmed ?? true,
+        inKillZone: tradeModalPrefill?.rules?.inKillZone ?? true,
+        noNewsBlackout: tradeModalPrefill?.rules?.noNewsBlackout ?? true,
+        minRRMet: tradeModalPrefill?.rules?.minRRMet ?? true,
+        fixedRiskSizing: tradeModalPrefill?.rules?.fixedRiskSizing ?? true,
+        heldPerPlan: tradeModalPrefill?.rules?.heldPerPlan ?? true,
       });
       setScreenshots([]);
       setMindset('Calm & Objective');
-      setNotes('');
+      setNotes(tradeModalPrefill?.notes || '');
       setLessonsLearned('');
       setPreTradeChecked({});
     }
