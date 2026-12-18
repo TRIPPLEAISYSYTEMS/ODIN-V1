@@ -61,7 +61,7 @@ export const OnboardingTourModal: React.FC = () => {
       highlights: [
         'Use the top navigation bar to switch between Dashboard, Charts, Journal, Backtest Lab, and Settings.',
         'Your accounts, trades, and preferences stay isolated under your own sign-in via Row-Level Security.',
-        'Replay this guide anytime using the Guide button in the top header.',
+        'Replay this guide anytime using the Guide button in Settings.',
       ],
       actionLabel: 'Go to Dashboard',
       onAction: () => {

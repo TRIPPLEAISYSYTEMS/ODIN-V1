@@ -50,6 +50,9 @@ import {
   ArrowUp,
   ArrowDown,
   Bell,
+  HelpCircle,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
@@ -142,6 +145,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     strategies,
     openStrategyBuilder,
     user,
+    userProfile,
+    isSupabaseActive,
+    signOutUser,
+    openTutorial,
     openAuthModal,
     availablePairs,
     addCustomPair,
@@ -567,6 +574,70 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 <span className="text-[11px] text-amber-300">{title || 'SYSTEMATIC TRADER'}</span>
               </div>
             </div>
+
+            {mode === 'modal' && (
+              <div className="px-4 py-3 rounded-2xl bg-black/40 border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose?.();
+                    openTutorial();
+                  }}
+                  aria-label="Open Quick Start Tutorial"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-amber-500/15 border border-white/15 hover:border-amber-400/50 text-xs font-mono font-semibold text-slate-200 hover:text-amber-200 cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span>Guide</span>
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose?.();
+                      setAppTab('login');
+                    }}
+                    aria-label={user ? `Account profile (${user.email})` : 'Sign in with Google or Email'}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold cursor-pointer ${
+                      user
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                        : 'bg-white/[0.05] border-white/15 text-slate-200 hover:border-amber-400/50'
+                    }`}
+                  >
+                    {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
+                      <img
+                        src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
+                        alt={`${user.email || 'Account'} profile avatar`}
+                        referrerPolicy="no-referrer"
+                        className="w-3.5 h-3.5 rounded-full object-cover shrink-0"
+                      />
+                    ) : user ? (
+                      <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <LogIn className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="max-w-[180px] truncate">
+                      {user?.email || (isSupabaseActive ? 'Sign In' : 'Cloud Sign-In')}
+                    </span>
+                  </button>
+
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose?.();
+                        void signOutUser();
+                      }}
+                      aria-label="Sign Out"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 border border-white/15 hover:border-rose-500/45 text-xs font-mono font-semibold text-slate-200 hover:text-rose-200 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Sign Out</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

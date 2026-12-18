@@ -1,10 +1,14 @@
 import React from 'react';
-import { Database, Settings as SettingsIcon } from 'lucide-react';
+import { HelpCircle, LogIn, LogOut, Settings as SettingsIcon, User } from 'lucide-react';
 import { useTrading } from '../context/TradingContext';
 import { SettingsPanel } from './SettingsPanel';
 
 export const SettingsView: React.FC = () => {
-  const { user, setActiveTab } = useTrading();
+  const { user, userProfile, isSupabaseActive, signOutUser, openTutorial, setActiveTab } = useTrading();
+
+  const avatarUrl =
+    userProfile?.avatar_url || user?.user_metadata?.avatar_url || user?.user_metadata?.picture || '';
+  const accountLabel = user?.email || (isSupabaseActive ? 'Sign In' : 'Cloud Sign-In');
 
   return (
     <div className="space-y-6">
@@ -23,20 +27,63 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('login')}
-          aria-label={user ? `Cloud Database connected as ${user.email}` : 'Account & Cloud Sync Status'}
-          title={user ? `Connected to Supabase (${user.email})` : 'Account & Cloud Sync Status'}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-mono font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-            user
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
-              : 'bg-white/[0.05] border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'
-          }`}
-        >
-          <Database className={`w-4 h-4 shrink-0 ${user ? 'text-emerald-400' : 'text-amber-400'}`} />
-          <span>{user ? 'Cloud DB Active' : 'Cloud DB Sync'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={openTutorial}
+            aria-label="Open Quick Start Tutorial"
+            title="Quick Start Guide"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-amber-500/15 border border-white/15 hover:border-amber-400/50 text-xs font-mono font-semibold text-slate-200 hover:text-amber-200 transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <HelpCircle className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+            <span>Guide</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('login')}
+            aria-label={user ? `Account profile (${user.email})` : 'Sign in with Google or Email'}
+            title={
+              user
+                ? `Signed in as ${user.email}`
+                : isSupabaseActive
+                ? 'Sign in with Google or Email'
+                : 'Open Account & Cloud Sign-In'
+            }
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-mono font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              user
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-white/[0.05] border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'
+            }`}
+          >
+            {user && avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={`${user.email || 'Account'} profile avatar`}
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 rounded-full object-cover shrink-0"
+              />
+            ) : user ? (
+              <User className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            ) : (
+              <LogIn className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            )}
+            <span className="max-w-[200px] truncate">{accountLabel}</span>
+          </button>
+
+          {user && (
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              aria-label="Sign Out"
+              title="Sign Out of ODIN Terminal"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 border border-white/15 hover:border-rose-500/45 text-xs font-mono font-semibold text-slate-200 hover:text-rose-200 transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="glass-tile rounded-3xl border border-white/10 overflow-hidden flex flex-col">

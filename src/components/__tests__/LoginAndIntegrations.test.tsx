@@ -329,6 +329,18 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('listbox', { name: /Trading Accounts/i })).toBeNull();
 
+    // Guide, email account profile, and Sign Out now live inside Settings rather than Header
+    expect(container.querySelector('header')?.textContent).not.toMatch(/Sign Out|Guide/i);
+    expect(container.querySelector('header button[aria-label^="Account profile"]')).toBeNull();
+
+    // Open Settings to access Account profile and Sign Out
+    fireEvent.click(screen.getByRole('button', { name: /System & Playbook Settings/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Open Quick Start Tutorial/i })).toBeDefined();
+      expect(screen.getByRole('button', { name: /Account profile/i })).toBeDefined();
+      expect(screen.getByRole('button', { name: /^Sign Out$/i })).toBeDefined();
+    });
+
     // Navigating to account profile opens standalone /login page with Return to Terminal available
     fireEvent.click(screen.getByRole('button', { name: /Account profile/i }));
     await waitFor(() => {
@@ -344,7 +356,11 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
       expect(container.querySelector('header')).not.toBeNull();
     });
 
-    // Clicking Header Sign Out returns user to /login and locks terminal access
+    // Opening Settings and clicking Sign Out returns user to /login and locks terminal access
+    fireEvent.click(screen.getByRole('button', { name: /System & Playbook Settings/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^Sign Out$/i })).toBeDefined();
+    });
     fireEvent.click(screen.getByRole('button', { name: /^Sign Out$/i }));
     await waitFor(() => {
       expect(window.location.pathname).toBe('/login');

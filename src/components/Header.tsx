@@ -13,9 +13,6 @@ import {
   Shield,
   Radio,
   Sliders,
-  LogIn,
-  LogOut,
-  User,
   ChevronDown,
   Check,
   Wallet,
@@ -29,7 +26,6 @@ import {
   Info,
   CheckCircle2,
   Radar,
-  HelpCircle,
 } from 'lucide-react';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -41,10 +37,6 @@ export const Header: React.FC = () => {
     setActiveTab,
     openCreateTradeModal,
     metrics,
-    user,
-    userProfile,
-    signOutUser,
-    isSupabaseActive,
     settings,
     accounts,
     activeAccountId,
@@ -59,7 +51,6 @@ export const Header: React.FC = () => {
     clearAllNotifications,
     openCoachForTrade,
     openScoutAlert,
-    openTutorial,
   } = useTrading();
 
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
@@ -215,10 +206,6 @@ export const Header: React.FC = () => {
     { tab: 'news_ai', label: 'AI Live News & Watchdog', shortLabel: 'News & AI', icon: <Radio className="w-4 h-4 shrink-0" /> },
     { tab: 'settings', label: 'System & Playbook Settings', shortLabel: 'Settings', icon: <SettingsIcon className="w-4 h-4 shrink-0" /> },
   ];
-
-  const accountDisplayName = user
-    ? userProfile?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Account'
-    : 'Sign In';
 
   const formatAccountType = (type: string) =>
     type === 'PROP_FIRM' ? 'Prop Firm' : type === 'LIVE' ? 'Live' : 'Demo';
@@ -489,65 +476,7 @@ export const Header: React.FC = () => {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={openTutorial}
-              aria-label="Open Quick Start Tutorial"
-              title="Quick Start Guide"
-              className="flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:px-2.5 text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-slate-300 hover:text-amber-200 border border-white/10 hover:border-amber-400/40 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-              <span className="hidden md:inline font-mono text-[10px]">Guide</span>
-            </button>
-
             <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('login')}
-              aria-label={user ? `Account profile (${user.email})` : 'Sign in with Google or Email'}
-              title={
-                user
-                  ? `Signed in as ${user.email}`
-                  : isSupabaseActive
-                  ? 'Sign in with Google or Email'
-                  : 'Open Account & Cloud Sign-In'
-              }
-              className={`flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:px-2.5 text-xs font-semibold rounded-xl border backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                user
-                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:border-emerald-400/60'
-                  : 'bg-white/[0.05] text-slate-300 hover:text-white border-white/10 hover:border-amber-400/40'
-              }`}
-            >
-              {user && (userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture) ? (
-                <img
-                  src={userProfile?.avatar_url || user.user_metadata?.avatar_url || user.user_metadata?.picture}
-                  alt={`${accountDisplayName} profile avatar`}
-                  referrerPolicy="no-referrer"
-                  className="w-4 h-4 rounded-full object-cover shrink-0"
-                />
-              ) : user ? (
-                <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              ) : (
-                <LogIn className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-              )}
-              <span className="hidden md:inline font-mono text-[10px] whitespace-nowrap max-w-[110px] truncate">
-                {accountDisplayName}
-              </span>
-            </button>
-
-            {user && (
-              <button
-                type="button"
-                onClick={() => void signOutUser()}
-                aria-label="Sign Out"
-                title="Sign Out of ODIN Terminal"
-                className="flex items-center justify-center gap-1.5 w-9 h-9 min-w-[36px] min-h-[36px] md:w-auto md:px-2.5 text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-rose-500/20 text-slate-300 hover:text-rose-200 border border-white/10 hover:border-rose-500/40 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden md:inline font-mono text-[10px]">Sign Out</span>
-              </button>
-            )}
 
             <button
               type="button"
