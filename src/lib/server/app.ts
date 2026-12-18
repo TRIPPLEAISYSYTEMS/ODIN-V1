@@ -184,8 +184,18 @@ export function createApp(options: CreateAppOptions = {}): Express {
         : 0;
   app.set('trust proxy', trustProxyHops);
 
-  const rawSupabaseUrl = (process.env.SUPABASE_URL || '').trim();
-  const rawSupabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const rawSupabaseUrl = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ''
+  ).trim();
+  const rawSupabaseAnonKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
   const supabaseUrl =
     rawSupabaseUrl && !rawSupabaseUrl.includes('your-project') ? rawSupabaseUrl.replace(/\/+$/, '') : '';
   const supabaseAnonKey =
