@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import {
   LOCAL_VAULT_STORAGE_KEY,
   enableEncryptedLocalVault,
@@ -60,6 +60,11 @@ describe('Phase 4: Settings Single Source of Truth, Local WebCrypto Vault & Brow
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ configured: false, events: [] }), { status: 200 }))
     );
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   it('encrypts local secrets with PBKDF2 + AES-GCM, locks/unlocks cleanly, and rejects wrong passphrases', async () => {

@@ -26,8 +26,8 @@ export const SettingsView: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('login')}
-          aria-label={user ? `Cloud Database connected as ${user.email}` : 'Open Cloud Database Sync & Sign In'}
-          title={user ? `Connected to Supabase (${user.email})` : 'Connect Supabase Cloud Database'}
+          aria-label={user ? `Cloud Database connected as ${user.email}` : 'Account & Cloud Sync Status'}
+          title={user ? `Connected to Supabase (${user.email})` : 'Account & Cloud Sync Status'}
           className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-mono font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
             user
               ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'

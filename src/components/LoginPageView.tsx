@@ -55,31 +55,33 @@ export const LoginPageView: React.FC = () => {
             <div className="flex items-start gap-3 text-xs">
               <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="min-w-0">
-                <div className="font-semibold text-white">Optional Local Mode</div>
+                <div className="font-semibold text-white">Persistent Session Access</div>
                 <p className="text-slate-300 leading-relaxed mt-0.5">
-                  You can inspect charts, run backtests, and log journal entries locally without creating an account.
+                  Create or sign into an account to unlock ODIN Terminal. Your session remains active until you click Sign Out.
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="pt-2 flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('dashboard')}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/20 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-              <span>Return to Terminal</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-transparent hover:bg-white/[0.06] border border-white/15 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
-            >
-              <span>Integration Settings</span>
-            </button>
-          </div>
+          {user && (
+            <div className="pt-2 flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('dashboard')}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/20 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>Return to Terminal</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-transparent hover:bg-white/[0.06] border border-white/15 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+              >
+                <span>Integration Settings</span>
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Right on desktop / First on mobile: Dedicated Authentication Form */}

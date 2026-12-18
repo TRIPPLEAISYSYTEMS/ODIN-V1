@@ -30,7 +30,6 @@ import {
   Send,
   Globe,
   Rss,
-  Database,
   ShieldCheck,
   AlertTriangle,
 } from 'lucide-react';
@@ -214,14 +213,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [isSavingWebhook, setIsSavingWebhook] = useState(false);
   const webhookInputRef = useRef<HTMLInputElement | null>(null);
 
-  // 5. Supabase Override state
-  const [supabaseUrl, setSupabaseUrl] = useState<string>(settings.supabaseOverride?.url || '');
-  const [supabaseAnonDraft, setSupabaseAnonDraft] = useState<string>('');
-  const [showSupabaseAnon, setShowSupabaseAnon] = useState(false);
-  const [supabaseFeedback, setSupabaseFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [isSavingSupabase, setIsSavingSupabase] = useState(false);
-  const supabaseInputRef = useRef<HTMLInputElement | null>(null);
-
   // 6. News Feeds state
   const [newsFeeds, setNewsFeeds] = useState<NewsFeedConfigItem[]>(
     settings.newsFeeds && settings.newsFeeds.length > 0 ? settings.newsFeeds : DEFAULT_NEWS_FEEDS
@@ -260,10 +251,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   }, [settings.webhookConfig]);
 
   useEffect(() => {
-    setSupabaseUrl(settings.supabaseOverride?.url || '');
-  }, [settings.supabaseOverride]);
-
-  useEffect(() => {
     setNewsFeeds(
       settings.newsFeeds && settings.newsFeeds.length > 0 ? settings.newsFeeds : DEFAULT_NEWS_FEEDS
     );
@@ -278,7 +265,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       marketKeyDraft.trim() ||
       calKeyDraft.trim() ||
       webhookSecretDraft.trim() ||
-      supabaseAnonDraft.trim() ||
       aiProvider !== (settings.aiConfig?.provider || 'GEMINI') ||
       aiModel !== (settings.aiConfig?.model || DEFAULT_AI_MODELS.GEMINI) ||
       aiBaseUrl !== (settings.aiConfig?.baseUrl || '') ||
@@ -289,8 +275,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       calFeedUrl !== (settings.calendarConfig?.feedUrl || '') ||
       webhookUrl !== (settings.webhookConfig?.defaultWebhookUrl || '') ||
       webhookRetries !== (settings.webhookConfig?.retryCount ?? 3) ||
-      webhookEnabled !== (settings.webhookConfig?.isEnabled ?? true) ||
-      supabaseUrl !== (settings.supabaseOverride?.url || '')
+      webhookEnabled !== (settings.webhookConfig?.isEnabled ?? true)
   );
 
   useEffect(() => {
@@ -325,10 +310,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
           retryCount: Math.min(3, Math.max(0, Number(webhookRetries) || 0)),
           isEnabled: webhookEnabled,
         },
-        supabaseOverride: {
-          url: supabaseUrl.trim(),
-          anonKey: '',
-        },
         newsFeeds,
         allowedAiHosts: allowedHosts,
       });
@@ -359,10 +340,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
         retryCount: Math.min(3, Math.max(0, Number(webhookRetries) || 0)),
         isEnabled: webhookEnabled,
       },
-      supabaseOverride: {
-        url: supabaseUrl.trim(),
-        anonKey: supabaseAnonDraft.trim() || settings.supabaseOverride?.anonKey || '',
-      },
       newsFeeds,
       allowedAiHosts: allowedHosts,
     });
@@ -370,7 +347,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     setMarketKeyDraft('');
     setCalKeyDraft('');
     setWebhookSecretDraft('');
-    setSupabaseAnonDraft('');
   }, [
     isCloudVaultMode,
     updateSettings,
@@ -389,8 +365,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     webhookSecretDraft,
     webhookRetries,
     webhookEnabled,
-    supabaseUrl,
-    supabaseAnonDraft,
     newsFeeds,
     allowedHosts,
     settings,
@@ -588,27 +562,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     setWebhookFeedback({ ok: res.ok, text: res.message });
   };
 
-  // Handlers: Supabase Override Card
-  const handleSaveSupabaseOverride = async () => {
-    setSupabaseFeedback(null);
-    if (supabaseUrl.trim() && !isValidHttpsUrl(supabaseUrl)) {
-      setSupabaseFeedback({ ok: false, text: 'Supabase Project URL must start with https://.' });
-      return;
-    }
-    setIsSavingSupabase(true);
-    const res = await saveIntegrationSecret('supabase_override', {
-      url: supabaseUrl.trim(),
-      anonKey: supabaseAnonDraft.trim() || undefined,
-    });
-    setIsSavingSupabase(false);
-    if (res.ok) {
-      setSupabaseAnonDraft('');
-      setSupabaseFeedback({ ok: true, text: 'Supabase project override saved.' });
-    } else {
-      setSupabaseFeedback({ ok: false, text: res.error || 'Failed to save Supabase override.' });
-    }
-  };
-
   // Handlers: News Feeds Card
   const handleAddNewsFeed = () => {
     setNewsFeedFeedback(null);
@@ -671,13 +624,11 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const marketMeta = secretsMetadata.marketdata;
   const calMeta = secretsMetadata.calendar;
   const webhookMeta = secretsMetadata.webhook;
-  const supabaseMeta = secretsMetadata.supabase_override;
 
   const aiLocalMask = maskSecretValue(settings.aiConfig?.apiKey);
   const marketLocalMask = maskSecretValue(settings.marketDataConfig?.apiKey);
   const calLocalMask = maskSecretValue(settings.calendarConfig?.apiKey);
   const webhookLocalMask = maskSecretValue(settings.webhookConfig?.secretToken);
-  const supabaseLocalMask = maskSecretValue(settings.supabaseOverride?.anonKey);
 
   return (
     <div className="space-y-5">
@@ -1482,107 +1433,6 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
           {webhookFeedback && (
             <span className={`text-xs font-mono ${webhookFeedback.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
               {webhookFeedback.text}
-            </span>
-          )}
-        </div>
-      </section>
-
-      {/* Card 5: Platform Connection (Supabase Override) */}
-      <section className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-amber-400 shrink-0" />
-            <div>
-              <h3 id="card-supabase-title" className="text-sm font-semibold text-white">
-                Platform Connection (Supabase)
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Optional custom Supabase project override (HTTPS URL and public anon key).
-              </p>
-            </div>
-          </div>
-          <SecretStatusLine
-            metadata={supabaseMeta}
-            fallbackConfigured={supabaseLocalMask.configured}
-            fallbackLast4={supabaseLocalMask.last4}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label htmlFor="settings-supabase-url" className="text-xs font-medium text-slate-300">
-              Supabase Project HTTPS URL
-            </label>
-            <input
-              id="settings-supabase-url"
-              type="url"
-              value={supabaseUrl}
-              onChange={(e) => setSupabaseUrl(e.target.value)}
-              placeholder="https://your-project.supabase.co"
-              className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="settings-supabase-anon" className="text-xs font-medium text-slate-300">
-                Supabase Anon Key
-              </label>
-              <button
-                type="button"
-                onClick={async () => {
-                  setSupabaseAnonDraft('');
-                  setSupabaseUrl('');
-                  const res = await deleteIntegrationSecret('supabase_override');
-                  setSupabaseFeedback({
-                    ok: res.ok,
-                    text: res.ok ? 'Supabase override cleared.' : res.error || 'Failed to clear override.',
-                  });
-                }}
-                className="text-xs text-rose-300 hover:text-rose-200 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Clear
-              </button>
-            </div>
-            <div className="relative flex items-center">
-              <input
-                ref={supabaseInputRef}
-                id="settings-supabase-anon"
-                type={showSupabaseAnon ? 'text' : 'password'}
-                value={supabaseAnonDraft}
-                onChange={(e) => setSupabaseAnonDraft(e.target.value)}
-                autoComplete="new-password"
-                placeholder={
-                  supabaseMeta?.configured
-                    ? `Configured ••••${supabaseMeta.last4 || '••••'} (enter new key to rotate)`
-                    : 'Enter Supabase anon key...'
-                }
-                className="w-full pl-3.5 pr-10 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
-              />
-              <button
-                type="button"
-                aria-label={showSupabaseAnon ? 'Hide Supabase anon key' : 'Show Supabase anon key'}
-                onClick={() => setShowSupabaseAnon((v) => !v)}
-                className="absolute right-3 text-slate-400 hover:text-white cursor-pointer"
-              >
-                {showSupabaseAnon ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handleSaveSupabaseOverride}
-            disabled={isSavingSupabase}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {isSavingSupabase ? 'Saving...' : 'Save Supabase Override'}
-          </button>
-          {supabaseFeedback && (
-            <span className={`text-xs font-mono ${supabaseFeedback.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
-              {supabaseFeedback.text}
             </span>
           )}
         </div>

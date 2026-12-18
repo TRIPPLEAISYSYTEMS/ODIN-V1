@@ -643,15 +643,30 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const calendarEventsRef = useRef<EconomicNewsEvent[]>(calendarEvents);
   calendarEventsRef.current = calendarEvents;
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const refreshCalendar = async (settingsOverride?: UserSettings) => {
+    if (supabaseMod.isSupabaseConfigured && !userRef.current) {
+      if (!isMountedRef.current) return;
+      setCalendarConfigured(false);
+      setCalendarProviderName(undefined);
+      setProviderCalendarEvents([]);
+      return;
+    }
     const res = await fetchProviderCalendar(settingsOverride ?? settingsRef.current);
+    if (!isMountedRef.current) return;
     setCalendarConfigured(res.configured);
     setCalendarProviderName(res.provider);
     setProviderCalendarEvents(res.events);
   };
 
   useEffect(() => {
-    refreshCalendar(settingsRef.current);
     setNewsBlackoutHook(createCalendarNewsBlackoutHook(() => calendarEventsRef.current));
     return () => {
       setNewsBlackoutHook(null);
@@ -2179,6 +2194,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [settings.theme, settings.glowBloom, settings.layoutDensity]);
 
   useEffect(() => {
+    let cancelled = false;
     const subscribeFn = getSupabaseOptionalFn<typeof supabaseMod.subscribeSupabaseConfig>(
       'subscribeSupabaseConfig'
     );
@@ -2186,13 +2202,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     const unsubscribe = subscribeFn
       ? subscribeFn(() => {
-          setSupabaseReadyRev((r) => r + 1);
+          if (!cancelled) setSupabaseReadyRev((r) => r + 1);
         })
       : () => {};
 
     if (initFn) {
       void initFn(settingsRef.current.supabaseOverride)
         .then((res) => {
+          if (cancelled) return;
           if (res?.configured) {
             setSupabaseReadyRev((r) => r + 1);
           } else if (!supabaseMod.isSupabaseConfigured) {
@@ -2200,16 +2217,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
         })
         .catch(() => {
-          setIsAuthChecking(false);
+          if (!cancelled) setIsAuthChecking(false);
         });
     } else if (!supabaseMod.isSupabaseConfigured) {
       setIsAuthChecking(false);
     }
 
     return () => {
+      cancelled = true;
       unsubscribe();
     };
   }, []);
+
+  const hasHandledInitialSessionRedirectRef = useRef(false);
 
   useEffect(() => {
     const activeConfigured = Boolean(supabaseMod.isSupabaseConfigured);
@@ -2231,11 +2251,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           fetchCloudTrades(currentUser.id);
           fetchUserProfile(currentUser.id, currentUser);
           void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
-          if (activeTabRef.current === 'login') {
+          if (activeTabRef.current === 'login' && !hasHandledInitialSessionRedirectRef.current) {
             setActiveTab('dashboard');
           }
-        } else if (!PUBLIC_AUTH_EXEMPT_TABS.includes(activeTabRef.current)) {
-          setActiveTab('login');
+          hasHandledInitialSessionRedirectRef.current = true;
+        } else {
+          hasHandledInitialSessionRedirectRef.current = false;
+          if (!PUBLIC_AUTH_EXEMPT_TABS.includes(activeTabRef.current)) {
+            setActiveTab('login');
+          }
         }
       })
       .catch(() => {})
@@ -2258,10 +2282,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         fetchCloudTrades(currentUser.id);
         fetchUserProfile(currentUser.id, currentUser);
         void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
-        if (activeTabRef.current === 'login') {
+        if (
+          activeTabRef.current === 'login' &&
+          (event === 'SIGNED_IN' || !hasHandledInitialSessionRedirectRef.current)
+        ) {
           setActiveTab('dashboard');
         }
+        hasHandledInitialSessionRedirectRef.current = true;
       } else {
+        hasHandledInitialSessionRedirectRef.current = false;
         setUserProfile(null);
         setCloudSecretsMetadata({});
         setIsPasswordRecovery(false);
@@ -2284,6 +2313,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         await activeClient.auth.signOut();
       } catch {}
     }
+    hasHandledInitialSessionRedirectRef.current = false;
     userRef.current = null;
     setUser(null);
     setUserProfile(null);
@@ -2291,6 +2321,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setIsPasswordRecovery(false);
     setActiveTab('login');
   }, [setActiveTab]);
+
+  useEffect(() => {
+    if (isAuthChecking) return;
+    if (supabaseMod.isSupabaseConfigured && !user) return;
+    void refreshCalendar(settingsRef.current);
+  }, [isAuthChecking, user, supabaseReadyRev]);
 
   const [pendingConfirm, setPendingConfirm] = useState<{
     title: string;

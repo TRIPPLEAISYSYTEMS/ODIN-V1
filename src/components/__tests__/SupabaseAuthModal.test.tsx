@@ -265,7 +265,7 @@ describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
     });
   });
 
-  it('keeps Continue with Google button clickable (not faded/disabled) when Supabase is not yet connected and focuses setup input on click', async () => {
+  it('keeps Continue with Google button clickable (not faded/disabled) when Supabase env is unconfigured and omits in-app credential inputs', async () => {
     authState.configured = false;
 
     render(
@@ -274,6 +274,9 @@ describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
       </TradingProvider>
     );
 
+    expect(screen.queryByLabelText(/Supabase Project URL/i)).toBeNull();
+    expect(screen.queryByLabelText(/Supabase Anon Key/i)).toBeNull();
+
     const googleBtn = screen.getByRole('button', { name: /Continue with Google/i }) as HTMLButtonElement;
     expect(googleBtn.disabled).toBe(false);
     expect(googleBtn.className).not.toContain('disabled:opacity-50');
@@ -281,8 +284,7 @@ describe('SupabaseAuthModal — Google OAuth & Email Authentication', () => {
     fireEvent.click(googleBtn);
 
     expect(
-      await screen.findByText(/Enter your Supabase Project URL and public anon key above first/i)
+      await screen.findByText(/Configure SUPABASE_URL and SUPABASE_ANON_KEY in your app environment secrets/i)
     ).toBeDefined();
-    expect(document.activeElement).toBe(screen.getByLabelText(/Supabase Project URL/i));
   });
 });

@@ -13,6 +13,7 @@ import {
   Radio,
   Sliders,
   LogIn,
+  LogOut,
   User,
   ChevronDown,
   Check,
@@ -31,6 +32,7 @@ export const Header: React.FC = () => {
     metrics,
     user,
     userProfile,
+    signOutUser,
     isSupabaseActive,
     settings,
     accounts,
@@ -132,7 +134,7 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 xl:gap-4 px-3 sm:px-5 py-2 sm:py-2.5 bg-black/80 backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
+      <header className="md:sticky md:top-0 z-30 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 xl:gap-4 px-3 sm:px-5 py-2 sm:py-2.5 odin-header-surface backdrop-blur-2xl border-b border-white/10 shadow-[0_4px_30px_rgba(0,0,0,0.5)] transition-colors duration-300">
         {/* Mobile/Tablet Top Row: spread icons naturally across full width; xl+ unwraps into top-level flex slots */}
         <div className="order-1 w-full flex items-center justify-between gap-2 sm:gap-4 xl:contents">
           {/* Slot 1: Brand Wordmark (+ Logo on desktop where mobile logo menu trigger is hidden) */}
@@ -203,6 +205,19 @@ export const Header: React.FC = () => {
                 {accountDisplayName}
               </span>
             </button>
+
+            {user && (
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                aria-label="Sign Out"
+                title="Sign Out of ODIN Terminal"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-rose-500/20 text-slate-300 hover:text-rose-200 border border-white/10 hover:border-rose-500/40 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden md:inline font-mono text-[10px]">Sign Out</span>
+              </button>
+            )}
 
             <button
               type="button"

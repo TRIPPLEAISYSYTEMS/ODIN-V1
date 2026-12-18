@@ -175,22 +175,53 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
       accountId: '',
       oandaEnvironment: 'practice',
     });
+
+    // App-native Supabase env config means Card 5 URL/Anon inputs are NOT present in Settings -> Integrations
+    expect(screen.queryByLabelText(/Supabase Project HTTPS URL/i)).toBeNull();
+    expect(screen.queryByLabelText(/Supabase Anon Key/i)).toBeNull();
   });
 
-  it('renders dedicated LoginPageView with Google + Email authentication and Return to Terminal navigation', async () => {
+  it('renders dedicated LoginPageView with Google + Email authentication, hides Return to Terminal when signed out, and shows it when signed in', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ configured: false, events: [] }), { status: 200 }))
     );
 
+    // 1. Signed-out visitor: Return to Terminal & Integration Settings bypass buttons must NOT render
+    const { unmount } = render(
+      <TradingProvider>
+        <LoginPageView />
+      </TradingProvider>
+    );
+
+    expect(await screen.findByRole('heading', { name: /Cloud Sign In/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Sign In with Email/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Email Code/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Return to Terminal/i })).toBeNull();
+    expect(screen.queryByLabelText(/Supabase Project URL/i)).toBeNull();
+    unmount();
+
+    // 2. Signed-in user: Return to Terminal navigates back to dashboard
+    authState.session = {
+      access_token: 'sb-jwt-token',
+      user: { id: 'user-cloud-1', email: 'trader@example.com' },
+    };
+
     let capturedTab = '';
     const TabObserver: React.FC = () => {
       const ctx = useTrading();
       capturedTab = ctx.activeTab;
-      React.useEffect(() => {
-        ctx.setActiveTab('login');
-      }, []);
-      return ctx.activeTab === 'login' ? <LoginPageView /> : <div data-testid="terminal-home">Dashboard</div>;
+      return ctx.activeTab === 'login' ? (
+        <LoginPageView />
+      ) : (
+        <div data-testid="terminal-home">
+          Dashboard
+          <button type="button" onClick={() => ctx.setActiveTab('login')}>
+            Open Account Page
+          </button>
+        </div>
+      );
     };
 
     render(
@@ -199,10 +230,13 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
       </TradingProvider>
     );
 
-    expect(await screen.findByRole('heading', { name: /Cloud Sign In/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /Sign In with Email/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /Email Code/i })).toBeDefined();
+    // Wait for authenticated session hydration to settle onto Dashboard
+    await waitFor(() => {
+      expect(capturedTab).toBe('dashboard');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Open Account Page/i }));
+    expect(await screen.findByRole('button', { name: /Return to Terminal/i })).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: /Return to Terminal/i }));
 
@@ -254,15 +288,31 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
     expect(container.textContent).not.toMatch(/London Kill Zone/i);
   });
 
-  it('renders /login as a standalone page outside the trading app shell and uses an ODIN-themed account selection popup', async () => {
+  it('shows LoginPageView first when signed out, keeps signed-in users persistent across reloads, and returns to login on Sign Out', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ configured: false, events: [] }), { status: 200 }))
     );
 
+    // 1. Signed-out visitor sees LoginPageView first with no Header/footer
+    const firstRender = render(<App />);
+    expect(await screen.findByRole('heading', { name: /Cloud Sign In/i })).toBeDefined();
+    expect(firstRender.container.querySelector('header')).toBeNull();
+    expect(firstRender.container.querySelector('footer')).toBeNull();
+    firstRender.unmount();
+
+    // 2. Authenticated user returning/reloading lands directly inside the terminal with custom account listbox
+    authState.session = {
+      access_token: 'sb-jwt-token',
+      user: { id: 'user-cloud-1', email: 'trader@example.com' },
+    };
+
     const { container } = render(<App />);
 
-    // Header uses themed custom listbox popup instead of native <select>
+    await waitFor(() => {
+      expect(container.querySelector('header')).not.toBeNull();
+    });
+
     const header = container.querySelector('header')!;
     expect(header.querySelector('select')).toBeNull();
 
@@ -279,15 +329,13 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('listbox', { name: /Trading Accounts/i })).toBeNull();
 
-    // Navigating to Sign In opens standalone /login page with no Header, KillZoneBar, or footer
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with Google or Email/i }));
+    // Navigating to account profile opens standalone /login page with Return to Terminal available
+    fireEvent.click(screen.getByRole('button', { name: /Account profile/i }));
     await waitFor(() => {
       expect(window.location.pathname).toBe('/login');
-      expect(screen.getByRole('heading', { name: /Cloud Sign In/i })).toBeDefined();
+      expect(screen.getByRole('heading', { name: /Cloud Account Active/i })).toBeDefined();
     });
     expect(container.querySelector('header')).toBeNull();
-    expect(container.querySelector('footer')).toBeNull();
-    expect(screen.queryByLabelText(/Session status:/i)).toBeNull();
 
     // Return to Terminal restores app shell and / URL
     fireEvent.click(screen.getByRole('button', { name: /Return to Terminal/i }));
@@ -295,5 +343,13 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
       expect(window.location.pathname).toBe('/');
       expect(container.querySelector('header')).not.toBeNull();
     });
+
+    // Clicking Header Sign Out returns user to /login and locks terminal access
+    fireEvent.click(screen.getByRole('button', { name: /^Sign Out$/i }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/login');
+      expect(screen.getByRole('heading', { name: /Cloud Sign In/i })).toBeDefined();
+    });
+    expect(container.querySelector('header')).toBeNull();
   });
 });

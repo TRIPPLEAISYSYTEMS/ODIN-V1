@@ -71,7 +71,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     isCloudSyncing,
     syncLocalTradesToSupabase,
     trades,
-    saveIntegrationSecret,
+    signOutUser,
     setActiveTab,
     isPasswordRecovery,
     clearPasswordRecovery,
@@ -118,13 +118,9 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [popupAuthFallbackUrl, setPopupAuthFallbackUrl] = useState<string | null>(null);
 
-  const [setupUrl, setSetupUrl] = useState('');
-  const [setupAnonKey, setSetupAnonKey] = useState('');
-  const [isSavingSetup, setIsSavingSetup] = useState(false);
   const [showSetupGuide, setShowSetupGuide] = useState(variant === 'page');
   const [copiedCallback, setCopiedCallback] = useState(false);
 
-  const setupUrlInputRef = useRef<HTMLInputElement | null>(null);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const messageHandlerRef = useRef<((event: MessageEvent) => void) | null>(null);
@@ -194,15 +190,6 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     if (authErrorMessage) clearAuthErrorMessage();
   };
 
-  const focusSupabaseSetup = () => {
-    if (setupUrlInputRef.current) {
-      try {
-        setupUrlInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } catch {}
-      setupUrlInputRef.current.focus();
-    }
-  };
-
   const notifyComplete = (delayMs = 900) => {
     if (!onAuthComplete) return;
     setTimeout(() => {
@@ -219,52 +206,13 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     } catch {}
   };
 
-  const handleQuickConnectSupabase = async (e: React.FormEvent) => {
-    e.preventDefault();
-    clearFeedback();
-    const cleanUrl = setupUrl.trim().replace(/\/+$/, '');
-    const cleanKey = setupAnonKey.trim();
-    if (!cleanUrl.startsWith('https://')) {
-      setErrorMessage('Supabase Project URL must start with https://');
-      return;
-    }
-    if (!cleanKey) {
-      setErrorMessage('Supabase public anon key is required.');
-      return;
-    }
-    setIsSavingSetup(true);
-    try {
-      const res = await saveIntegrationSecret('supabase_override', {
-        url: cleanUrl,
-        anonKey: cleanKey,
-      });
-      if (!res.ok) {
-        setErrorMessage(res.error || 'Failed to save Supabase credentials.');
-        return;
-      }
-      if (typeof (supabaseMod as Record<string, any>).reinitializeSupabase === 'function') {
-        await (supabaseMod as Record<string, any>).reinitializeSupabase({
-          url: cleanUrl,
-          anonKey: cleanKey,
-        });
-      }
-      setSetupAnonKey('');
-      setSuccessMessage('Supabase project connected. Sign in with Google or Email below.');
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to connect Supabase project.');
-    } finally {
-      setIsSavingSetup(false);
-    }
-  };
-
   const handleGoogleSignIn = async () => {
     clearFeedback();
 
     if (!isSupabaseConfigured || !supabase) {
       setErrorMessage(
-        'Enter your Supabase Project URL and public anon key above first to enable Google sign-in.'
+        'Cloud authentication is not active yet. Configure SUPABASE_URL and SUPABASE_ANON_KEY in your app environment secrets to enable Google sign-in.'
       );
-      focusSupabaseSetup();
       return;
     }
 
@@ -428,8 +376,9 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     clearFeedback();
 
     if (!isSupabaseConfigured || !supabase) {
-      setErrorMessage('Enter your Supabase Project URL and public anon key above first.');
-      focusSupabaseSetup();
+      setErrorMessage(
+        'Cloud authentication is not active yet. Configure SUPABASE_URL and SUPABASE_ANON_KEY in your app environment secrets to sign in.'
+      );
       return;
     }
 
@@ -583,14 +532,17 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   };
 
   const handleSignOut = async () => {
-    if (!supabase) return;
     setIsLoading(true);
     clearFeedback();
     try {
-      await supabase.auth.signOut();
-      setSuccessMessage('Signed out. Reverted to local browser storage.');
+      if (typeof signOutUser === 'function') {
+        await signOutUser();
+      } else if (supabase) {
+        await supabase.auth.signOut();
+      }
+      setSuccessMessage('Signed out.');
       if (variant === 'modal') {
-        notifyComplete(900);
+        notifyComplete(500);
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Error signing out');
@@ -605,13 +557,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     setSyncStatusMsg(`Synchronized ${count} trade(s) to Supabase PostgreSQL.`);
   };
 
-  const handleOpenSettings = () => {
-    if (onNavigateSettings) {
-      onNavigateSettings();
-    } else {
-      setActiveTab('settings');
-    }
-  };
+  void onNavigateSettings;
 
   const handleOpenLegal = (tab: 'privacy' | 'terms' | 'legal' | 'unsubscribe') => {
     if (onNavigateLegal) {
@@ -890,56 +836,18 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
         /* Signed-Out Login / Signup View */
         <div className="space-y-4">
           {!isSupabaseConfigured && (
-            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <div className="font-semibold text-amber-200">Connect Supabase Project</div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    Enter your Supabase Project URL and public anon key below, or configure{' '}
-                    <code className="text-amber-300 font-mono">SUPABASE_URL</code> &amp;{' '}
-                    <code className="text-amber-300 font-mono">SUPABASE_ANON_KEY</code> on the server.
-                  </p>
-                </div>
+            <div
+              role="status"
+              className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="font-semibold text-amber-200">App-Native Cloud Authentication Pending</div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Add <code className="text-amber-300 font-mono">SUPABASE_URL</code> and{' '}
+                  <code className="text-amber-300 font-mono">SUPABASE_ANON_KEY</code> to your application environment secrets to activate Google and Email login.
+                </p>
               </div>
-
-              <form onSubmit={handleQuickConnectSupabase} className="space-y-2.5">
-                <input
-                  ref={setupUrlInputRef}
-                  type="url"
-                  required
-                  value={setupUrl}
-                  onChange={(e) => setSetupUrl(e.target.value)}
-                  placeholder="https://your-project-ref.supabase.co"
-                  aria-label="Supabase Project URL"
-                  className="w-full px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
-                />
-                <input
-                  type="password"
-                  required
-                  value={setupAnonKey}
-                  onChange={(e) => setSetupAnonKey(e.target.value)}
-                  placeholder="Supabase public anon key"
-                  aria-label="Supabase Anon Key"
-                  className="w-full px-3 py-2.5 min-h-[42px] sm:min-h-0 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="submit"
-                    disabled={isSavingSetup}
-                    className="flex-1 min-w-[140px] py-2.5 sm:py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    {isSavingSetup ? 'Connecting...' : 'Connect Supabase'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenSettings}
-                    className="py-2.5 sm:py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Integrations
-                  </button>
-                </div>
-              </form>
             </div>
           )}
 

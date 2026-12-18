@@ -14,6 +14,7 @@ import { GoldenConstellationCanvas } from './components/GoldenConstellationCanva
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ConsentBanner } from './components/ConsentBanner';
+import { ArrowLeft } from 'lucide-react';
 import { ODIN_SIGIL_IMAGE_PATH } from './components/OdinSigil';
 import { formatPriceByPair } from './lib/tradeTracker';
 import type { LegalDocTab } from './components/LegalDocumentView';
@@ -43,6 +44,8 @@ const AppContent: React.FC = () => {
   const {
     activeTab,
     setActiveTab,
+    user,
+    isAuthChecking,
     isAuthModalOpen,
     closeAuthModal,
     settings,
@@ -55,18 +58,9 @@ const AppContent: React.FC = () => {
   } = useTrading();
   const { openPreferences } = useConsent();
 
-  const themeBg =
-    settings.theme === 'obsidian-amber'
-      ? 'bg-[#020408]'
-      : settings.theme === 'cyber-gold'
-      ? 'bg-[#0a0d18]'
-      : settings.theme === 'titanium-slate'
-      ? 'bg-[#0f172a]'
-      : 'bg-black';
-
   const backgroundBackdrop = (
     <>
-      {settings.showConstellations && <GoldenConstellationCanvas />}
+      {settings.showConstellations && <GoldenConstellationCanvas theme={settings.theme} />}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
@@ -86,11 +80,58 @@ const AppContent: React.FC = () => {
 
   const isLegalTab = (LEGAL_TABS as readonly string[]).includes(activeTab);
 
-  if (activeTab === 'login') {
+  if (isAuthChecking && !isLegalTab) {
     return (
-      <div
-        className={`relative min-h-[100dvh] ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300`}
-      >
+      <div className="relative min-h-[100dvh] bg-[var(--odin-bg,#03050a)] text-slate-100 flex flex-col font-sans overflow-x-clip transition-colors duration-300">
+        {backgroundBackdrop}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="relative z-10 flex-1 w-full flex flex-col items-center justify-center px-4 py-10 focus:outline-none"
+        >
+          <div className="glass-tile rounded-3xl px-6 py-5 border border-white/15 flex items-center gap-3 text-amber-300 font-mono text-xs animate-pulse">
+            <span>Restoring ODIN Session...</span>
+          </div>
+        </main>
+        <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
+      </div>
+    );
+  }
+
+  if (!user && isLegalTab) {
+    return (
+      <div className="relative min-h-[100dvh] bg-[var(--odin-bg,#03050a)] text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300">
+        {backgroundBackdrop}
+        <div className="relative z-10 border-b border-white/10 odin-header-surface backdrop-blur-xl px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('login')}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+            <span>Back to Sign In</span>
+          </button>
+          <span className="text-xs font-mono uppercase tracking-[0.2em] text-amber-300 font-bold">
+            ODIN Compliance
+          </span>
+        </div>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="relative z-10 flex-1 max-w-[1100px] w-full mx-auto px-3 sm:px-6 pt-6 pb-24 min-w-0 focus:outline-none"
+        >
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <LegalDocumentView activeDoc={activeTab as LegalDocTab} />
+          </Suspense>
+        </main>
+        <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
+      </div>
+    );
+  }
+
+  if (!user || activeTab === 'login') {
+    return (
+      <div className="relative min-h-[100dvh] bg-[var(--odin-bg,#03050a)] text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[120] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-amber-400 focus:text-slate-950 focus:font-bold focus:text-xs"
@@ -113,9 +154,7 @@ const AppContent: React.FC = () => {
   }
 
   return (
-    <div
-      className={`relative min-h-[100dvh] ${themeBg} text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300`}
-    >
+    <div className="relative min-h-[100dvh] bg-[var(--odin-bg,#03050a)] text-slate-100 flex flex-col font-sans selection:bg-amber-500/20 selection:text-amber-300 overflow-x-clip transition-colors duration-300">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[120] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-amber-400 focus:text-slate-950 focus:font-bold focus:text-xs"
@@ -227,7 +266,7 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      <footer className="mt-auto border-t border-white/15 bg-black/40 backdrop-blur-2xl px-3 sm:px-6 py-4 text-xs text-slate-300 space-y-2.5">
+      <footer className="mt-auto border-t border-white/15 odin-header-surface backdrop-blur-2xl px-3 sm:px-6 py-4 text-xs text-slate-300 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>

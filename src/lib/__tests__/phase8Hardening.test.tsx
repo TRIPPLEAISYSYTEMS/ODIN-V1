@@ -5,6 +5,49 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+const { p8SupabaseState } = vi.hoisted(() => ({
+  p8SupabaseState: {
+    configured: false,
+    session: null as any,
+  },
+}));
+
+vi.mock('../supabase', () => ({
+  get isSupabaseConfigured() {
+    return p8SupabaseState.configured;
+  },
+  get supabase() {
+    return p8SupabaseState.configured
+      ? {
+          auth: {
+            getSession: vi.fn(async () => ({ data: { session: p8SupabaseState.session } })),
+            onAuthStateChange: vi.fn(() => ({
+              data: { subscription: { unsubscribe: vi.fn() } },
+            })),
+            signOut: vi.fn(async () => ({ error: null })),
+          },
+          from: vi.fn(() => ({
+            select: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                order: vi.fn(async () => ({ data: [], error: null })),
+                single: vi.fn(async () => ({ data: null, error: { code: 'PGRST116' } })),
+              })),
+            })),
+            upsert: vi.fn(async () => ({ error: null })),
+          })),
+        }
+      : null;
+  },
+  getAuthCallbackUrl: () => 'https://example.com/',
+  getOAuthCallbackUrl: () => 'https://example.com/auth-callback.html',
+  isEmbeddedIframe: () => false,
+  initSupabaseRuntime: vi.fn(async () => ({
+    configured: p8SupabaseState.configured,
+    url: p8SupabaseState.configured ? 'https://proj.supabase.co' : '',
+  })),
+  subscribeSupabaseConfig: vi.fn(() => () => {}),
+}));
+
 import { TradingProvider, useTrading } from '../../context/TradingContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ResolvedMediaImage, ResolvedMediaLink } from '../../components/MediaElements';
@@ -600,61 +643,73 @@ describe('Phase 8 Hardening, BYO Settings Keys, Media Offloading & Coverage Thre
       const onCloseSettings = vi.fn();
       const onCloseAcc = vi.fn();
 
-      render(
-        <TradingProvider>
-          <Header />
-          <SettingsModal isOpen={true} onClose={onCloseSettings} />
-          <AccountCustomizerModal isOpen={true} onClose={onCloseAcc} />
-          <CashFlowModal />
-          <AddPairModal />
-          <ConfirmDialog
-            isOpen={true}
-            title="Test Dialog"
-            message="Confirm action?"
-            variant="warning"
-            onConfirm={vi.fn()}
-            onCancel={vi.fn()}
-          />
-          <ImportBackupModal
-            file={new File(['{}'], 'backup.json', { type: 'application/json' })}
-            preview={{
-              validTrades: [],
-              newTrades: [],
-              duplicateTrades: [],
-              errors: [],
-              counts: { totalRows: 1, newCount: 1, duplicateCount: 0, invalidCount: 0 },
-            }}
-            existingCount={0}
-            onConfirm={vi.fn()}
-            onClose={vi.fn()}
-          />
-        </TradingProvider>
-      );
+      p8SupabaseState.configured = true;
+      p8SupabaseState.session = {
+        access_token: 'p8-jwt',
+        user: { id: 'p8-user-1', email: 'p8@odin.trade' },
+      };
 
-      const dialogs = screen.getAllByRole('dialog');
-      expect(dialogs.length).toBeGreaterThanOrEqual(3);
-      for (const dlg of dialogs) {
-        expect(dlg.getAttribute('aria-modal')).toBe('true');
+      try {
+        render(
+          <TradingProvider>
+            <Header />
+            <SettingsModal isOpen={true} onClose={onCloseSettings} />
+            <AccountCustomizerModal isOpen={true} onClose={onCloseAcc} />
+            <CashFlowModal />
+            <AddPairModal />
+            <ConfirmDialog
+              isOpen={true}
+              title="Test Dialog"
+              message="Confirm action?"
+              variant="warning"
+              onConfirm={vi.fn()}
+              onCancel={vi.fn()}
+            />
+            <ImportBackupModal
+              file={new File(['{}'], 'backup.json', { type: 'application/json' })}
+              preview={{
+                validTrades: [],
+                newTrades: [],
+                duplicateTrades: [],
+                errors: [],
+                counts: { totalRows: 1, newCount: 1, duplicateCount: 0, invalidCount: 0 },
+              }}
+              existingCount={0}
+              onConfirm={vi.fn()}
+              onClose={vi.fn()}
+            />
+          </TradingProvider>
+        );
+
+        const dialogs = screen.getAllByRole('dialog');
+        expect(dialogs.length).toBeGreaterThanOrEqual(3);
+        for (const dlg of dialogs) {
+          expect(dlg.getAttribute('aria-modal')).toBe('true');
+        }
+
+        // Header sets aria-current="page" on active navigation button
+        await waitFor(() => {
+          expect(document.querySelector('[aria-current="page"]')).not.toBeNull();
+        });
+
+        // Mobile expand downward nav toggle works and Charts tab activates cleanly
+        const expandBtn = screen.getByRole('button', { name: /Expand all navigation pages/i });
+        expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+        fireEvent.click(expandBtn);
+        expect(expandBtn.getAttribute('aria-expanded')).toBe('true');
+
+        const chartsBtn = screen.getByRole('button', { name: /Live 16 Grid Charts/i });
+        fireEvent.click(chartsBtn);
+        expect(chartsBtn.getAttribute('aria-current')).toBe('page');
+
+        // Escape closes modals listening to Escape
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(onCloseSettings).toHaveBeenCalled();
+        expect(onCloseAcc).toHaveBeenCalled();
+      } finally {
+        p8SupabaseState.configured = false;
+        p8SupabaseState.session = null;
       }
-
-      // Header sets aria-current="page" on active navigation button
-      const currentTab = document.querySelector('[aria-current="page"]');
-      expect(currentTab).not.toBeNull();
-
-      // Mobile expand downward nav toggle works and Charts tab activates cleanly
-      const expandBtn = screen.getByRole('button', { name: /Expand all navigation pages/i });
-      expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
-      fireEvent.click(expandBtn);
-      expect(expandBtn.getAttribute('aria-expanded')).toBe('true');
-
-      const chartsBtn = screen.getByRole('button', { name: /Live 16 Grid Charts/i });
-      fireEvent.click(chartsBtn);
-      expect(chartsBtn.getAttribute('aria-current')).toBe('page');
-
-      // Escape closes modals listening to Escape
-      fireEvent.keyDown(window, { key: 'Escape' });
-      expect(onCloseSettings).toHaveBeenCalled();
-      expect(onCloseAcc).toHaveBeenCalled();
     });
   });
 
@@ -1678,46 +1733,57 @@ describe('Phase 8 Hardening, BYO Settings Keys, Media Offloading & Coverage Thre
         );
       }
 
-      render(<App />);
-      expect(screen.getByRole('button', { name: /Live 16 Grid Charts/i })).toBeDefined();
-      fireEvent.click(screen.getByRole('button', { name: /Live 16 Grid Charts/i }));
-      await waitFor(() => expect(screen.getByText(/LIVE MARKET FEED/i)).toBeDefined());
-      fireEvent.click(screen.getByRole('button', { name: /Analytics & Strategy Edge/i }));
-      fireEvent.click(screen.getByRole('button', { name: /Trade Executions Journal/i }));
-      fireEvent.click(screen.getByRole('button', { name: /Rules & Risk Discipline Hub/i }));
-      fireEvent.click(screen.getByRole('button', { name: /System & Playbook Settings/i }));
+      p8SupabaseState.configured = true;
+      p8SupabaseState.session = {
+        access_token: 'p8-jwt',
+        user: { id: 'p8-user-1', email: 'p8@odin.trade' },
+      };
 
-      await waitFor(() => expect(screen.getByRole('button', { name: /Multi-Account/i })).toBeDefined());
+      try {
+        render(<App />);
+        await waitFor(() => expect(screen.getByRole('button', { name: /Live 16 Grid Charts/i })).toBeDefined());
+        fireEvent.click(screen.getByRole('button', { name: /Live 16 Grid Charts/i }));
+        await waitFor(() => expect(screen.getByText(/LIVE MARKET FEED/i)).toBeDefined());
+        fireEvent.click(screen.getByRole('button', { name: /Analytics & Strategy Edge/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Trade Executions Journal/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Rules & Risk Discipline Hub/i }));
+        fireEvent.click(screen.getByRole('button', { name: /System & Playbook Settings/i }));
 
-      // Exercise SettingsPanel tabs
-      for (const tabName of [
-        /Multi-Account/i,
-        /^Strategies$/i,
-        /Theme & Glow/i,
-        /Sessions & Rollover/i,
-        /Currency Pairs/i,
-        /Risk Rules/i,
-        /Cloud Sync/i,
-        /Data & Backup/i,
-      ]) {
-        const btn = screen.getAllByRole('button', { name: tabName })[0];
-        if (btn) fireEvent.click(btn);
+        await waitFor(() => expect(screen.getByRole('button', { name: /Multi-Account/i })).toBeDefined());
+
+        // Exercise SettingsPanel tabs
+        for (const tabName of [
+          /Multi-Account/i,
+          /^Strategies$/i,
+          /Theme & Glow/i,
+          /Sessions & Rollover/i,
+          /Currency Pairs/i,
+          /Risk Rules/i,
+          /Cloud Sync/i,
+          /Data & Backup/i,
+        ]) {
+          const btn = screen.getAllByRole('button', { name: tabName })[0];
+          if (btn) fireEvent.click(btn);
+        }
+
+        cleanup();
+        installMemoryIndexedDB();
+
+        render(
+          <TradingProvider>
+            <StrategyBuilderModal />
+            <SupabaseAuthModal isOpen={true} onClose={vi.fn()} />
+            <PairManager onClose={vi.fn()} />
+            <EditInstrumentModal instrument={DEFAULT_INSTRUMENTS[0]} onClose={vi.fn()} />
+            <ScreenshotModal />
+          </TradingProvider>
+        );
+
+        expect(screen.getAllByRole('dialog').length).toBeGreaterThanOrEqual(1);
+      } finally {
+        p8SupabaseState.configured = false;
+        p8SupabaseState.session = null;
       }
-
-      cleanup();
-      installMemoryIndexedDB();
-
-      render(
-        <TradingProvider>
-          <StrategyBuilderModal />
-          <SupabaseAuthModal isOpen={true} onClose={vi.fn()} />
-          <PairManager onClose={vi.fn()} />
-          <EditInstrumentModal instrument={DEFAULT_INSTRUMENTS[0]} onClose={vi.fn()} />
-          <ScreenshotModal />
-        </TradingProvider>
-      );
-
-      expect(screen.getAllByRole('dialog').length).toBeGreaterThanOrEqual(1);
     });
 
     it('renders ErrorBoundary fallback on uncaught render error and resets cleanly', () => {
