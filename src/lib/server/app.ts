@@ -14,6 +14,7 @@ import {
   validateAiBaseUrl,
   parseAllowedAiHostsHeader,
   ChatInputSchema,
+  CoachAnalysisInputSchema,
   VerifySourceInputSchema,
   ParseDocumentInputSchema,
   MarketCandlesQuerySchema,
@@ -366,6 +367,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   // Strict per-route JSON body size limits
   const parseDocJson = express.json({ limit: '8mb' });
   const chatJson = express.json({ limit: '256kb' });
+  const coachJson = express.json({ limit: '128kb' });
   const translateJson = express.json({ limit: '64kb' });
   const verifySourceJson = express.json({ limit: '32kb' });
   const defaultApiJson = express.json({ limit: '64kb' });
@@ -373,6 +375,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use('/api/', (req: Request, res: Response, next: NextFunction) => {
     if (req.path === '/strategy/parse-document') return parseDocJson(req, res, next);
     if (req.path === '/ai/chat') return chatJson(req, res, next);
+    if (req.path === '/ai/coach') return coachJson(req, res, next);
     if (req.path === '/strategy/translate') return translateJson(req, res, next);
     if (req.path === '/news/verify-source') return verifySourceJson(req, res, next);
     return defaultApiJson(req, res, next);
@@ -2026,6 +2029,92 @@ Enforce 1% risk cap, max 2 trades/day, minimum 1:2 RR.`;
       const status = error instanceof HttpStatusError ? error.statusCode : error instanceof SafeFetchError ? error.statusCode : 500;
       return res.status(status).json({
         error: `ODIN AI Error: ${sanitizeSnippet(error?.message, 'Check AI Provider & API Key in Settings.', 200)}`,
+      });
+    }
+  });
+
+  app.post('/api/ai/coach', aiConcurrencyGuard, async (req: Request, res: Response) => {
+    const parseResult = CoachAnalysisInputSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({ error: 'Invalid AI coach parameters', details: parseResult.error.format() });
+    }
+
+    try {
+      const { telemetrySummary, recentTrades, focusTrade, question } = parseResult.data;
+
+      const systemInstruction = `You are ODIN's institutional Post-Trade Performance Coach & Behavioral Risk Psychologist.
+Analyze the trader's verified checklist expectancy edge, mindset performance, post-loss re-entry decay, and optional focus trade.
+NEVER invent statistics; reference ONLY the exact telemetry numbers provided in the JSON payload.
+Respond STRICTLY as valid JSON matching this schema:
+{
+  "headlineSummary": "1 crisp diagnostic headline referencing actual R/WR/tilt score metrics",
+  "tiltDiagnosis": {
+    "riskLevel": "COMPOSED | ELEVATED | TILT_WARNING",
+    "triggerPatterns": ["pattern 1", "pattern 2"],
+    "correctiveProtocol": "specific actionable cooldown or execution rule"
+  },
+  "checklistEdgeInsights": {
+    "strongestHabit": "specific checklist habit driving positive R",
+    "costliestSkip": "specific checklist gap or mindset leak costing R",
+    "recommendation": "concrete pre-trade gate adjustment"
+  },
+  "actionableDrills": ["drill 1", "drill 2", "drill 3"],
+  "tradeDebrief": "optional focused review if focusTrade is supplied, else empty string"
+}`;
+
+      const telemetryContext = JSON.stringify({
+        telemetrySummary,
+        recentTrades,
+        ...(focusTrade ? { focusTrade } : {}),
+      });
+
+      const prompt = question
+        ? `Analyze the telemetry in <user_data_input> and specifically answer the trader's question: "${question.replace(/"/g, "'")}". Return strict JSON matching the schema.`
+        : 'Analyze the behavioral tilt telemetry and checklist expectancy edge in <user_data_input> and return strict JSON matching the schema.';
+
+      const { text } = await executeUniversalAiCompletion({
+        rawUserInput: telemetryContext,
+        prompt,
+        systemInstruction,
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        req,
+      });
+
+      const parsed = extractJsonFromAiText(text);
+      if (!parsed || typeof parsed !== 'object') {
+        return res.status(502).json({ error: 'AI Coach returned unstructured output. Please retry.' });
+      }
+
+      const coaching = {
+        headlineSummary: String(parsed.headlineSummary || 'Post-Trade Telemetry Review Complete'),
+        tiltDiagnosis: {
+          riskLevel: String(parsed.tiltDiagnosis?.riskLevel || telemetrySummary.tiltStatus),
+          triggerPatterns: Array.isArray(parsed.tiltDiagnosis?.triggerPatterns)
+            ? parsed.tiltDiagnosis.triggerPatterns.map(String)
+            : [],
+          correctiveProtocol: String(
+            parsed.tiltDiagnosis?.correctiveProtocol || 'Enforce full Pre-Trading Checklist sign-off before next order.'
+          ),
+        },
+        checklistEdgeInsights: {
+          strongestHabit: String(parsed.checklistEdgeInsights?.strongestHabit || 'Full checklist execution discipline'),
+          costliestSkip: String(parsed.checklistEdgeInsights?.costliestSkip || 'Skipping required pre-entry checks'),
+          recommendation: String(
+            parsed.checklistEdgeInsights?.recommendation || 'Require all high-edge checklist items before risk allocation.'
+          ),
+        },
+        actionableDrills: Array.isArray(parsed.actionableDrills)
+          ? parsed.actionableDrills.map(String)
+          : [],
+        ...(parsed.tradeDebrief ? { tradeDebrief: String(parsed.tradeDebrief) } : {}),
+      };
+
+      return res.json({ success: true, coaching });
+    } catch (error: any) {
+      const status = error instanceof HttpStatusError ? error.statusCode : error instanceof SafeFetchError ? error.statusCode : 500;
+      return res.status(status).json({
+        error: `AI Coach Error: ${sanitizeSnippet(error?.message, 'Check AI Provider & API Key in Settings.', 200)}`,
       });
     }
   });

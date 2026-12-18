@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   List,
   ShieldCheck,
+  Brain,
 } from 'lucide-react';
 import { ImportBackupModal } from './ImportBackupModal';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -36,6 +37,7 @@ export const JournalView: React.FC = () => {
     activeAccount,
     settings,
     metrics,
+    openCoachForTrade,
   } = useTrading();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -448,6 +450,17 @@ export const JournalView: React.FC = () => {
 
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        {t.status !== 'OPEN' && typeof openCoachForTrade === 'function' && (
+                          <button
+                            type="button"
+                            aria-label={`AI Coach debrief for ${t.pair} (${t.date})`}
+                            onClick={() => openCoachForTrade(t.id)}
+                            className="p-1 text-amber-300 hover:text-amber-200 rounded hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+                            title="AI Post-Trade Coach Debrief"
+                          >
+                            <Brain className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           aria-label={`Edit trade ${t.pair} (${t.date})`}
@@ -634,11 +647,27 @@ export const JournalView: React.FC = () => {
                 )}
               </div>
 
-              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400 font-mono">
+              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono">
                 <span>P&L: <strong className={t.pnlUSD && t.pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                   {t.pnlUSD && t.pnlUSD >= 0 ? `+$${t.pnlUSD}` : `-$${Math.abs(t.pnlUSD || 0)}`}
                 </strong></span>
-                <span className="text-slate-400">{t.mindset}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-400">{t.mindset}</span>
+                  {t.status !== 'OPEN' && typeof openCoachForTrade === 'function' && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCoachForTrade(t.id);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] text-amber-300 font-bold cursor-pointer"
+                      title="Open AI Post-Trade Coach"
+                    >
+                      <Brain className="w-3 h-3" />
+                      <span>Coach</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}

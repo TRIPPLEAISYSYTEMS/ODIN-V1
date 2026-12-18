@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTrading } from '../context/TradingContext';
+import type { NotificationCategory, OdinNotification } from '../types/trade';
 import {
   PlusCircle,
   ShieldAlert,
@@ -19,6 +20,14 @@ import {
   Check,
   Wallet,
   ScanSearch,
+  Bell,
+  Search,
+  CheckCheck,
+  X,
+  Trash2,
+  AlertTriangle,
+  Info,
+  CheckCircle2,
 } from 'lucide-react';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -40,14 +49,84 @@ export const Header: React.FC = () => {
     activeAccount,
     switchAccount,
     openSettingsSection,
+    notifications = [],
+    unreadNotificationsCount = 0,
+    markNotificationRead,
+    markAllNotificationsRead,
+    dismissNotification,
+    clearAllNotifications,
+    openCoachForTrade,
   } = useTrading();
 
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
   const [isNavExpanded, setIsNavExpanded] = useState(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'ALL' | 'TRADE' | 'RISK' | 'SESSION_NEWS' | 'COACH'>('ALL');
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
   const accountListboxRef = useRef<HTMLDivElement | null>(null);
+  const notifMenuRef = useRef<HTMLDivElement | null>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!isNotificationsOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (notifMenuRef.current && !notifMenuRef.current.contains(e.target as Node)) {
+        setIsNotificationsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsNotificationsOpen(false);
+        window.requestAnimationFrame(() => notifTriggerRef.current?.focus());
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isNotificationsOpen]);
+
+  const hasCriticalUnread = useMemo(
+    () => notifications.some((n) => !n.read && n.severity === 'critical'),
+    [notifications]
+  );
+
+  const filteredNotifications = useMemo(() => {
+    return notifications.filter((n) => {
+      if (notifFilter === 'ALL') return true;
+      if (notifFilter === 'TRADE') return n.category === 'TRADE' || n.category === 'PRICE_ALERT';
+      if (notifFilter === 'RISK') return n.category === 'RISK';
+      if (notifFilter === 'SESSION_NEWS') return n.category === 'SESSION' || n.category === 'NEWS';
+      if (notifFilter === 'COACH') return n.category === 'COACH';
+      return true;
+    });
+  }, [notifications, notifFilter]);
+
+  const handleNotificationAction = (n: OdinNotification) => {
+    markNotificationRead?.(n.id);
+    setIsNotificationsOpen(false);
+    if (n.actionTradeId && typeof openCoachForTrade === 'function') {
+      openCoachForTrade(n.actionTradeId);
+      return;
+    }
+    if (n.actionSettingsSection && typeof openSettingsSection === 'function') {
+      openSettingsSection(n.actionSettingsSection);
+      return;
+    }
+    if (n.actionTab) {
+      setActiveTab(n.actionTab);
+    }
+  };
+
+  const formatCategoryBadge = (cat: NotificationCategory) => {
+    if (cat === 'PRICE_ALERT') return 'PRICE ALERT';
+    return cat;
+  };
 
   useEffect(() => {
     if (!isAccountMenuOpen) return;
@@ -162,14 +241,239 @@ export const Header: React.FC = () => {
             )}
           </button>
 
-          {/* Slot 2: Distributed Right Actions (Auth, + Trade, Logo Menu Toggle on < xl) */}
-          <div className="contents xl:order-4 xl:flex xl:items-center xl:gap-2.5 xl:shrink-0">
+          {/* Slot 2: Distributed Right Actions (Quick Jump, Notifications, Auth, + Trade, Logo Menu Toggle on < xl) */}
+          <div className="contents xl:order-4 xl:flex xl:items-center xl:gap-2 xl:shrink-0">
             {metrics.isDailyLossCapTripped && (
               <div className="hidden lg:flex items-center gap-1 px-2.5 py-1 bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-xl text-xs font-semibold whitespace-nowrap">
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 <span className="font-mono text-[10px]">CAP TRIP</span>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('odin:open-command-palette'));
+                }
+              }}
+              aria-label="Quick Jump Command Palette (Ctrl+K)"
+              title="Quick Jump & Actions (Ctrl+K / Cmd+K)"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-slate-300 hover:text-amber-300 border border-white/10 hover:border-amber-400/40 transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <Search className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <span className="hidden 2xl:inline font-mono text-[10px] text-slate-400">⌘K</span>
+            </button>
+
+            <div ref={notifMenuRef} className="relative shrink-0">
+              <button
+                ref={notifTriggerRef}
+                type="button"
+                onClick={() => setIsNotificationsOpen((prev) => !prev)}
+                aria-label={`Notifications (${unreadNotificationsCount} unread)`}
+                aria-expanded={isNotificationsOpen}
+                aria-haspopup="dialog"
+                title="ODIN Notification Center"
+                className={`relative flex items-center justify-center min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] px-2.5 py-1.5 rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  hasCriticalUnread
+                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-300 shadow-[0_0_14px_rgba(244,63,94,0.3)]'
+                    : isNotificationsOpen
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                    : 'bg-white/[0.04] hover:bg-amber-500/15 border-white/10 hover:border-amber-400/40 text-slate-300 hover:text-amber-300'
+                }`}
+              >
+                <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {unreadNotificationsCount > 0 && (
+                  <span
+                    data-testid="notification-unread-badge"
+                    className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-black flex items-center justify-center tabular-nums shadow-md ${
+                      hasCriticalUnread ? 'bg-rose-500 text-white' : 'bg-amber-400 text-slate-950'
+                    }`}
+                  >
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              {isNotificationsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Notification Center"
+                  className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:top-full sm:right-0 sm:mt-2 sm:w-96 z-50 rounded-2xl bg-[#090d16]/95 backdrop-blur-2xl border border-amber-400/35 shadow-[0_24px_60px_rgba(0,0,0,0.92)] p-3 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+                    <div className="flex items-center gap-2">
+                      <Bell className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                      <span className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+                        Notifications
+                      </span>
+                      {unreadNotificationsCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-mono font-bold tabular-nums">
+                          {unreadNotificationsCount} new
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {unreadNotificationsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => markAllNotificationsRead?.()}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[10px] font-mono text-slate-200 cursor-pointer"
+                          title="Mark all notifications as read"
+                        >
+                          <CheckCheck className="w-3 h-3 text-emerald-400" />
+                          <span>Read All</span>
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => clearAllNotifications?.()}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-[10px] font-mono text-slate-300 hover:text-rose-300 cursor-pointer"
+                          title="Clear all notifications"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Close notifications"
+                        onClick={() => setIsNotificationsOpen(false)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Category Filter Strip */}
+                  <div className="flex items-center gap-1 overflow-x-auto scroll-strip pb-0.5">
+                    {(
+                      [
+                        { id: 'ALL', label: 'All' },
+                        { id: 'TRADE', label: 'Trades' },
+                        { id: 'RISK', label: 'Risk' },
+                        { id: 'SESSION_NEWS', label: 'Session/News' },
+                        { id: 'COACH', label: 'Coach' },
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setNotifFilter(cat.id)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                          notifFilter === cat.id
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-white/[0.05] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Notification Items */}
+                  <div className="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
+                    {filteredNotifications.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400 space-y-1">
+                        <p>No notifications in this category yet.</p>
+                        <p className="text-[11px] text-slate-500">
+                          Trade closes, Kill Zones, News Blackouts, Price Alerts &amp; Tilt warnings appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      filteredNotifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`p-2.5 rounded-xl border transition-colors text-xs space-y-1.5 ${
+                            n.read
+                              ? 'bg-white/[0.02] border-white/10 text-slate-300'
+                              : n.severity === 'critical'
+                              ? 'bg-rose-500/12 border-rose-500/40 text-white'
+                              : n.severity === 'warning'
+                              ? 'bg-amber-500/10 border-amber-500/35 text-white'
+                              : 'bg-white/[0.06] border-amber-400/25 text-white'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {n.severity === 'critical' ? (
+                                <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                              ) : n.severity === 'warning' ? (
+                                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              ) : n.severity === 'success' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              ) : (
+                                <Info className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                              )}
+                              <span className="font-bold truncate">{n.title}</span>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label={`Dismiss notification ${n.title}`}
+                              onClick={() => dismissNotification?.(n.id)}
+                              className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <p className="text-[11px] text-slate-300 leading-snug">{n.message}</p>
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-mono">
+                            <span className="text-slate-400">
+                              {formatCategoryBadge(n.category)} · {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {!n.read && (
+                                <button
+                                  type="button"
+                                  onClick={() => markNotificationRead?.(n.id)}
+                                  className="text-slate-300 hover:text-white cursor-pointer"
+                                >
+                                  Mark read
+                                </button>
+                              )}
+                              {(n.actionTab || n.actionSettingsSection || n.actionTradeId) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleNotificationAction(n)}
+                                  className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-300 font-bold cursor-pointer"
+                                >
+                                  {n.actionLabel || 'Open'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Footer Link to Notification Settings */}
+                  <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNotificationsOpen(false);
+                        if (typeof openSettingsSection === 'function') {
+                          openSettingsSection('notifications');
+                        } else {
+                          setActiveTab('settings');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-300 hover:text-amber-200 cursor-pointer"
+                    >
+                      <Sliders className="w-3 h-3" />
+                      <span>Notification Settings</span>
+                    </button>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {settings.notificationPreferences?.enabled === false ? 'Paused' : 'Active'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <PWAInstallButton />
 
@@ -225,7 +529,7 @@ export const Header: React.FC = () => {
               onClick={() => openCreateTradeModal()}
               disabled={metrics.isDailyLossCapTripped}
               aria-label="Log New Trade Setup"
-              title={metrics.isDailyLossCapTripped ? 'Hard Gate: 3 losses reached today.' : 'Log new setup'}
+              title={metrics.isDailyLossCapTripped ? 'Hard Gate: 3 losses reached today.' : 'Log new setup (Alt+N)'}
               className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 metrics.isDailyLossCapTripped
                   ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'

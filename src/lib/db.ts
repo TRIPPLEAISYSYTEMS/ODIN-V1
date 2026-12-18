@@ -72,6 +72,12 @@ export interface BacktestRunRecord {
   createdAt: number;
 }
 
+export interface AppStateRecord<T = any> {
+  key: string;
+  value: T;
+  updatedAt: number;
+}
+
 interface OdinDBSchema extends DBSchema {
   trades: {
     key: string;
@@ -119,10 +125,14 @@ interface OdinDBSchema extends DBSchema {
     key: string;
     value: any;
   };
+  app_state: {
+    key: string;
+    value: AppStateRecord;
+  };
 }
 
 const DB_NAME = 'odin_trading_db_v2';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 let dbPromise: Promise<IDBPDatabase<OdinDBSchema>> | null = null;
 let dbFactoryRef: unknown = null;
@@ -166,6 +176,11 @@ export function getDB(): Promise<IDBPDatabase<OdinDBSchema>> {
           }
           if (!db.objectStoreNames.contains('paper_trading')) {
             db.createObjectStore('paper_trading', { keyPath: 'id' });
+          }
+        }
+        if (oldVersion < 4) {
+          if (!db.objectStoreNames.contains('app_state')) {
+            db.createObjectStore('app_state', { keyPath: 'key' });
           }
         }
       },
@@ -258,6 +273,15 @@ export async function saveAccountsBatchToIDB(accounts: TradingAccount[]): Promis
   }
 }
 
+export async function deleteAccountFromIDB(id: string): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.delete('accounts', id);
+  } catch (err) {
+    console.error('Failed to delete account from IndexedDB:', err);
+  }
+}
+
 export async function getAllStrategiesFromIDB(): Promise<CustomStrategy[]> {
   try {
     const db = await getDB();
@@ -274,6 +298,15 @@ export async function saveStrategyToIDB(strategy: CustomStrategy): Promise<void>
     await db.put('strategies', strategy);
   } catch (err) {
     console.error('Failed to save strategy to IndexedDB:', err);
+  }
+}
+
+export async function deleteStrategyFromIDB(id: string): Promise<void> {
+  try {
+    const db = await getDB();
+    await db.delete('strategies', id);
+  } catch (err) {
+    console.error('Failed to delete strategy from IndexedDB:', err);
   }
 }
 
@@ -453,6 +486,31 @@ export async function saveCustomScriptToIDB(script: any): Promise<void> {
   }
 }
 
+export async function getAppStateFromIDB<T = any>(key: string): Promise<AppStateRecord<T> | null> {
+  try {
+    const db = await getDB();
+    if (!db.objectStoreNames.contains('app_state')) return null;
+    const res = await db.get('app_state', key);
+    return (res as AppStateRecord<T>) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAppStateToIDB<T = any>(
+  key: string,
+  value: T,
+  updatedAt: number = Date.now()
+): Promise<void> {
+  try {
+    const db = await getDB();
+    if (!db.objectStoreNames.contains('app_state')) return;
+    await db.put('app_state', { key, value, updatedAt });
+  } catch (err) {
+    console.error('Failed to save app state to IndexedDB:', err);
+  }
+}
+
 export async function clearAllLocalDataFromIDB(): Promise<void> {
   try {
     const db = await getDB();
@@ -468,6 +526,7 @@ export async function clearAllLocalDataFromIDB(): Promise<void> {
       | 'chart_layouts'
       | 'custom_scripts'
       | 'paper_trading'
+      | 'app_state'
     > = [
       'trades',
       'accounts',
@@ -480,6 +539,7 @@ export async function clearAllLocalDataFromIDB(): Promise<void> {
       'chart_layouts',
       'custom_scripts',
       'paper_trading',
+      'app_state',
     ];
     for (const storeName of stores) {
       try {

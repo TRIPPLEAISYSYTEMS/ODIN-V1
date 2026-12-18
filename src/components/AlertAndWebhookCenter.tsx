@@ -291,8 +291,38 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
         setAlertNotice(data?.error || `Evaluation error: HTTP ${res.status}`);
         return;
       }
+      const prevTriggeredIds = new Set(alerts.filter((a) => a.isTriggered).map((a) => a.id));
       if (Array.isArray(data.alerts)) {
         setAlerts(data.alerts);
+        if (typeof window !== 'undefined' && data.triggeredCount > 0) {
+          const newlyTriggered = (data.alerts as PriceAlert[]).filter(
+            (a) => a.isTriggered && !prevTriggeredIds.has(a.id)
+          );
+          const toEmit = newlyTriggered.length > 0 ? newlyTriggered : (data.alerts as PriceAlert[]).filter((a) => a.isTriggered).slice(0, data.triggeredCount);
+          toEmit.forEach((alt) => {
+            window.dispatchEvent(
+              new CustomEvent('odin:alert-triggered', {
+                detail: {
+                  symbol: alt.symbol,
+                  title: `Price Alert: ${alt.symbol} (${alt.condition})`,
+                  message: alt.message || `${alt.symbol} crossed target ${alt.targetPrice}.`,
+                  dedupeKey: `price-alert:${alt.id}:${alt.lastTriggeredAt || alt.triggerTime || Date.now()}`,
+                },
+              })
+            );
+          });
+        }
+      } else if (data.triggeredCount > 0 && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('odin:alert-triggered', {
+            detail: {
+              symbol: targetSymbol,
+              title: `Price Alert Triggered (${data.triggeredCount})`,
+              message: `${data.triggeredCount} configured price alert(s) crossed live market feed.`,
+              dedupeKey: `price-alert-batch:${Date.now()}`,
+            },
+          })
+        );
       }
       if (Array.isArray(data.logs) && data.logs.length > 0) {
         setWebhookHistory((prev) => [...data.logs, ...prev]);

@@ -9,6 +9,8 @@ import {
   TradePlanConfig,
   DEFAULT_PRE_TRADING_CHECKLIST,
   PreTradingChecklistItem,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NotificationPreferences,
 } from '../types/trade';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { Instrument } from '../lib/instruments/registry';
@@ -41,6 +43,7 @@ import {
   ClipboardCheck,
   ArrowUp,
   ArrowDown,
+  Bell,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
@@ -108,6 +111,7 @@ export type SettingsTabId =
   | 'pairs'
   | 'risk'
   | 'checklist'
+  | 'notifications'
   | 'supabase'
   | 'data'
   | 'legal';
@@ -153,6 +157,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     requestAccountAndDataDeletion,
     requestedSettingsTab,
     clearRequestedSettingsTab,
+    triggerTestNotification,
   } = useTrading();
 
   const { activeInstruments, archiveInstrument } = useInstruments();
@@ -228,6 +233,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   const [newChecklistLabel, setNewChecklistLabel] = useState('');
   const [newChecklistRequired, setNewChecklistRequired] = useState(true);
 
+  const resolveNotifications = (raw?: NotificationPreferences): NotificationPreferences => ({
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+    ...(raw || {}),
+    categories: {
+      ...DEFAULT_NOTIFICATION_PREFERENCES.categories,
+      ...(raw?.categories || {}),
+    },
+  });
+
+  const [notifPrefsDraft, setNotifPrefsDraft] = useState<NotificationPreferences>(() =>
+    resolveNotifications(settings.notificationPreferences)
+  );
+  const [browserPushPermission, setBrowserPushPermission] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
+
   const [newPairInput, setNewPairInput] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -260,6 +281,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setTradePlanDraft(resolvePlan(settings.tradePlan));
     setChecklistDraft(resolveChecklist(settings.preTradingChecklist));
     setStrictPreTradeDraft(Boolean(settings.strictPreTradeChecklist ?? false));
+    setNotifPrefsDraft(resolveNotifications(settings.notificationPreferences));
   }, [settings]);
 
   useEffect(() => {
@@ -306,6 +328,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       tradePlan: nextTradePlan,
       preTradingChecklist: cleanedChecklist,
       strictPreTradeChecklist: strictPreTradeDraft,
+      notificationPreferences: notifPrefsDraft,
     });
 
     if (commitIntegrationsRef.current) {
@@ -393,6 +416,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     { id: 'pairs', label: 'Currency Pairs', icon: <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'risk', label: 'Risk Rules & Trade Plan', icon: <Shield className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'checklist', label: 'Pre-Trading Checklist', icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'notifications', label: 'Notifications', icon: <Bell className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'supabase', label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'legal', label: 'Legal & Privacy', icon: <Scale className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
@@ -1635,6 +1659,169 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Checklist Item</span>
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'notifications' && (
+          <div className="space-y-5">
+            <section
+              aria-label="Notifications Configuration"
+              className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/35 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-widest text-amber-300">
+                    Real-Time Execution &amp; Risk Alerts
+                  </div>
+                  <h3 className="text-sm font-bold text-white mt-0.5 flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                    <span>Unified Notification Center</span>
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => triggerTestNotification?.()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>Send Test Notification</span>
+                </button>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Control which trading events trigger header alerts, live toast popups, Web Audio sound chimes, and optional OS browser push notifications.
+              </p>
+            </section>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer gap-3">
+                <div>
+                  <span className="font-semibold text-white block">Enable Notifications</span>
+                  <span className="text-[11px] text-slate-400">Master toggle for bell &amp; toast alerts</span>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Enable notifications"
+                  checked={notifPrefsDraft.enabled}
+                  onChange={(e) => {
+                    const next = { ...notifPrefsDraft, enabled: e.target.checked };
+                    setNotifPrefsDraft(next);
+                    if (mode === 'page') updateSettings({ notificationPreferences: next });
+                  }}
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer gap-3">
+                <div>
+                  <span className="font-semibold text-white block">Sound Chimes</span>
+                  <span className="text-[11px] text-slate-400">Play subtle tone on alert delivery</span>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Enable notification sound chimes"
+                  checked={notifPrefsDraft.soundChime}
+                  onChange={(e) => {
+                    const next = { ...notifPrefsDraft, soundChime: e.target.checked };
+                    setNotifPrefsDraft(next);
+                    if (mode === 'page') updateSettings({ notificationPreferences: next });
+                  }}
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer gap-3">
+                <div>
+                  <span className="font-semibold text-white block">Browser Push ({browserPushPermission})</span>
+                  <span className="text-[11px] text-slate-400">Desktop banner when tab is unfocused</span>
+                </div>
+                <input
+                  type="checkbox"
+                  aria-label="Enable browser push notifications"
+                  checked={notifPrefsDraft.browserPush}
+                  onChange={async (e) => {
+                    const checked = e.target.checked;
+                    if (checked && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                      try {
+                        const perm = await Notification.requestPermission();
+                        setBrowserPushPermission(perm);
+                      } catch {}
+                    }
+                    const next = { ...notifPrefsDraft, browserPush: checked };
+                    setNotifPrefsDraft(next);
+                    if (mode === 'page') updateSettings({ notificationPreferences: next });
+                  }}
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-3 text-xs">
+              <div className="font-bold text-white uppercase tracking-wider font-mono text-[11px]">
+                Alert Categories
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      key: 'tradeMilestones',
+                      label: 'Trade Lifecycle & Outcomes',
+                      desc: 'TP/SL/BE hits, +1R/+2R checkpoints & auto-close logs',
+                    },
+                    {
+                      key: 'riskLimits',
+                      label: 'Hard Gates & Prop Drawdown',
+                      desc: 'Daily loss cap warnings, trade cap & prop evaluation breaches',
+                    },
+                    {
+                      key: 'killZone',
+                      label: 'Kill Zone Openings',
+                      desc: 'Alerts when London or New York execution windows go active',
+                    },
+                    {
+                      key: 'newsBlackout',
+                      label: 'High-Impact News Blackouts',
+                      desc: 'Warnings before scheduled NFP/CPI/central bank volatility windows',
+                    },
+                    {
+                      key: 'priceAlerts',
+                      label: 'Price & Chart Alerts',
+                      desc: 'Live price cross & trendline triggers from Alert Center',
+                    },
+                    {
+                      key: 'coachTilt',
+                      label: 'AI Coach Tilt & Checklist Warnings',
+                      desc: 'Immediate alerts on FOMO/Revenge mindset or skipped checklist rules',
+                    },
+                  ] as const
+                ).map((cat) => (
+                  <label
+                    key={cat.key}
+                    className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer"
+                  >
+                    <div>
+                      <span className="font-semibold text-white block">{cat.label}</span>
+                      <span className="text-[11px] text-slate-400">{cat.desc}</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={notifPrefsDraft.categories[cat.key]}
+                      onChange={(e) => {
+                        const next: NotificationPreferences = {
+                          ...notifPrefsDraft,
+                          categories: {
+                            ...notifPrefsDraft.categories,
+                            [cat.key]: e.target.checked,
+                          },
+                        };
+                        setNotifPrefsDraft(next);
+                        if (mode === 'page') updateSettings({ notificationPreferences: next });
+                      }}
+                      className="mt-0.5 w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                    />
+                  </label>
+                ))}
               </div>
             </div>
           </div>

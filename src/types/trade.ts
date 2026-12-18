@@ -458,6 +458,70 @@ export const DEFAULT_PRE_TRADING_CHECKLIST: PreTradingChecklistItem[] = [
   },
 ];
 
+export type NotificationCategory =
+  | 'TRADE'
+  | 'SESSION'
+  | 'NEWS'
+  | 'RISK'
+  | 'PRICE_ALERT'
+  | 'COACH';
+
+export type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
+
+export interface OdinNotification {
+  id: string;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  createdAt: number;
+  read: boolean;
+  dedupeKey?: string;
+  actionLabel?: string;
+  actionTab?:
+    | 'dashboard'
+    | 'charts'
+    | 'screener'
+    | 'analytics'
+    | 'journal'
+    | 'backtest'
+    | 'risk_rules'
+    | 'news_ai'
+    | 'settings';
+  actionSettingsSection?: string;
+  actionTradeId?: string;
+}
+
+export interface NotificationCategoryPreferences {
+  tradeMilestones: boolean;
+  killZone: boolean;
+  newsBlackout: boolean;
+  riskLimits: boolean;
+  priceAlerts: boolean;
+  coachTilt: boolean;
+}
+
+export interface NotificationPreferences {
+  enabled: boolean;
+  browserPush: boolean;
+  soundChime: boolean;
+  categories: NotificationCategoryPreferences;
+}
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  enabled: true,
+  browserPush: false,
+  soundChime: true,
+  categories: {
+    tradeMilestones: true,
+    killZone: true,
+    newsBlackout: true,
+    riskLimits: true,
+    priceAlerts: true,
+    coachTilt: true,
+  },
+};
+
 export interface UserSettings {
   username: string;
   avatar: string; // URL or preset id
@@ -483,6 +547,7 @@ export interface UserSettings {
   tradePlan?: TradePlanConfig;
   preTradingChecklist?: PreTradingChecklistItem[];
   strictPreTradeChecklist?: boolean;
+  notificationPreferences?: NotificationPreferences;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
   calendarConfig?: CalendarFeedConfig;
@@ -517,6 +582,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   tradePlan: DEFAULT_TRADE_PLAN,
   preTradingChecklist: DEFAULT_PRE_TRADING_CHECKLIST,
   strictPreTradeChecklist: false,
+  notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
   aiConfig: {
     provider: 'GEMINI',
     apiKey: '',

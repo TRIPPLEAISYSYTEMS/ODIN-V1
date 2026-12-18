@@ -7,31 +7,84 @@ import {
   deleteInstrumentFromIDB,
 } from '../db';
 
+const STORAGE_KEY_INSTRUMENTS = 'odin_trading_instruments_v1';
+
+function mergeInstrumentsPreservingEdits(stored: Instrument[]): { merged: Instrument[]; addedDefaults: Instrument[] } {
+  const bySymbol = new Map<string, Instrument>();
+  for (const item of stored) {
+    if (item && item.symbol) {
+      bySymbol.set(item.symbol.toUpperCase(), item);
+    }
+  }
+  const addedDefaults: Instrument[] = [];
+  for (const def of DEFAULT_INSTRUMENTS) {
+    const key = def.symbol.toUpperCase();
+    if (!bySymbol.has(key)) {
+      bySymbol.set(key, def);
+      addedDefaults.push(def);
+    }
+  }
+  return { merged: Array.from(bySymbol.values()), addedDefaults };
+}
+
 export function useInstruments() {
-  const [instruments, setInstruments] = useState<Instrument[]>(DEFAULT_INSTRUMENTS);
+  const [instruments, setInstruments] = useState<Instrument[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_INSTRUMENTS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeInstrumentsPreservingEdits(parsed).merged;
+        }
+      }
+    } catch {}
+    return DEFAULT_INSTRUMENTS;
+  });
   const [loaded, setLoaded] = useState(false);
 
-  // Load from IndexedDB on initial mount
+  // Load from IndexedDB on initial mount and preserve all user edits + new built-ins
   useEffect(() => {
     async function load() {
       try {
         const stored = await getAllInstrumentsFromIDB();
         if (stored && stored.length > 0) {
-          setInstruments(stored);
+          const { merged, addedDefaults } = mergeInstrumentsPreservingEdits(stored);
+          if (addedDefaults.length > 0) {
+            await saveInstrumentsBatchToIDB(addedDefaults);
+          }
+          setInstruments(merged);
+          try {
+            localStorage.setItem(STORAGE_KEY_INSTRUMENTS, JSON.stringify(merged));
+          } catch {}
         } else {
-          // Seed defaults
-          await saveInstrumentsBatchToIDB(DEFAULT_INSTRUMENTS);
-          setInstruments(DEFAULT_INSTRUMENTS);
+          let initialList = DEFAULT_INSTRUMENTS;
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY_INSTRUMENTS);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                initialList = mergeInstrumentsPreservingEdits(parsed).merged;
+              }
+            }
+          } catch {}
+          await saveInstrumentsBatchToIDB(initialList);
+          setInstruments(initialList);
         }
       } catch (err) {
         console.error('Failed loading instruments from IDB:', err);
-        setInstruments(DEFAULT_INSTRUMENTS);
       } finally {
         setLoaded(true);
       }
     }
     load();
   }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_INSTRUMENTS, JSON.stringify(instruments));
+    } catch {}
+  }, [instruments, loaded]);
 
   const activeInstruments = useMemo(() => {
     return instruments.filter((i) => !i.archived && i.enabled);

@@ -194,6 +194,69 @@ export const ParseDocumentInputSchema = z.object({
   mimeType: z.string().optional(),
 });
 
+export const CoachAnalysisInputSchema = z.object({
+  telemetrySummary: z.object({
+    totalClosedTrades: z.number().int().min(0),
+    tiltRiskScore: z.number().min(0).max(100),
+    tiltStatus: z.string(),
+    checklistEdgeDeltaR: z.number(),
+    fullChecklistWinRate: z.number(),
+    fullChecklistAvgR: z.number(),
+    incompleteChecklistWinRate: z.number(),
+    incompleteChecklistAvgR: z.number(),
+    postLossWinRate: z.number(),
+    postLossAvgR: z.number(),
+    freshWinRate: z.number(),
+    freshAvgR: z.number(),
+    disciplineErosionScore: z.number(),
+    earlyExitLeaksCount: z.number().int().min(0),
+    topChecklistEdges: z.array(z.object({
+      label: z.string(),
+      deltaAvgR: z.number(),
+      checkedCount: z.number().int(),
+    })).max(10).optional().default([]),
+    mindsetStats: z.array(z.object({
+      mindset: z.string(),
+      count: z.number().int(),
+      winRate: z.number(),
+      avgR: z.number(),
+      avgCompliance: z.number(),
+    })).max(10).optional().default([]),
+  }),
+  recentTrades: z.array(z.object({
+    pair: z.string(),
+    direction: z.string(),
+    status: z.string(),
+    realizedR: z.number(),
+    mindset: z.string(),
+    ruleComplianceScore: z.number(),
+    date: z.string(),
+    poiType: z.string().optional(),
+    notes: z.string().max(400).optional(),
+    lessonsLearned: z.string().max(400).optional(),
+  })).max(30).optional().default([]),
+  focusTrade: z.object({
+    pair: z.string(),
+    direction: z.string(),
+    status: z.string(),
+    realizedR: z.number(),
+    mindset: z.string(),
+    ruleComplianceScore: z.number(),
+    date: z.string(),
+    timeUTC: z.string(),
+    poiType: z.string(),
+    notes: z.string().max(600).optional(),
+    lessonsLearned: z.string().max(600).optional(),
+  }).optional(),
+  question: z.string().max(500).optional(),
+  aiConfig: z.object({
+    provider: z.string().optional(),
+    apiKey: z.string().optional(),
+    model: z.string().optional(),
+    baseUrl: z.string().optional(),
+  }).optional(),
+});
+
 export const ALLOWED_MARKET_INTERVALS = ['1m', '5m', '15m', '30m', '1h', '4h', '1D'] as const;
 export const MAX_MARKET_RANGE_DAYS = 1100;
 const MAX_MARKET_RANGE_MS = MAX_MARKET_RANGE_DAYS * 86_400_000;

@@ -1,4 +1,4 @@
-import { Trade, TradingAccount, UserSettings, DEFAULT_USER_SETTINGS, GateOverride } from '../types/trade';
+import { Trade, TradingAccount, CustomStrategy, UserSettings, DEFAULT_USER_SETTINGS, GateOverride } from '../types/trade';
 import { Instrument } from './instruments/registry';
 import { BacktestRunRecord } from './db';
 
@@ -147,6 +147,48 @@ export function dbRecordToAccount(row: any): TradingAccount {
   };
 }
 
+export function strategyToDbRecord(strategy: CustomStrategy & { updatedAt?: number }, userId: string) {
+  const updatedMs = Number(strategy.updatedAt || strategy.createdAt || Date.now());
+  return {
+    user_id: userId,
+    id: String(strategy.id),
+    name: strategy.name,
+    category: strategy.category || 'Custom Playbook',
+    description: strategy.description || '',
+    payload: {
+      preferredTimeframes: Array.isArray(strategy.preferredTimeframes) ? strategy.preferredTimeframes : [],
+      minTargetRR: Number(strategy.minTargetRR ?? 2),
+      rules: Array.isArray(strategy.rules) ? strategy.rules : [],
+      ...(Array.isArray(strategy.attachments) ? { attachments: strategy.attachments } : {}),
+      ...(typeof strategy.isDefault === 'boolean' ? { isDefault: strategy.isDefault } : {}),
+      updatedAt: updatedMs,
+    },
+    created_at: new Date(strategy.createdAt || Date.now()).toISOString(),
+    updated_at: new Date(updatedMs).toISOString(),
+  };
+}
+
+export function dbRecordToStrategy(row: any): CustomStrategy & { updatedAt?: number } {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const createdMs = row.created_at ? new Date(row.created_at).getTime() : Date.now();
+  const updatedMs = row.updated_at
+    ? new Date(row.updated_at).getTime()
+    : Number(payload.updatedAt ?? createdMs);
+  return {
+    id: String(row.id),
+    name: row.name || 'Custom Strategy',
+    category: row.category || 'Custom Playbook',
+    description: row.description || '',
+    preferredTimeframes: Array.isArray(payload.preferredTimeframes) ? payload.preferredTimeframes : ['15m'],
+    minTargetRR: Number(payload.minTargetRR ?? 2.0),
+    rules: Array.isArray(payload.rules) ? payload.rules : [],
+    ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments } : {}),
+    ...(typeof payload.isDefault === 'boolean' ? { isDefault: payload.isDefault } : {}),
+    createdAt: createdMs,
+    updatedAt: updatedMs,
+  };
+}
+
 export function instrumentToDbRecord(inst: Instrument, userId: string) {
   return {
     user_id: userId,
@@ -249,36 +291,54 @@ export function stripSecretsFromSettings(settings: UserSettings): UserSettings {
 }
 
 export function settingsToDbRecord(settings: UserSettings, userId: string, updatedAtMs: number = Date.now()) {
+  const safe = stripSecretsFromSettings(settings);
   const safeAiConfig = {
-    provider: settings.aiConfig?.provider || DEFAULT_USER_SETTINGS.aiConfig.provider,
-    model: settings.aiConfig?.model || DEFAULT_USER_SETTINGS.aiConfig.model,
-    baseUrl: settings.aiConfig?.baseUrl || '',
+    provider: safe.aiConfig?.provider || DEFAULT_USER_SETTINGS.aiConfig.provider,
+    model: safe.aiConfig?.model || DEFAULT_USER_SETTINGS.aiConfig.model,
+    baseUrl: safe.aiConfig?.baseUrl || '',
   };
+
+  const preferencesMeta: Record<string, any> = {};
+  if (safe.marketDataConfig !== undefined) preferencesMeta.marketDataConfig = safe.marketDataConfig;
+  if (safe.calendarConfig !== undefined) preferencesMeta.calendarConfig = safe.calendarConfig;
+  if (safe.webhookConfig !== undefined) preferencesMeta.webhookConfig = safe.webhookConfig;
+  if (safe.supabaseOverride !== undefined) preferencesMeta.supabaseOverride = safe.supabaseOverride;
+  if (safe.newsFeeds !== undefined) preferencesMeta.newsFeeds = safe.newsFeeds;
+  if (safe.allowedAiHosts !== undefined) preferencesMeta.allowedAiHosts = safe.allowedAiHosts;
+  if (safe.tradePlan !== undefined) preferencesMeta.tradePlan = safe.tradePlan;
+  if (safe.preTradingChecklist !== undefined) preferencesMeta.preTradingChecklist = safe.preTradingChecklist;
+  if (safe.strictPreTradeChecklist !== undefined) {
+    preferencesMeta.strictPreTradeChecklist = Boolean(safe.strictPreTradeChecklist);
+  }
+  if (safe.notificationPreferences !== undefined) {
+    preferencesMeta.notificationPreferences = safe.notificationPreferences;
+  }
 
   return {
     user_id: userId,
-    username: settings.username,
-    avatar: settings.avatar,
-    title: settings.title,
-    theme: settings.theme,
-    layout_density: settings.layoutDensity,
-    glow_bloom: Boolean(settings.glowBloom),
-    show_constellations: Boolean(settings.showConstellations),
-    active_pairs: settings.activePairs,
-    session_name: settings.sessionName,
-    session_start_utc: settings.sessionStartUTC,
-    session_end_utc: settings.sessionEndUTC,
-    enable_ny_session: Boolean(settings.enableNYSession),
-    ny_session_start_utc: settings.nySessionStartUTC,
-    ny_session_end_utc: settings.nySessionEndUTC,
-    default_risk_percent: settings.defaultRiskPercent,
-    max_daily_losses: settings.maxDailyLosses,
-    max_daily_trades: settings.maxDailyTrades,
-    min_confluence_required: settings.minConfluenceRequired,
-    primary_timeframe: settings.primaryTimeframe,
-    timezone: settings.timezone ?? 'UTC',
-    rollover_hour_utc: settings.rolloverHourUTC ?? 0,
+    username: safe.username,
+    avatar: safe.avatar,
+    title: safe.title,
+    theme: safe.theme,
+    layout_density: safe.layoutDensity,
+    glow_bloom: Boolean(safe.glowBloom),
+    show_constellations: Boolean(safe.showConstellations),
+    active_pairs: safe.activePairs,
+    session_name: safe.sessionName,
+    session_start_utc: safe.sessionStartUTC,
+    session_end_utc: safe.sessionEndUTC,
+    enable_ny_session: Boolean(safe.enableNYSession),
+    ny_session_start_utc: safe.nySessionStartUTC,
+    ny_session_end_utc: safe.nySessionEndUTC,
+    default_risk_percent: safe.defaultRiskPercent,
+    max_daily_losses: safe.maxDailyLosses,
+    max_daily_trades: safe.maxDailyTrades,
+    min_confluence_required: safe.minConfluenceRequired,
+    primary_timeframe: safe.primaryTimeframe,
+    timezone: safe.timezone ?? 'UTC',
+    rollover_hour_utc: safe.rolloverHourUTC ?? 0,
     ai_config: safeAiConfig,
+    preferences_meta: preferencesMeta,
     updated_at: new Date(updatedAtMs).toISOString(),
   };
 }
@@ -294,6 +354,8 @@ export function dbRecordToSettings(row: any): UserSettings {
           baseUrl: String(rawAi.baseUrl ?? ''),
         }
       : { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' };
+
+  const prefsMeta = row.preferences_meta && typeof row.preferences_meta === 'object' ? row.preferences_meta : {};
 
   return {
     username: row.username ?? DEFAULT_USER_SETTINGS.username,
@@ -326,6 +388,57 @@ export function dbRecordToSettings(row: any): UserSettings {
     timezone: row.timezone ?? 'UTC',
     rolloverHourUTC: row.rollover_hour_utc !== undefined && row.rollover_hour_utc !== null ? Number(row.rollover_hour_utc) : 0,
     aiConfig,
+    ...(prefsMeta.marketDataConfig && typeof prefsMeta.marketDataConfig === 'object'
+      ? {
+          marketDataConfig: {
+            provider: prefsMeta.marketDataConfig.provider || 'NONE',
+            apiKey: '',
+            oandaAccountId: prefsMeta.marketDataConfig.oandaAccountId || '',
+            oandaEnv: prefsMeta.marketDataConfig.oandaEnv === 'live' ? 'live' : 'practice',
+          },
+        }
+      : {}),
+    ...(prefsMeta.calendarConfig && typeof prefsMeta.calendarConfig === 'object'
+      ? {
+          calendarConfig: {
+            providerName: prefsMeta.calendarConfig.providerName || '',
+            feedUrl: prefsMeta.calendarConfig.feedUrl || '',
+            apiKey: '',
+          },
+        }
+      : {}),
+    ...(prefsMeta.webhookConfig && typeof prefsMeta.webhookConfig === 'object'
+      ? {
+          webhookConfig: {
+            defaultWebhookUrl: prefsMeta.webhookConfig.defaultWebhookUrl || '',
+            secretToken: '',
+            retryCount: typeof prefsMeta.webhookConfig.retryCount === 'number' ? prefsMeta.webhookConfig.retryCount : 3,
+            isEnabled: Boolean(prefsMeta.webhookConfig.isEnabled ?? true),
+          },
+        }
+      : {}),
+    ...(prefsMeta.supabaseOverride && typeof prefsMeta.supabaseOverride === 'object'
+      ? {
+          supabaseOverride: {
+            url: prefsMeta.supabaseOverride.url || '',
+            anonKey: '',
+          },
+        }
+      : {}),
+    ...(Array.isArray(prefsMeta.newsFeeds) ? { newsFeeds: prefsMeta.newsFeeds } : {}),
+    ...(Array.isArray(prefsMeta.allowedAiHosts) ? { allowedAiHosts: prefsMeta.allowedAiHosts } : {}),
+    ...(prefsMeta.tradePlan && typeof prefsMeta.tradePlan === 'object'
+      ? { tradePlan: prefsMeta.tradePlan }
+      : {}),
+    ...(Array.isArray(prefsMeta.preTradingChecklist)
+      ? { preTradingChecklist: prefsMeta.preTradingChecklist }
+      : {}),
+    ...(typeof prefsMeta.strictPreTradeChecklist === 'boolean'
+      ? { strictPreTradeChecklist: prefsMeta.strictPreTradeChecklist }
+      : {}),
+    ...(prefsMeta.notificationPreferences && typeof prefsMeta.notificationPreferences === 'object'
+      ? { notificationPreferences: prefsMeta.notificationPreferences }
+      : {}),
   };
 }
 

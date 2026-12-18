@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { EquityCurveChart } from './charts/EquityCurveChart';
 import { BreakdownCharts } from './charts/BreakdownCharts';
+import { AiPostTradeCoach } from './AiPostTradeCoach';
 import {
   TrendingUp,
   BarChart3,
@@ -209,6 +210,9 @@ export const AnalyticsView: React.FC = () => {
 
       {/* Deep Factor Breakdowns (Pair, POI, Timeframe, Compliance) */}
       <BreakdownCharts trades={filteredTrades} />
+
+      {/* AI Post-Trade Coach: Tilt & Checklist Edge */}
+      <AiPostTradeCoach trades={filteredTrades} />
     </div>
   );
 };

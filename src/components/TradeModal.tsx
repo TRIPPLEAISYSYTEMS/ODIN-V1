@@ -480,6 +480,16 @@ export const TradeModal: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {preTradingChecklistItems.length > 0 && preTradeCompletedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPreTradeChecked({})}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 border border-white/15 hover:border-rose-500/40 text-[11px] font-mono font-bold text-slate-300 hover:text-rose-200 transition-colors cursor-pointer"
+                  >
+                    Clear Routine
+                  </button>
+                )}
+
                 <span
                   className={`text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg border tabular-nums ${
                     preTradingChecklistItems.length > 0 && missingRequiredPreTrade.length === 0

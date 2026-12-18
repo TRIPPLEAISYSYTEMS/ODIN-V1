@@ -14,10 +14,11 @@ import { GoldenConstellationCanvas } from './components/GoldenConstellationCanva
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ConsentBanner } from './components/ConsentBanner';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Bell, ShieldAlert, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { ODIN_SIGIL_IMAGE_PATH } from './components/OdinSigil';
 import { formatPriceByPair } from './lib/tradeTracker';
 import type { LegalDocTab } from './components/LegalDocumentView';
+import { QuickCommandModal } from './components/QuickCommandModal';
 
 // Route-level code splitting
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -55,6 +56,11 @@ const AppContent: React.FC = () => {
     dismissAutoClosedNotice,
     accountDeletionNotice,
     clearAccountDeletionNotice,
+    activeToastNotifications = [],
+    dismissToastNotification,
+    markNotificationRead,
+    openSettingsSection,
+    openCoachForTrade,
   } = useTrading();
   const { openPreferences } = useConsent();
 
@@ -192,6 +198,7 @@ const AppContent: React.FC = () => {
       <SettingsModal isOpen={isSettingsModalOpen} onClose={closeSettingsModal} />
       <CashFlowModal />
       <StrategyBuilderModal />
+      <QuickCommandModal />
       <OfflineIndicator />
       <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
 
@@ -213,6 +220,75 @@ const AppContent: React.FC = () => {
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {activeToastNotifications.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed top-16 right-4 z-[88] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)]"
+        >
+          {activeToastNotifications.map((toast) => (
+            <div
+              key={toast.id}
+              role={toast.severity === 'critical' ? 'alert' : 'status'}
+              className={`rounded-2xl border px-4 py-3 text-xs shadow-2xl backdrop-blur-xl bg-slate-950/95 space-y-2 ${
+                toast.severity === 'critical'
+                  ? 'border-rose-500/55 text-rose-100'
+                  : toast.severity === 'warning'
+                  ? 'border-amber-500/50 text-amber-100'
+                  : toast.severity === 'success'
+                  ? 'border-emerald-500/50 text-emerald-100'
+                  : 'border-cyan-500/45 text-slate-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-mono font-bold">
+                  {toast.severity === 'critical' ? (
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                  ) : toast.severity === 'warning' ? (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  ) : toast.severity === 'success' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Info className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  )}
+                  <span>{toast.title}</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Dismiss ${toast.title}`}
+                  onClick={() => dismissToastNotification?.(toast.id)}
+                  className="text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">{toast.message}</p>
+              {(toast.actionTab || toast.actionSettingsSection || toast.actionTradeId) && (
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markNotificationRead?.(toast.id);
+                      dismissToastNotification?.(toast.id);
+                      if (toast.actionTradeId && typeof openCoachForTrade === 'function') {
+                        openCoachForTrade(toast.actionTradeId);
+                      } else if (toast.actionSettingsSection && typeof openSettingsSection === 'function') {
+                        openSettingsSection(toast.actionSettingsSection);
+                      } else if (toast.actionTab) {
+                        setActiveTab(toast.actionTab);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] cursor-pointer"
+                  >
+                    <Bell className="w-3 h-3" />
+                    <span>{toast.actionLabel || 'Open'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
 

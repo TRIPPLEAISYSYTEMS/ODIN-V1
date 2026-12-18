@@ -14,6 +14,9 @@ import {
   PropFirmStatus,
   GateOverride,
   EconomicNewsEvent,
+  OdinNotification,
+  NotificationCategory,
+  DEFAULT_NOTIFICATION_PREFERENCES,
 } from '../types/trade';
 import {
   computeRAtPrice,
@@ -23,6 +26,9 @@ import {
   finalizeTrackingOnClose,
   formatPriceByPair,
 } from '../lib/tradeTracker';
+import { evaluateImmediateTiltWarning } from '../lib/postTradeCoach';
+import { playNotificationChime } from '../lib/soundAlert';
+import { isLondonKillZone, checkNewsBlackout } from '../data/newsEvents';
 import { ALL_SEEDED_TRADES } from '../data/initialTrades';
 import { INITIAL_ACCOUNTS } from '../data/initialAccounts';
 import { INITIAL_STRATEGIES } from '../data/initialStrategies';
@@ -39,11 +45,23 @@ import {
   dbRecordToTrade,
   accountToDbRecord,
   dbRecordToAccount,
+  strategyToDbRecord,
+  dbRecordToStrategy,
   settingsToDbRecord,
   dbRecordToSettings,
   stripSecretsFromSettings,
   mergeByUpdatedAt,
 } from '../lib/tradeMappers';
+import {
+  APP_DATA_SCHEMA_VERSION,
+  APP_STATE_KEYS,
+  DeletedTombstones,
+  filterOutDeleted,
+  hydrateSettingsWithDefaults,
+  mergeStrategiesByTimestamp,
+  normalizeStoredTrades,
+  sanitizeAccountsForStorage,
+} from '../lib/settingsMigration';
 import { calculateMetrics } from '../lib/metrics';
 import { getAccountCurrentBalance } from '../lib/ledger';
 import { evaluateGates, setNewsBlackoutHook } from '../lib/riskGate';
@@ -67,6 +85,12 @@ import {
   getAllStrategiesFromIDB,
   saveStrategyToIDB,
 } from '../lib/db';
+
+function getDbOptionalFn<T extends (...args: any[]) => any>(name: string): T | undefined {
+  if (!Object.prototype.hasOwnProperty.call(dbMod, name)) return undefined;
+  const val = (dbMod as Record<string, any>)[name];
+  return typeof val === 'function' ? (val as T) : undefined;
+}
 import {
   validateAndParseImportData,
   previewImportData,
@@ -374,6 +398,25 @@ interface TradingContextType {
   recordManualPriceCheckpoint: (tradeId: string, price: number) => Trade | null;
   moveTradeStopToBreakeven: (tradeId: string) => Trade | null;
 
+  // Unified Notification Center
+  notifications: OdinNotification[];
+  unreadNotificationsCount: number;
+  activeToastNotifications: OdinNotification[];
+  pushNotification: (
+    input: Omit<OdinNotification, 'id' | 'createdAt' | 'read'> & { force?: boolean }
+  ) => OdinNotification | null;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  dismissNotification: (id: string) => void;
+  dismissToastNotification: (id: string) => void;
+  clearAllNotifications: () => void;
+  triggerTestNotification: () => void;
+
+  // AI Post-Trade Coach Deep-Link
+  coachFocusTradeId: string | null;
+  openCoachForTrade: (tradeId?: string) => void;
+  clearCoachFocusTradeId: () => void;
+
   // Data management
   loadSampleTrades: () => void;
   resetToDefaultData: (skipConfirm?: boolean) => void;
@@ -394,12 +437,50 @@ const STORAGE_KEY_EQUITY = 'odin_trading_system_equity_v1';
 const STORAGE_KEY_RISK = 'odin_trading_system_risk_v1';
 const STORAGE_KEY_PAIRS = 'odin_trading_pairs_v1';
 const STORAGE_KEY_SETTINGS = 'odin_trading_settings_v1';
+const STORAGE_KEY_SETTINGS_UPDATED_AT = 'odin_trading_settings_updated_at_v1';
 const STORAGE_KEY_ACCOUNTS = 'odin_trading_accounts_v2';
 const STORAGE_KEY_ACTIVE_ACC_ID = 'odin_trading_active_account_id_v2';
 const STORAGE_KEY_STRATEGIES = 'odin_trading_strategies_v2';
 const STORAGE_KEY_ACTIVE_STRAT_ID = 'odin_trading_active_strategy_id_v2';
+const STORAGE_KEY_TOMBSTONES = 'odin_trading_tombstones_v1';
+const STORAGE_KEY_SCHEMA_VERSION = 'odin_trading_schema_version_v1';
 const LEGACY_WEBHOOK_STORAGE_KEY = 'odin_webhook_config_v1';
 const WEBHOOK_LOGS_STORAGE_KEY = 'odin_webhook_logs_v1';
+const STORAGE_KEY_NOTIFICATIONS = 'odin_notifications_v1';
+
+function readTombstonesFromLocalStorage(): DeletedTombstones {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_TOMBSTONES);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          trades: parsed.trades && typeof parsed.trades === 'object' ? parsed.trades : {},
+          accounts: parsed.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : {},
+          strategies: parsed.strategies && typeof parsed.strategies === 'object' ? parsed.strategies : {},
+        };
+      }
+    }
+  } catch {}
+  return { trades: {}, accounts: {}, strategies: {} };
+}
+
+function mergeTombstones(a: DeletedTombstones, b: DeletedTombstones): DeletedTombstones {
+  const mergeMap = (m1: Record<string, number>, m2: Record<string, number>) => {
+    const out: Record<string, number> = { ...m1 };
+    for (const [k, v] of Object.entries(m2 || {})) {
+      if (typeof v === 'number' && (!out[k] || v > out[k])) {
+        out[k] = v;
+      }
+    }
+    return out;
+  };
+  return {
+    trades: mergeMap(a.trades, b.trades),
+    accounts: mergeMap(a.accounts, b.accounts),
+    strategies: mergeMap(a.strategies, b.strategies),
+  };
+}
 
 interface LegacyExtractedSecrets {
   ai?: { provider: string; apiKey: string; model: string; baseUrl?: string };
@@ -414,12 +495,17 @@ export function readLegacyPlaintextData(): {
   legacySecrets: LegacyExtractedSecrets;
   hasAnyLegacySecrets: boolean;
   hadLegacyWebhookKey: boolean;
+  hasStoredSettings: boolean;
 } {
   let parsedSettings: any = {};
+  let hasStoredSettings = false;
   let hasSettingsPlaintext = false;
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
-    if (raw) parsedSettings = JSON.parse(raw) || {};
+    if (raw) {
+      parsedSettings = JSON.parse(raw) || {};
+      hasStoredSettings = Boolean(parsedSettings && typeof parsedSettings === 'object' && Object.keys(parsedSettings).length > 0);
+    }
   } catch {}
 
   let parsedWebhook: any = null;
@@ -432,9 +518,9 @@ export function readLegacyPlaintextData(): {
     }
   } catch {}
 
+  const hydratedBase = hydrateSettingsWithDefaults(parsedSettings);
   const mergedRaw: UserSettings = {
-    ...DEFAULT_USER_SETTINGS,
-    ...parsedSettings,
+    ...hydratedBase,
     aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, ...(parsedSettings?.aiConfig || {}) },
     marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, ...(parsedSettings?.marketDataConfig || {}) },
     calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, ...(parsedSettings?.calendarConfig || {}) },
@@ -457,18 +543,6 @@ export function readLegacyPlaintextData(): {
         : {}),
     },
     supabaseOverride: { ...DEFAULT_USER_SETTINGS.supabaseOverride!, ...(parsedSettings?.supabaseOverride || {}) },
-    tradePlan: {
-      ...DEFAULT_TRADE_PLAN,
-      ...(parsedSettings?.tradePlan || {}),
-      entryRules:
-        Array.isArray(parsedSettings?.tradePlan?.entryRules) && parsedSettings.tradePlan.entryRules.length > 0
-          ? parsedSettings.tradePlan.entryRules
-          : DEFAULT_TRADE_PLAN.entryRules,
-    },
-    preTradingChecklist: Array.isArray(parsedSettings?.preTradingChecklist)
-      ? parsedSettings.preTradingChecklist
-      : DEFAULT_PRE_TRADING_CHECKLIST,
-    strictPreTradeChecklist: Boolean(parsedSettings?.strictPreTradeChecklist ?? false),
   };
 
   // Preserve non-secret webhook logs if migrating from odin_webhook_config_v1
@@ -539,7 +613,7 @@ export function readLegacyPlaintextData(): {
   const sanitizedSettings = stripSecretsFromSettings(mergedRaw);
   const hasAnyLegacySecrets = hasSettingsPlaintext || hadLegacyWebhookKey;
 
-  return { sanitizedSettings, legacySecrets, hasAnyLegacySecrets, hadLegacyWebhookKey };
+  return { sanitizedSettings, legacySecrets, hasAnyLegacySecrets, hadLegacyWebhookKey, hasStoredSettings };
 }
 
 export const DEFAULT_PAIRS: string[] = [
@@ -580,9 +654,30 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const supabase = supabaseMod.supabase;
 
   // Load sanitized settings; in local mode hydrate volatile in-memory secrets if legacy keys existed
+  const tombstonesRef = useRef<DeletedTombstones>(readTombstonesFromLocalStorage());
+  const persistTombstones = (next: DeletedTombstones) => {
+    tombstonesRef.current = next;
+    try {
+      localStorage.setItem(STORAGE_KEY_TOMBSTONES, JSON.stringify(next));
+    } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.TOMBSTONES, next, Date.now());
+    }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_SCHEMA_VERSION, String(APP_DATA_SCHEMA_VERSION));
+    } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.SCHEMA_VERSION, APP_DATA_SCHEMA_VERSION, Date.now());
+    }
+  }, []);
+
   const [settings, setSettings] = useState<UserSettings>(() => {
-    const { sanitizedSettings, legacySecrets, hasAnyLegacySecrets } = initialLegacyRef.current!;
-    const currentMem = getLocalSecrets();
+    const { sanitizedSettings, legacySecrets, hasAnyLegacySecrets, hasStoredSettings } = initialLegacyRef.current!;
     if (hasAnyLegacySecrets && !supabaseMod.isSupabaseConfigured) {
       setLocalSecretsInMemory({
         ...(legacySecrets.ai?.apiKey ? { aiApiKey: legacySecrets.ai.apiKey } : {}),
@@ -594,6 +689,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       try {
         localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(sanitizedSettings));
         localStorage.removeItem(LEGACY_WEBHOOK_STORAGE_KEY);
+      } catch {}
+    } else if (hasStoredSettings && !hasAnyLegacySecrets) {
+      // Backfill any newly added fields from app updates into stored settings without losing user preferences
+      try {
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(sanitizedSettings));
       } catch {}
     }
 
@@ -689,39 +789,29 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setManualCalendarEvents(remaining);
   };
 
-  // Load trades with local storage fallback (PRISTINE EMPTY INITIAL STATE)
+  // Load trades with local storage fallback (preserves user, imported, and backtest trades across updates)
   const [trades, setTrades] = useState<Trade[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY_TRADES);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          // Keep only user-created trades
-          const realTrades = parsed.filter(
-            (t: any) =>
-              t &&
-              t.id &&
-              !t.isBacktest &&
-              t.source !== 'AI_HYPOTHETICAL' &&
-              (t.id.startsWith('tr-user-') || t.id.startsWith('tr-live-'))
-          );
-          return realTrades;
-        }
+        return filterOutDeleted(normalizeStoredTrades(parsed), tombstonesRef.current.trades);
       }
     } catch {}
     return [];
   });
 
-  // Multi-Account State
+  // Multi-Account State (seeded defaults carry updatedAt: 0 so real saved accounts always win on merge)
   const [rawAccounts, setAccounts] = useState<TradingAccount[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY_ACCOUNTS);
       if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        const parsed = sanitizeAccountsForStorage(JSON.parse(stored));
+        const filtered = filterOutDeleted(parsed, tombstonesRef.current.accounts);
+        if (filtered.length > 0) return filtered;
       }
     } catch {}
-    return INITIAL_ACCOUNTS;
+    return INITIAL_ACCOUNTS.map((a) => ({ ...a, updatedAt: 0 }));
   });
 
   const accounts = useMemo(() => {
@@ -775,6 +865,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     };
   };
 
+  const hadPersistedActiveAccAtBootRef = useRef<boolean>((() => {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_KEY_ACTIVE_ACC_ID));
+    } catch {
+      return false;
+    }
+  })());
+  const idbHydrationDoneRef = useRef<boolean>(false);
+
   // Persist accounts
   useEffect(() => {
     try {
@@ -783,9 +882,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [rawAccounts]);
 
   useEffect(() => {
+    if (!hadPersistedActiveAccAtBootRef.current && !idbHydrationDoneRef.current) {
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_KEY_ACTIVE_ACC_ID, activeAccountId);
     } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.ACTIVE_ACCOUNT_ID, activeAccountId, Date.now());
+    }
   }, [activeAccountId]);
 
   // Custom Strategy Engine State
@@ -794,10 +900,13 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       const stored = localStorage.getItem(STORAGE_KEY_STRATEGIES);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          const filtered = filterOutDeleted(parsed, tombstonesRef.current.strategies);
+          if (filtered.length > 0) return filtered;
+        }
       }
     } catch {}
-    return INITIAL_STRATEGIES;
+    return INITIAL_STRATEGIES.map((s) => ({ ...s, updatedAt: 0 } as CustomStrategy));
   });
 
   const [activeStrategyId, setActiveStrategyId] = useState<string>(() => {
@@ -817,6 +926,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   strategiesRef.current = strategies;
   activeStrategyIdRef.current = activeStrategyId;
 
+  const hadPersistedActiveStratAtBootRef = useRef<boolean>((() => {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_KEY_ACTIVE_STRAT_ID));
+    } catch {
+      return false;
+    }
+  })());
+
   // Persist strategies (strip oversized inline media data URLs before writing localStorage index)
   useEffect(() => {
     try {
@@ -825,9 +942,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [strategies]);
 
   useEffect(() => {
+    if (!hadPersistedActiveStratAtBootRef.current && !idbHydrationDoneRef.current) {
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_KEY_ACTIVE_STRAT_ID, activeStrategyId);
     } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.ACTIVE_STRATEGY_ID, activeStrategyId, Date.now());
+    }
   }, [activeStrategyId]);
 
   // Modals state
@@ -844,17 +968,34 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     return getAccountCurrentBalance(activeAccount, trades);
   }, [activeAccount, trades]);
 
-  const setAccountEquity = (val: number) => {
-    setAccounts((prev) =>
-      prev.map((acc) => {
-        if (acc.id !== activeAccountId) return acc;
-        return {
-          ...acc,
-          initialBalance: val,
-          updatedAt: Date.now(),
-        };
+  const syncAccountToCloud = (account: TradingAccount) => {
+    const activeUser = userRef.current;
+    if (!activeUser || !supabaseMod.isSupabaseConfigured || !supabaseMod.supabase) return;
+    Promise.resolve(
+      supabaseMod.supabase
+        .from('trading_accounts')
+        .upsert(accountToDbRecord(account, activeUser.id), { onConflict: 'id' })
+    )
+      .then((res: any) => {
+        if (res?.error) reportCloudSyncError('Error syncing account to Supabase', res.error);
       })
-    );
+      .catch((err) => reportCloudSyncError('Error syncing account to Supabase', err));
+  };
+
+  const setAccountEquity = (val: number) => {
+    const now = Date.now();
+    let updatedTarget: TradingAccount | null = null;
+    const next = rawAccountsRef.current.map((acc) => {
+      if (acc.id !== activeAccountIdRef.current) return acc;
+      updatedTarget = {
+        ...acc,
+        initialBalance: val,
+        updatedAt: now,
+      };
+      return updatedTarget;
+    });
+    commitAccounts(next);
+    if (updatedTarget) syncAccountToCloud(updatedTarget);
   };
 
   const [defaultRiskPercent, setDefaultRiskPercentState] = useState<number>(() => {
@@ -1035,9 +1176,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (availablePairs.includes(formatted)) return false;
     const updated = [...availablePairs, formatted];
     setAvailablePairs(updated);
+    const now = Date.now();
     try {
       localStorage.setItem(STORAGE_KEY_PAIRS, JSON.stringify(updated));
     } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.PAIRS, updated, now);
+    }
     return true;
   };
 
@@ -1045,9 +1191,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (DEFAULT_PAIRS.includes(pairToRemove)) return;
     const updated = availablePairs.filter((p) => p !== pairToRemove);
     setAvailablePairs(updated);
+    const now = Date.now();
     try {
       localStorage.setItem(STORAGE_KEY_PAIRS, JSON.stringify(updated));
     } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.PAIRS, updated, now);
+    }
     if (selectedPair === pairToRemove) {
       setSelectedPair('EUR/USD');
     }
@@ -1077,11 +1228,13 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     commitAccounts(nextAccounts);
     activeAccountIdRef.current = newAccount.id;
     setActiveAccountId(newAccount.id);
+    syncAccountToCloud(newAccount);
     return newAccount;
   };
 
   const updateAccount = (id: string, updates: Partial<TradingAccount>) => {
     const now = Date.now();
+    let updatedTarget: TradingAccount | null = null;
     const nextAccounts = rawAccountsRef.current.map((a) => {
       if (a.id !== id) return a;
       const baseUpdated: TradingAccount = { ...a, ...updates, updatedAt: now };
@@ -1105,18 +1258,38 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         baseUpdated.currentBalance = getAccountCurrentBalance(baseUpdated, tradesRef.current);
       }
 
+      updatedTarget = baseUpdated;
       return baseUpdated;
     });
     commitAccounts(nextAccounts);
+    if (updatedTarget) syncAccountToCloud(updatedTarget);
   };
 
   const deleteAccount = (id: string) => {
     if (rawAccountsRef.current.length <= 1) return; // Keep at least one account
+    const now = Date.now();
     const remaining = rawAccountsRef.current.filter((a) => a.id !== id);
     commitAccounts(remaining);
     if (activeAccountIdRef.current === id) {
       activeAccountIdRef.current = remaining[0].id;
       setActiveAccountId(remaining[0].id);
+    }
+    persistTombstones({
+      ...tombstonesRef.current,
+      accounts: { ...tombstonesRef.current.accounts, [id]: now },
+    });
+    const delAccFn = getDbOptionalFn<typeof dbMod.deleteAccountFromIDB>('deleteAccountFromIDB');
+    if (delAccFn) void delAccFn(id);
+
+    const activeUser = userRef.current;
+    if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
+      Promise.resolve(
+        supabaseMod.supabase
+          .from('trading_accounts')
+          .delete()
+          .eq('id', id)
+          .eq('user_id', activeUser.id)
+      ).catch(() => {});
     }
   };
 
@@ -1152,6 +1325,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     commitAccounts(nextAccounts);
     const updatedAcc = nextAccounts.find((a) => a.id === targetAcc.id)!;
+    syncAccountToCloud(updatedAcc);
     return { success: true, balance: updatedAcc.currentBalance, transaction: tx };
   };
 
@@ -1195,42 +1369,90 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     commitAccounts(nextAccounts);
     const updatedAcc = nextAccounts.find((a) => a.id === targetAcc.id)!;
+    syncAccountToCloud(updatedAcc);
     return { success: true, balance: updatedAcc.currentBalance, transaction: tx };
+  };
+
+  const syncStrategyToCloud = (strategy: CustomStrategy & { updatedAt?: number }) => {
+    const activeUser = userRef.current;
+    if (!activeUser || !supabaseMod.isSupabaseConfigured || !supabaseMod.supabase) return;
+    Promise.resolve(
+      supabaseMod.supabase
+        .from('user_strategies')
+        .upsert(strategyToDbRecord(strategy, activeUser.id), { onConflict: 'user_id,id' })
+    ).catch(() => {});
   };
 
   // Strategy Operations
   const createStrategy = (stratData: Omit<CustomStrategy, 'id' | 'createdAt'>): CustomStrategy => {
     const now = Date.now();
-    const newStrategy: CustomStrategy = {
+    const newStrategy: CustomStrategy & { updatedAt?: number } = {
       ...stratData,
       id: `strat-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
       createdAt: now,
+      updatedAt: now,
     };
-    setStrategies((prev) => [...prev, newStrategy]);
+    const next = [...strategiesRef.current, newStrategy];
+    strategiesRef.current = next;
+    setStrategies(next);
     setActiveStrategyId(newStrategy.id);
+    void saveStrategyToIDB(newStrategy);
+    syncStrategyToCloud(newStrategy);
     return newStrategy;
   };
 
   const updateStrategy = (id: string, updates: Partial<CustomStrategy>) => {
-    setStrategies((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, ...updates } : s))
-    );
+    const now = Date.now();
+    let updatedTarget: (CustomStrategy & { updatedAt?: number }) | null = null;
+    const next = strategiesRef.current.map((s) => {
+      if (s.id !== id) return s;
+      updatedTarget = { ...s, ...updates, updatedAt: now } as CustomStrategy & { updatedAt?: number };
+      return updatedTarget;
+    });
+    strategiesRef.current = next;
+    setStrategies(next);
+    if (updatedTarget) {
+      void saveStrategyToIDB(updatedTarget);
+      syncStrategyToCloud(updatedTarget);
+    }
   };
 
   const deleteStrategy = (id: string) => {
-    if (strategies.length <= 1) return;
-    const remaining = strategies.filter((s) => s.id !== id);
+    if (strategiesRef.current.length <= 1) return;
+    const now = Date.now();
+    const remaining = strategiesRef.current.filter((s) => s.id !== id);
+    strategiesRef.current = remaining;
     setStrategies(remaining);
-    if (activeStrategyId === id) {
+    if (activeStrategyIdRef.current === id) {
+      activeStrategyIdRef.current = remaining[0].id;
       setActiveStrategyId(remaining[0].id);
+    }
+    persistTombstones({
+      ...tombstonesRef.current,
+      strategies: { ...tombstonesRef.current.strategies, [id]: now },
+    });
+    const delStratFn = getDbOptionalFn<typeof dbMod.deleteStrategyFromIDB>('deleteStrategyFromIDB');
+    if (delStratFn) void delStratFn(id);
+
+    const activeUser = userRef.current;
+    if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
+      Promise.resolve(
+        supabaseMod.supabase
+          .from('user_strategies')
+          .delete()
+          .eq('id', id)
+          .eq('user_id', activeUser.id)
+      ).catch(() => {});
     }
   };
 
   // Update Settings
   const settingsUpdatedAtRef = useRef<number>((() => {
     try {
-      const ts = Number(localStorage.getItem('odin_trading_settings_updated_at_v1') || '0');
-      return Number.isFinite(ts) ? ts : 0;
+      const ts = Number(localStorage.getItem(STORAGE_KEY_SETTINGS_UPDATED_AT) || '0');
+      if (Number.isFinite(ts) && ts > 0) return ts;
+      if (localStorage.getItem(STORAGE_KEY_SETTINGS)) return 1;
+      return 0;
     } catch {
       return 0;
     }
@@ -1352,11 +1574,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     const storageSafeSettings = stripSecretsFromSettings(merged);
     try {
       localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(storageSafeSettings));
-      localStorage.setItem('odin_trading_settings_updated_at_v1', String(now));
+      localStorage.setItem(STORAGE_KEY_SETTINGS_UPDATED_AT, String(now));
     } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.SETTINGS, storageSafeSettings, now);
+    }
 
     if (updates.defaultRiskPercent !== undefined) {
       setDefaultRiskPercentState(updates.defaultRiskPercent);
+      try {
+        localStorage.setItem(STORAGE_KEY_RISK, String(updates.defaultRiskPercent));
+      } catch {}
+      if (saveAppState) {
+        void saveAppState(APP_STATE_KEYS.DEFAULT_RISK, updates.defaultRiskPercent, now);
+      }
     }
 
     if (updates.calendarConfig !== undefined) {
@@ -2015,6 +2247,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (!supabase) return;
     setIsCloudSyncing(true);
     try {
+      const tombstones = tombstonesRef.current;
+
+      // 1. Bidirectional LWW sync for Trades
       const { data, error } = await supabase
         .from('trades')
         .select('*')
@@ -2026,17 +2261,50 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         return;
       }
 
-      if (Array.isArray(data) && data.length > 0) {
-        const converted = data.map(dbRecordToTrade);
-        const merged = mergeByUpdatedAt(tradesRef.current, converted);
-        commitTrades(merged);
-        saveTradesBatchToIDB(merged);
+      const cloudTradesRaw = Array.isArray(data) ? data.map(dbRecordToTrade) : [];
+      const cloudTradeUpdatedMap = new Map<string, number>();
+      const staleCloudDeletedTradeIds: string[] = [];
+      for (const ct of cloudTradesRaw) {
+        const delTs = tombstones.trades[ct.id] || 0;
+        const ctTs = Number(ct.updatedAt ?? 0);
+        if (delTs > ctTs) {
+          staleCloudDeletedTradeIds.push(ct.id);
+        } else {
+          cloudTradeUpdatedMap.set(ct.id, ctTs);
+        }
+      }
+
+      if (staleCloudDeletedTradeIds.length > 0) {
+        for (const delId of staleCloudDeletedTradeIds) {
+          Promise.resolve(supabase.from('trades').delete().eq('id', delId).eq('user_id', userId)).catch(() => {});
+        }
+      }
+
+      const activeCloudTrades = filterOutDeleted(cloudTradesRaw, tombstones.trades);
+      const localTrades = filterOutDeleted(tradesRef.current, tombstones.trades);
+      const mergedTrades = mergeByUpdatedAt(localTrades, activeCloudTrades);
+
+      if (mergedTrades.length > 0 || cloudTradesRaw.length > 0) {
+        commitTrades(mergedTrades);
+        void saveTradesBatchToIDB(mergedTrades);
         try {
-          localStorage.setItem(STORAGE_KEY_TRADES, JSON.stringify(merged));
+          localStorage.setItem(STORAGE_KEY_TRADES, JSON.stringify(sanitizeTradesForLocalStorage(mergedTrades)));
         } catch {}
       }
 
-      // Sync trading accounts with LWW merge
+      // Push any local-only or strictly newer local trades to Supabase
+      const tradesToPush = localTrades.filter((lt) => {
+        if (lt.source === 'AI_HYPOTHETICAL') return false;
+        const cloudTs = cloudTradeUpdatedMap.get(lt.id);
+        if (cloudTs === undefined) return true;
+        return Number(lt.updatedAt ?? 0) > cloudTs;
+      });
+      if (tradesToPush.length > 0) {
+        const records = tradesToPush.map((t) => tradeToDbRecord(t, userId));
+        Promise.resolve(supabase.from('trades').upsert(records, { onConflict: 'id' })).catch(() => {});
+      }
+
+      // 2. Bidirectional LWW sync for Trading Accounts
       const accRes = await supabase
         .from('trading_accounts')
         .select('*')
@@ -2044,13 +2312,91 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         .order('created_at', { ascending: true });
       if (accRes?.error) {
         reportCloudSyncError('Error fetching accounts from Supabase', accRes.error);
-      } else if (Array.isArray(accRes?.data) && accRes.data.length > 0) {
-        const convertedAccounts = accRes.data.map(dbRecordToAccount);
-        const mergedAccounts = mergeByUpdatedAt(rawAccountsRef.current, convertedAccounts);
-        commitAccounts(mergedAccounts);
+      } else {
+        const cloudAccountsRaw = Array.isArray(accRes?.data) ? accRes.data.map(dbRecordToAccount) : [];
+        const cloudAccUpdatedMap = new Map<string, number>();
+        for (const ca of cloudAccountsRaw) {
+          const delTs = tombstones.accounts[ca.id] || 0;
+          const caTs = Number(ca.updatedAt ?? 0);
+          if (delTs > caTs) {
+            Promise.resolve(supabase.from('trading_accounts').delete().eq('id', ca.id).eq('user_id', userId)).catch(() => {});
+          } else {
+            cloudAccUpdatedMap.set(ca.id, caTs);
+          }
+        }
+        const activeCloudAccs = filterOutDeleted(cloudAccountsRaw, tombstones.accounts);
+        const localAccs = filterOutDeleted(rawAccountsRef.current, tombstones.accounts);
+        const mergedAccounts = mergeByUpdatedAt(localAccs, activeCloudAccs);
+        if (mergedAccounts.length > 0) {
+          commitAccounts(mergedAccounts);
+          if (!mergedAccounts.some((a) => a.id === activeAccountIdRef.current)) {
+            activeAccountIdRef.current = mergedAccounts[0].id;
+            setActiveAccountId(mergedAccounts[0].id);
+          }
+        }
+        const accountsToPush = localAccs.filter((la) => {
+          const cloudTs = cloudAccUpdatedMap.get(la.id);
+          if (cloudTs === undefined) return Number(la.updatedAt ?? 0) > 0;
+          return Number(la.updatedAt ?? 0) > cloudTs;
+        });
+        if (accountsToPush.length > 0) {
+          Promise.resolve(
+            supabase.from('trading_accounts').upsert(
+              accountsToPush.map((a) => accountToDbRecord(a, userId)),
+              { onConflict: 'id' }
+            )
+          ).catch(() => {});
+        }
       }
 
-      // Sync user settings with LWW merge by updated_at
+      // 3. Bidirectional LWW sync for Custom Strategies
+      try {
+        const stratRes = await supabase
+          .from('user_strategies')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: true });
+        if (!stratRes?.error && Array.isArray(stratRes?.data)) {
+          const cloudStratsRaw = stratRes.data.map(dbRecordToStrategy);
+          const cloudStratMap = new Map<string, number>();
+          for (const cs of cloudStratsRaw) {
+            const delTs = tombstones.strategies[cs.id] || 0;
+            const csTs = Number((cs as any).updatedAt ?? cs.createdAt ?? 0);
+            if (delTs > csTs) {
+              Promise.resolve(supabase.from('user_strategies').delete().eq('id', cs.id).eq('user_id', userId)).catch(() => {});
+            } else {
+              cloudStratMap.set(cs.id, csTs);
+            }
+          }
+          const mergedStrats = mergeStrategiesByTimestamp(
+            strategiesRef.current as Array<CustomStrategy & { updatedAt?: number }>,
+            cloudStratsRaw,
+            tombstones.strategies
+          );
+          if (mergedStrats.length > 0) {
+            strategiesRef.current = mergedStrats;
+            setStrategies(mergedStrats);
+          }
+          const stratsToPush = (strategiesRef.current as Array<CustomStrategy & { updatedAt?: number }>).filter((ls) => {
+            const delTs = tombstones.strategies[ls.id] || 0;
+            const lsTs = Number(ls.updatedAt ?? 0);
+            if (delTs > lsTs || lsTs === 0) return false;
+            const cloudTs = cloudStratMap.get(ls.id);
+            if (cloudTs === undefined) return true;
+            return lsTs > cloudTs;
+          });
+          if (stratsToPush.length > 0) {
+            Promise.resolve(
+              supabase.from('user_strategies').upsert(
+                stratsToPush.map((s) => strategyToDbRecord(s, userId)),
+                { onConflict: 'user_id,id' }
+              )
+            ).catch(() => {});
+          }
+        }
+      } catch {}
+
+      // 4. Bidirectional LWW sync for User Settings (including tradePlan, preTradingChecklist, integration metadata)
       const settingsRes = await supabase
         .from('user_settings')
         .select('*')
@@ -2063,26 +2409,57 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           ? new Date(settingsRes.data.updated_at).getTime()
           : 0;
         if (cloudSettingsTs > settingsUpdatedAtRef.current) {
-          const restoredSettings = stripSecretsFromSettings({
-            ...dbRecordToSettings(settingsRes.data),
-            marketDataConfig: settingsRef.current.marketDataConfig ?? DEFAULT_USER_SETTINGS.marketDataConfig,
-            calendarConfig: settingsRef.current.calendarConfig ?? DEFAULT_USER_SETTINGS.calendarConfig,
-            webhookConfig: settingsRef.current.webhookConfig ?? DEFAULT_USER_SETTINGS.webhookConfig,
-            supabaseOverride: settingsRef.current.supabaseOverride ?? DEFAULT_USER_SETTINGS.supabaseOverride,
-            newsFeeds: settingsRef.current.newsFeeds ?? DEFAULT_USER_SETTINGS.newsFeeds,
-            allowedAiHosts: settingsRef.current.allowedAiHosts ?? DEFAULT_USER_SETTINGS.allowedAiHosts,
-            tradePlan: settingsRef.current.tradePlan ?? DEFAULT_TRADE_PLAN,
-            preTradingChecklist: settingsRef.current.preTradingChecklist ?? DEFAULT_PRE_TRADING_CHECKLIST,
-            strictPreTradeChecklist: Boolean(settingsRef.current.strictPreTradeChecklist ?? false),
+          const decodedCloud = dbRecordToSettings(settingsRes.data);
+          const restoredSanitized = hydrateSettingsWithDefaults({
+            ...settingsRef.current,
+            ...decodedCloud,
           });
-          settingsRef.current = restoredSettings;
+          const memSecrets = getLocalSecrets();
+          const hydratedWithMemSecrets: UserSettings =
+            !serverVaultAvailableRef.current
+              ? {
+                  ...restoredSanitized,
+                  aiConfig: { ...restoredSanitized.aiConfig, apiKey: memSecrets.aiApiKey || '' },
+                  ...(restoredSanitized.marketDataConfig
+                    ? { marketDataConfig: { ...restoredSanitized.marketDataConfig, apiKey: memSecrets.marketApiKey || '' } }
+                    : {}),
+                  ...(restoredSanitized.calendarConfig
+                    ? { calendarConfig: { ...restoredSanitized.calendarConfig, apiKey: memSecrets.calendarApiKey || '' } }
+                    : {}),
+                  ...(restoredSanitized.webhookConfig
+                    ? { webhookConfig: { ...restoredSanitized.webhookConfig, secretToken: memSecrets.webhookSecretToken || '' } }
+                    : {}),
+                  ...(restoredSanitized.supabaseOverride
+                    ? { supabaseOverride: { ...restoredSanitized.supabaseOverride, anonKey: memSecrets.supabaseAnonKey || '' } }
+                    : {}),
+                }
+              : restoredSanitized;
+
+          settingsRef.current = hydratedWithMemSecrets;
           settingsUpdatedAtRef.current = cloudSettingsTs;
-          setSettings(restoredSettings);
+          setSettings(hydratedWithMemSecrets);
           try {
-            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(restoredSettings));
-            localStorage.setItem('odin_trading_settings_updated_at_v1', String(cloudSettingsTs));
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(restoredSanitized));
+            localStorage.setItem(STORAGE_KEY_SETTINGS_UPDATED_AT, String(cloudSettingsTs));
           } catch {}
+          const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+          if (saveAppState) {
+            void saveAppState(APP_STATE_KEYS.SETTINGS, restoredSanitized, cloudSettingsTs);
+          }
+          if (typeof restoredSanitized.defaultRiskPercent === 'number') {
+            setDefaultRiskPercentState(restoredSanitized.defaultRiskPercent);
+          }
+        } else if (settingsUpdatedAtRef.current > cloudSettingsTs) {
+          const safeLocal = stripSecretsFromSettings(settingsRef.current);
+          Promise.resolve(
+            supabase.from('user_settings').upsert(settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current))
+          ).catch(() => {});
         }
+      } else if (settingsUpdatedAtRef.current > 0) {
+        const safeLocal = stripSecretsFromSettings(settingsRef.current);
+        Promise.resolve(
+          supabase.from('user_settings').upsert(settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current))
+        ).catch(() => {});
       }
     } catch (err) {
       reportCloudSyncError('Failed to load cloud data', err);
@@ -2103,6 +2480,13 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         const accRecords = rawAccountsRef.current.map((a) => accountToDbRecord(a, user.id));
         const accUpsert = await supabase.from('trading_accounts').upsert(accRecords, { onConflict: 'id' });
         if (accUpsert?.error) throw accUpsert.error;
+      }
+
+      if (strategiesRef.current.length > 0) {
+        const stratRecords = (strategiesRef.current as Array<CustomStrategy & { updatedAt?: number }>).map((s) =>
+          strategyToDbRecord(s, user.id)
+        );
+        await supabase.from('user_strategies').upsert(stratRecords, { onConflict: 'user_id,id' });
       }
 
       const settingsUpsert = await supabase
@@ -2139,18 +2523,23 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         reportCloudSyncError('Error fetching user profile', error);
         return;
       }
+      const applyDefaultUsernameIfUnset = (name: string) => {
+        if (!name) return;
+        const cur = settingsRef.current;
+        if (!cur.username || cur.username === 'ODIN TRADER' || cur.username === 'TRADER') {
+          const next = { ...cur, username: name };
+          settingsRef.current = next;
+          setSettings(next);
+          if (!initialLegacyRef.current?.hasAnyLegacySecrets) {
+            try {
+              localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(stripSecretsFromSettings(next)));
+            } catch {}
+          }
+        }
+      };
       if (data) {
         setUserProfile(data);
-        const resolvedName = data.display_name || fallbackName;
-        if (resolvedName) {
-          setSettings((prev) => ({
-            ...prev,
-            username:
-              !prev.username || prev.username === 'ODIN TRADER' || prev.username === 'TRADER'
-                ? resolvedName
-                : prev.username,
-          }));
-        }
+        applyDefaultUsernameIfUnset(data.display_name || fallbackName);
       } else if (targetUser) {
         const syntheticProfile = {
           id: userId,
@@ -2159,15 +2548,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           avatar_url: fallbackAvatar || null,
         };
         setUserProfile(syntheticProfile);
-        if (fallbackName) {
-          setSettings((prev) => ({
-            ...prev,
-            username:
-              !prev.username || prev.username === 'ODIN TRADER' || prev.username === 'TRADER'
-                ? fallbackName
-                : prev.username,
-          }));
-        }
+        applyDefaultUsernameIfUnset(fallbackName);
       }
     } catch (err) {
       reportCloudSyncError('Error fetching profile', err);
@@ -2374,6 +2755,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     try {
       localStorage.setItem(STORAGE_KEY_RISK, String(clamped));
     } catch {}
+    const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+    if (saveAppState) {
+      void saveAppState(APP_STATE_KEYS.DEFAULT_RISK, clamped, Date.now());
+    }
   };
 
   // Single source of truth metrics computation via calculateMetrics
@@ -2508,27 +2893,226 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setActiveScreenshotModal({ isOpen: false, screenshot: null });
   };
 
-  // Hydrate state from IndexedDB on startup
+  // Hydrate & merge state from IndexedDB on startup (safe against app updates, partial clears & LWW conflicts)
   useEffect(() => {
+    let cancelled = false;
     async function hydrateFromIDB() {
       try {
+        const getAppState = getDbOptionalFn<typeof dbMod.getAppStateFromIDB>('getAppStateFromIDB');
+        const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
+
+        // 0. Merge deleted-record tombstones across localStorage & IndexedDB first
+        let mergedTombstones = tombstonesRef.current;
+        if (getAppState) {
+          const idbTombRec = await getAppState<DeletedTombstones>(APP_STATE_KEYS.TOMBSTONES);
+          if (idbTombRec?.value) {
+            mergedTombstones = mergeTombstones(mergedTombstones, idbTombRec.value);
+            tombstonesRef.current = mergedTombstones;
+            try {
+              localStorage.setItem(STORAGE_KEY_TOMBSTONES, JSON.stringify(mergedTombstones));
+            } catch {}
+          } else if (
+            Object.keys(mergedTombstones.trades).length > 0 ||
+            Object.keys(mergedTombstones.accounts).length > 0 ||
+            Object.keys(mergedTombstones.strategies).length > 0
+          ) {
+            saveAppState && void saveAppState(APP_STATE_KEYS.TOMBSTONES, mergedTombstones, Date.now());
+          }
+        }
+        if (cancelled) return;
+
+        // 1. Hydrate/recover settings & UI preferences from IDB app_state if newer or missing in localStorage
+        if (getAppState) {
+          const idbSettingsRec = await getAppState<UserSettings>(APP_STATE_KEYS.SETTINGS);
+          const localTs = settingsUpdatedAtRef.current;
+          const hasLocalSettings = (() => {
+            try {
+              return Boolean(localStorage.getItem(STORAGE_KEY_SETTINGS));
+            } catch {
+              return false;
+            }
+          })();
+
+          if (idbSettingsRec?.value && (!hasLocalSettings || Number(idbSettingsRec.updatedAt ?? 0) > localTs)) {
+            const safeRestored = hydrateSettingsWithDefaults(idbSettingsRec.value);
+            const memSecrets = getLocalSecrets();
+            const restoredWithMem: UserSettings =
+              !serverVaultAvailableRef.current
+                ? {
+                    ...safeRestored,
+                    aiConfig: { ...safeRestored.aiConfig, apiKey: memSecrets.aiApiKey || '' },
+                    ...(safeRestored.marketDataConfig
+                      ? { marketDataConfig: { ...safeRestored.marketDataConfig, apiKey: memSecrets.marketApiKey || '' } }
+                      : {}),
+                    ...(safeRestored.calendarConfig
+                      ? { calendarConfig: { ...safeRestored.calendarConfig, apiKey: memSecrets.calendarApiKey || '' } }
+                      : {}),
+                    ...(safeRestored.webhookConfig
+                      ? { webhookConfig: { ...safeRestored.webhookConfig, secretToken: memSecrets.webhookSecretToken || '' } }
+                      : {}),
+                    ...(safeRestored.supabaseOverride
+                      ? { supabaseOverride: { ...safeRestored.supabaseOverride, anonKey: memSecrets.supabaseAnonKey || '' } }
+                      : {}),
+                  }
+                : safeRestored;
+            const restoredTs = Number(idbSettingsRec.updatedAt ?? Date.now());
+            settingsRef.current = restoredWithMem;
+            settingsUpdatedAtRef.current = restoredTs;
+            setSettings(restoredWithMem);
+            try {
+              localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(safeRestored));
+              localStorage.setItem(STORAGE_KEY_SETTINGS_UPDATED_AT, String(restoredTs));
+            } catch {}
+          } else if (hasLocalSettings && saveAppState && (!idbSettingsRec || localTs > Number(idbSettingsRec.updatedAt ?? 0))) {
+            void saveAppState(APP_STATE_KEYS.SETTINGS, stripSecretsFromSettings(settingsRef.current), localTs || Date.now());
+          }
+
+          const idbPairsRec = await getAppState<string[]>(APP_STATE_KEYS.PAIRS);
+          if (idbPairsRec?.value && Array.isArray(idbPairsRec.value) && idbPairsRec.value.length > 0) {
+            setAvailablePairs((prev) => {
+              const merged = Array.from(new Set([...DEFAULT_PAIRS, ...prev, ...idbPairsRec.value]));
+              try {
+                localStorage.setItem(STORAGE_KEY_PAIRS, JSON.stringify(merged));
+              } catch {}
+              return merged;
+            });
+          } else if (saveAppState) {
+            void saveAppState(APP_STATE_KEYS.PAIRS, availablePairs, Date.now());
+          }
+
+          const idbRiskRec = await getAppState<number>(APP_STATE_KEYS.DEFAULT_RISK);
+          if (idbRiskRec?.value !== undefined && Number.isFinite(Number(idbRiskRec.value)) && !localStorage.getItem(STORAGE_KEY_RISK)) {
+            setDefaultRiskPercentState(Number(idbRiskRec.value));
+          }
+        }
+        if (cancelled) return;
+
+        // 2. Non-destructive LWW merge for Trades
         const idbTrades = await getAllTradesFromIDB();
-        if (idbTrades && idbTrades.length > 0) {
-          commitTrades(idbTrades);
+        if (cancelled) return;
+        const normalizedIdbTrades = filterOutDeleted(normalizeStoredTrades(idbTrades), mergedTombstones.trades);
+        const currentTrades = filterOutDeleted(tradesRef.current, mergedTombstones.trades);
+        if (normalizedIdbTrades.length > 0 || currentTrades.length !== tradesRef.current.length) {
+          const mergedTrades = mergeByUpdatedAt(currentTrades, normalizedIdbTrades);
+          commitTrades(mergedTrades);
+          try {
+            localStorage.setItem(STORAGE_KEY_TRADES, JSON.stringify(sanitizeTradesForLocalStorage(mergedTrades)));
+          } catch {}
         }
+
+        // 3. Non-destructive LWW merge for Accounts
         const idbAccounts = await getAllAccountsFromIDB();
-        if (idbAccounts && idbAccounts.length > 0) {
-          commitAccounts(idbAccounts);
+        if (cancelled) return;
+        const validIdbAccs = filterOutDeleted(sanitizeAccountsForStorage(idbAccounts), mergedTombstones.accounts);
+        if (validIdbAccs.length > 0) {
+          const mergedAccs = mergeByUpdatedAt(
+            filterOutDeleted(rawAccountsRef.current, mergedTombstones.accounts),
+            validIdbAccs
+          );
+          if (mergedAccs.length > 0) {
+            commitAccounts(mergedAccs);
+            if (!mergedAccs.some((a) => a.id === activeAccountIdRef.current)) {
+              activeAccountIdRef.current = mergedAccs[0].id;
+              setActiveAccountId(mergedAccs[0].id);
+            }
+          }
         }
+
+        // 4. Non-destructive LWW merge for Strategies
         const idbStrategies = await getAllStrategiesFromIDB();
+        if (cancelled) return;
         if (idbStrategies && idbStrategies.length > 0) {
-          setStrategies(idbStrategies);
+          const mergedStrats = mergeStrategiesByTimestamp(
+            strategiesRef.current as Array<CustomStrategy & { updatedAt?: number }>,
+            idbStrategies as Array<CustomStrategy & { updatedAt?: number }>,
+            mergedTombstones.strategies
+          );
+          if (mergedStrats.length > 0) {
+            strategiesRef.current = mergedStrats;
+            setStrategies(mergedStrats);
+            if (!mergedStrats.some((s) => s.id === activeStrategyIdRef.current)) {
+              activeStrategyIdRef.current = mergedStrats[0].id;
+              setActiveStrategyId(mergedStrats[0].id);
+            }
+          }
         }
+
+        // 5. Restore active selections from IDB if missing in localStorage at boot
+        if (getAppState) {
+          const idbActiveAcc = await getAppState<string>(APP_STATE_KEYS.ACTIVE_ACCOUNT_ID);
+          if (idbActiveAcc?.value && !hadPersistedActiveAccAtBootRef.current) {
+            if (rawAccountsRef.current.some((a) => a.id === idbActiveAcc.value)) {
+              activeAccountIdRef.current = idbActiveAcc.value;
+              setActiveAccountId(idbActiveAcc.value);
+              try {
+                localStorage.setItem(STORAGE_KEY_ACTIVE_ACC_ID, idbActiveAcc.value);
+              } catch {}
+            }
+          }
+          const idbActiveStrat = await getAppState<string>(APP_STATE_KEYS.ACTIVE_STRATEGY_ID);
+          if (idbActiveStrat?.value && !hadPersistedActiveStratAtBootRef.current) {
+            if (strategiesRef.current.some((s) => s.id === idbActiveStrat.value)) {
+              activeStrategyIdRef.current = idbActiveStrat.value;
+              setActiveStrategyId(idbActiveStrat.value);
+              try {
+                localStorage.setItem(STORAGE_KEY_ACTIVE_STRAT_ID, idbActiveStrat.value);
+              } catch {}
+            }
+          }
+        }
+        idbHydrationDoneRef.current = true;
       } catch (err) {
+        idbHydrationDoneRef.current = true;
         console.error('Failed to hydrate from IndexedDB:', err);
       }
     }
     hydrateFromIDB();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Sync changes across open browser tabs cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleStorageSync = (e: StorageEvent) => {
+      if (!e.key || !e.newValue) return;
+      try {
+        if (e.key === STORAGE_KEY_SETTINGS) {
+          const parsed = hydrateSettingsWithDefaults(JSON.parse(e.newValue));
+          const otherTs = Number(localStorage.getItem(STORAGE_KEY_SETTINGS_UPDATED_AT) || '0');
+          if (otherTs >= settingsUpdatedAtRef.current) {
+            settingsUpdatedAtRef.current = otherTs;
+            settingsRef.current = parsed;
+            setSettings(parsed);
+          }
+        } else if (e.key === STORAGE_KEY_TRADES) {
+          const parsed = filterOutDeleted(normalizeStoredTrades(JSON.parse(e.newValue)), tombstonesRef.current.trades);
+          commitTrades(mergeByUpdatedAt(tradesRef.current, parsed));
+        } else if (e.key === STORAGE_KEY_ACCOUNTS) {
+          const parsed = filterOutDeleted(sanitizeAccountsForStorage(JSON.parse(e.newValue)), tombstonesRef.current.accounts);
+          if (parsed.length > 0) commitAccounts(mergeByUpdatedAt(rawAccountsRef.current, parsed));
+        } else if (e.key === STORAGE_KEY_STRATEGIES) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const merged = mergeStrategiesByTimestamp(
+              strategiesRef.current as Array<CustomStrategy & { updatedAt?: number }>,
+              parsed,
+              tombstonesRef.current.strategies
+            );
+            strategiesRef.current = merged;
+            setStrategies(merged);
+          }
+        } else if (e.key === STORAGE_KEY_PAIRS) {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setAvailablePairs(Array.from(new Set([...DEFAULT_PAIRS, ...parsed])));
+          }
+        }
+      } catch {}
+    };
+    window.addEventListener('storage', handleStorageSync);
+    return () => window.removeEventListener('storage', handleStorageSync);
   }, []);
 
   // Sync accounts and strategies to IndexedDB when modified
@@ -2613,6 +3197,24 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
     }
 
+    const tiltWarn = evaluateImmediateTiltWarning(
+      newTrade,
+      nextTrades,
+      settingsRef.current.preTradingChecklist
+    );
+    if (tiltWarn) {
+      pushNotification({
+        category: 'COACH',
+        severity: tiltWarn.severity,
+        title: tiltWarn.title,
+        message: tiltWarn.message,
+        dedupeKey: `coach-warn:${newTrade.id}:${tiltWarn.title}`,
+        actionLabel: 'Open AI Coach',
+        actionTab: 'analytics',
+        actionTradeId: newTrade.id,
+      });
+    }
+
     return newTrade;
   };
 
@@ -2672,9 +3274,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const deleteTrade = (id: string) => {
+    const now = Date.now();
     const nextTrades = tradesRef.current.filter((t) => t.id !== id);
     commitTrades(nextTrades);
     deleteTradeFromIDB(id);
+    persistTombstones({
+      ...tombstonesRef.current,
+      trades: { ...tombstonesRef.current.trades, [id]: now },
+    });
 
     if (user && isSupabaseConfigured && supabase) {
       supabase.from('trades').delete().eq('id', id).eq('user_id', user.id).then(({ error }) => {
@@ -2684,10 +3291,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const executeClearBacktestTrades = () => {
+    const now = Date.now();
     const removed = tradesRef.current.filter((t) => t.isBacktest);
     const nextTrades = tradesRef.current.filter((t) => !t.isBacktest);
     commitTrades(nextTrades);
-    removed.forEach((t) => deleteTradeFromIDB(t.id));
+    const nextTombTrades = { ...tombstonesRef.current.trades };
+    removed.forEach((t) => {
+      deleteTradeFromIDB(t.id);
+      nextTombTrades[t.id] = now;
+    });
+    persistTombstones({ ...tombstonesRef.current, trades: nextTombTrades });
 
     if (user && isSupabaseConfigured && supabase) {
       supabase.from('trades').delete().eq('user_id', user.id).eq('is_backtest', true).then(({ error }) => {
@@ -2825,6 +3438,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         closedAt: nowMs,
       };
       setRecentAutoClosedNotices((prev) => [notice, ...prev].slice(0, 5));
+
+      pushNotification({
+        category: 'TRADE',
+        severity: outcome === 'WIN' ? 'success' : outcome === 'LOSS' ? 'warning' : 'info',
+        title: `${target.direction} ${target.pair} Closed (${outcome})`,
+        message: `${realizedR > 0 ? `+${realizedR}` : realizedR}R (${pnlUSD >= 0 ? `+$${pnlUSD}` : `-$${Math.abs(pnlUSD)}`}) @ ${formattedExit}`,
+        dedupeKey: `trade-close:${tradeId}:${outcome}`,
+        actionLabel: 'Open AI Debrief',
+        actionTab: 'analytics',
+        actionTradeId: tradeId,
+      });
     }
 
     return resolvedTrade;
@@ -2847,6 +3471,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           tracking: evalResult.tracking,
         }
       );
+    }
+
+    if (evalResult.newMilestones.length > 0) {
+      for (const m of evalResult.newMilestones) {
+        pushNotification({
+          category: 'TRADE',
+          severity: m.type === 'DRAWDOWN_ALERT' ? 'warning' : 'success',
+          title: `${target.pair} Trade Milestone`,
+          message: m.message,
+          dedupeKey: `ms:${target.id}:${m.type}`,
+          actionLabel: 'View Journal',
+          actionTab: 'journal',
+          actionTradeId: target.id,
+        });
+      }
     }
 
     return updateTrade(tradeId, { tracking: evalResult.tracking });
@@ -2972,6 +3611,22 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         const nextTrades = tradesRef.current.map((t) => {
           const upd = openUpdates.get(t.id);
           if (!upd) return t;
+          const prevTypes = new Set((t.tracking?.milestones || []).map((m) => m.type));
+          const freshMilestones = (upd.tracking?.milestones || []).filter(
+            (m) => m.type !== 'OPENED' && !prevTypes.has(m.type)
+          );
+          for (const m of freshMilestones) {
+            pushNotification({
+              category: 'TRADE',
+              severity: m.type === 'DRAWDOWN_ALERT' ? 'warning' : 'success',
+              title: `${t.pair} Trade Milestone`,
+              message: m.message,
+              dedupeKey: `ms:${t.id}:${m.type}`,
+              actionLabel: 'View Journal',
+              actionTab: 'journal',
+              actionTradeId: t.id,
+            });
+          }
           const updatedTrade: Trade = {
             ...t,
             tracking: upd.tracking,
@@ -3031,6 +3686,347 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       clearInterval(intervalId);
     };
   }, [activeOpenTrades.length, hasMarketDataConfigured]);
+
+  // Unified Notification Center state, persistence, and live monitors
+  const [notifications, setNotifications] = useState<OdinNotification[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_NOTIFICATIONS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.slice(0, 60);
+        }
+      }
+    } catch {}
+    return [];
+  });
+  const notificationsRef = useRef<OdinNotification[]>(notifications);
+  notificationsRef.current = notifications;
+
+  const [activeToastNotifications, setActiveToastNotifications] = useState<OdinNotification[]>([]);
+  const [coachFocusTradeId, setCoachFocusTradeId] = useState<string | null>(null);
+
+  const openCoachForTrade = useCallback((tradeId?: string) => {
+    setCoachFocusTradeId(tradeId || null);
+    setActiveTab('analytics');
+  }, []);
+
+  const clearCoachFocusTradeId = useCallback(() => {
+    setCoachFocusTradeId(null);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_NOTIFICATIONS, JSON.stringify(notifications.slice(0, 60)));
+    } catch {}
+  }, [notifications]);
+
+  const dismissToastNotification = useCallback((id: string) => {
+    setActiveToastNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const isCategoryEnabled = (category: NotificationCategory, prefs = settingsRef.current.notificationPreferences): boolean => {
+    const resolved = prefs || DEFAULT_NOTIFICATION_PREFERENCES;
+    if (!resolved.enabled) return false;
+    const cats = resolved.categories || DEFAULT_NOTIFICATION_PREFERENCES.categories;
+    switch (category) {
+      case 'TRADE':
+        return Boolean(cats.tradeMilestones);
+      case 'SESSION':
+        return Boolean(cats.killZone);
+      case 'NEWS':
+        return Boolean(cats.newsBlackout);
+      case 'RISK':
+        return Boolean(cats.riskLimits);
+      case 'PRICE_ALERT':
+        return Boolean(cats.priceAlerts);
+      case 'COACH':
+        return Boolean(cats.coachTilt);
+      default:
+        return true;
+    }
+  };
+
+  const pushNotification = useCallback(
+    (
+      input: Omit<OdinNotification, 'id' | 'createdAt' | 'read'> & { force?: boolean }
+    ): OdinNotification | null => {
+      const prefs = settingsRef.current.notificationPreferences || DEFAULT_NOTIFICATION_PREFERENCES;
+      if (!input.force && !isCategoryEnabled(input.category, prefs)) {
+        return null;
+      }
+
+      const now = Date.now();
+      if (input.dedupeKey && !input.force) {
+        const twelveHoursAgo = now - 12 * 3600 * 1000;
+        const already = notificationsRef.current.some(
+          (n) => n.dedupeKey === input.dedupeKey && n.createdAt >= twelveHoursAgo
+        );
+        if (already) return null;
+      }
+
+      const created: OdinNotification = {
+        id: `notif-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        category: input.category,
+        severity: input.severity,
+        title: input.title,
+        message: input.message,
+        createdAt: now,
+        read: false,
+        ...(input.dedupeKey ? { dedupeKey: input.dedupeKey } : {}),
+        ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),
+        ...(input.actionTab ? { actionTab: input.actionTab } : {}),
+        ...(input.actionSettingsSection ? { actionSettingsSection: input.actionSettingsSection } : {}),
+        ...(input.actionTradeId ? { actionTradeId: input.actionTradeId } : {}),
+      };
+
+      const nextList = [created, ...notificationsRef.current].slice(0, 60);
+      notificationsRef.current = nextList;
+      setNotifications(nextList);
+
+      setActiveToastNotifications((prev) => [created, ...prev].slice(0, 3));
+      const ttl = created.severity === 'critical' ? 12_000 : 7_500;
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          setActiveToastNotifications((prev) => prev.filter((n) => n.id !== created.id));
+        }, ttl);
+      }
+
+      if (prefs.soundChime) {
+        playNotificationChime(created.severity);
+      }
+
+      if (
+        prefs.browserPush &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification(created.title, { body: created.message });
+        } catch {}
+      }
+
+      return created;
+    },
+    []
+  );
+
+  const markNotificationRead = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setActiveToastNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const clearAllNotifications = useCallback(() => {
+    setNotifications([]);
+    setActiveToastNotifications([]);
+  }, []);
+
+  const triggerTestNotification = useCallback(() => {
+    pushNotification({
+      force: true,
+      category: 'SESSION',
+      severity: 'info',
+      title: 'ODIN Live Alert Test',
+      message: 'Notifications, chime playback, and header badge alerts are operational.',
+      actionLabel: 'Notification Settings',
+      actionTab: 'settings',
+      actionSettingsSection: 'notifications',
+    });
+  }, [pushNotification]);
+
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  // Monitor Risk Hard Gates & Prop Firm Drawdown thresholds
+  useEffect(() => {
+    const todayKey = new Date().toISOString().split('T')[0];
+
+    if (metrics.isDailyLossCapTripped) {
+      pushNotification({
+        category: 'RISK',
+        severity: 'critical',
+        title: `Hard Gate Tripped: ${metrics.todayLossCount}/${settings.maxDailyLosses} Losses`,
+        message: 'Daily loss cap reached. Session executions locked to protect capital.',
+        dedupeKey: `risk-loss-cap:${activeAccountId}:${todayKey}`,
+        actionLabel: 'Review Rules',
+        actionTab: 'risk_rules',
+      });
+    } else if (settings.maxDailyLosses >= 2 && metrics.todayLossCount === settings.maxDailyLosses - 1) {
+      pushNotification({
+        category: 'RISK',
+        severity: 'warning',
+        title: `Daily Loss Warning (${metrics.todayLossCount}/${settings.maxDailyLosses})`,
+        message: 'One stop-out away from daily hard gate lockout. Enforce full checklist verification.',
+        dedupeKey: `risk-loss-warn:${activeAccountId}:${todayKey}:${metrics.todayLossCount}`,
+        actionLabel: 'Open AI Coach',
+        actionTab: 'analytics',
+      });
+    }
+
+    if (metrics.isDailyTradeCapReached) {
+      pushNotification({
+        category: 'RISK',
+        severity: 'warning',
+        title: `Daily Trade Cap Reached (${metrics.todayTradesCount}/${settings.maxDailyTrades})`,
+        message: 'Maximum daily setup quota hit. Avoid overtrading outside your A+ playbook.',
+        dedupeKey: `risk-trade-cap:${activeAccountId}:${todayKey}`,
+        actionLabel: 'Review Rules',
+        actionTab: 'risk_rules',
+      });
+    }
+
+    if (propFirmMetrics) {
+      if (propFirmMetrics.status === 'BREACHED' && propFirmMetrics.breachReason) {
+        pushNotification({
+          category: 'RISK',
+          severity: 'critical',
+          title: `Prop Firm Limit Breached (${activeAccount.name})`,
+          message: propFirmMetrics.breachReason,
+          dedupeKey: `prop-breach:${activeAccountId}:${todayKey}`,
+          actionLabel: 'View Dashboard',
+          actionTab: 'dashboard',
+        });
+      } else if (
+        propFirmMetrics.maxDailyLossUSD > 0 &&
+        propFirmMetrics.dailyLossUsedUSD / propFirmMetrics.maxDailyLossUSD >= 0.75
+      ) {
+        pushNotification({
+          category: 'RISK',
+          severity: 'warning',
+          title: `Prop Daily Drawdown Alert (${activeAccount.name})`,
+          message: `Used $${Math.round(propFirmMetrics.dailyLossUsedUSD).toLocaleString()} of $${Math.round(propFirmMetrics.maxDailyLossUSD).toLocaleString()} daily limit.`,
+          dedupeKey: `prop-dd75:${activeAccountId}:${todayKey}`,
+          actionLabel: 'Review Risk',
+          actionTab: 'risk_rules',
+        });
+      }
+    }
+  }, [
+    metrics.isDailyLossCapTripped,
+    metrics.todayLossCount,
+    metrics.isDailyTradeCapReached,
+    metrics.todayTradesCount,
+    settings.maxDailyLosses,
+    settings.maxDailyTrades,
+    propFirmMetrics,
+    activeAccountId,
+    activeAccount.name,
+    pushNotification,
+  ]);
+
+  // Monitor Kill Zone sessions & upcoming/active News Blackouts every 30s
+  useEffect(() => {
+    const checkSessionAndNews = () => {
+      const now = new Date();
+      const utcDateStr = now.toISOString().split('T')[0];
+      const utcTimeStr = `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`;
+      const curSettings = settingsRef.current;
+
+      const primaryKz = isLondonKillZone(
+        now,
+        curSettings.sessionStartUTC,
+        curSettings.sessionEndUTC,
+        curSettings.sessionName
+      );
+      if (primaryKz.isActive) {
+        pushNotification({
+          category: 'SESSION',
+          severity: 'info',
+          title: `Kill Zone Active: ${curSettings.sessionName}`,
+          message: `${curSettings.sessionStartUTC}–${curSettings.sessionEndUTC} UTC (${primaryKz.minutesUntilClose}m remaining).`,
+          dedupeKey: `kz:${utcDateStr}:${curSettings.sessionName}:${curSettings.sessionStartUTC}`,
+          actionLabel: 'Open Charts',
+          actionTab: 'charts',
+        });
+      }
+
+      if (curSettings.enableNYSession) {
+        const nyKz = isLondonKillZone(
+          now,
+          curSettings.nySessionStartUTC,
+          curSettings.nySessionEndUTC,
+          'NY Kill Zone'
+        );
+        if (nyKz.isActive) {
+          pushNotification({
+            category: 'SESSION',
+            severity: 'info',
+            title: 'Kill Zone Active: NY Session',
+            message: `${curSettings.nySessionStartUTC}–${curSettings.nySessionEndUTC} UTC (${nyKz.minutesUntilClose}m remaining).`,
+            dedupeKey: `kz-ny:${utcDateStr}:${curSettings.nySessionStartUTC}`,
+            actionLabel: 'Open Charts',
+            actionTab: 'charts',
+          });
+        }
+      }
+
+      const events = calendarEventsRef.current;
+      if (events.length > 0) {
+        const pairCurrencies = (selectedPair || 'EUR/USD').split('/');
+        const stdMin = curSettings.tradePlan?.standardNewsBlackoutMin ?? 15;
+        const majMin = curSettings.tradePlan?.majorNewsBlackoutMin ?? 60;
+        const blackout = checkNewsBlackout(utcTimeStr, pairCurrencies, events, utcDateStr, stdMin, majMin);
+        if (blackout.isBlackout && blackout.activeEvents.length > 0) {
+          const ev = blackout.activeEvents[0];
+          pushNotification({
+            category: 'NEWS',
+            severity: 'warning',
+            title: `News Blackout Active (${selectedPair})`,
+            message: blackout.reason || `${ev.currency} ${ev.title} (${ev.timeUTC} UTC)`,
+            dedupeKey: `news-blackout:${utcDateStr}:${ev.id || ev.title}`,
+            actionLabel: 'View News',
+            actionTab: 'news_ai',
+          });
+        }
+      }
+    };
+
+    checkSessionAndNews();
+    const timer = window.setInterval(checkSessionAndNews, 30_000);
+    return () => window.clearInterval(timer);
+  }, [
+    settings.sessionName,
+    settings.sessionStartUTC,
+    settings.sessionEndUTC,
+    settings.enableNYSession,
+    settings.nySessionStartUTC,
+    settings.nySessionEndUTC,
+    settings.tradePlan?.standardNewsBlackoutMin,
+    settings.tradePlan?.majorNewsBlackoutMin,
+    selectedPair,
+    calendarEvents,
+    pushNotification,
+  ]);
+
+  // Listen for price alerts evaluated inside AlertAndWebhookCenter
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPriceAlertTriggered = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (!detail) return;
+      pushNotification({
+        category: 'PRICE_ALERT',
+        severity: 'warning',
+        title: detail.title || `Price Alert Triggered (${detail.symbol || 'Asset'})`,
+        message: detail.message || 'Configured alert condition crossed live price feed.',
+        dedupeKey: detail.dedupeKey,
+        actionLabel: 'Open Charts',
+        actionTab: 'charts',
+      });
+    };
+    window.addEventListener('odin:alert-triggered', onPriceAlertTriggered);
+    return () => window.removeEventListener('odin:alert-triggered', onPriceAlertTriggered);
+  }, [pushNotification]);
 
   const loadSampleTrades = () => {
     const now = Date.now();
@@ -3092,6 +4088,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const executeClearAllTrades = async () => {
+    const now = Date.now();
+    const nextTombTrades = { ...tombstonesRef.current.trades };
+    tradesRef.current.forEach((t) => {
+      nextTombTrades[t.id] = now;
+    });
+    persistTombstones({ ...tombstonesRef.current, trades: nextTombTrades });
     commitTrades([]);
     await clearAllTradesFromIDB();
     try {
@@ -3339,6 +4341,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             return;
           }
 
+          const nextTombTrades = { ...tombstonesRef.current.trades };
+          for (const t of plan.trades) {
+            delete nextTombTrades[t.id];
+          }
+          persistTombstones({ ...tombstonesRef.current, trades: nextTombTrades });
+
           if (mode === 'replace') {
             await clearAllTradesFromIDB();
             commitTrades(plan.trades);
@@ -3359,6 +4367,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
               const existingStratIds = new Set(strategiesRef.current.map((s) => s.id));
               const newStrats = preview.strategies.filter((s) => !existingStratIds.has(s.id));
               if (newStrats.length > 0) setStrategies((prev) => [...prev, ...newStrats]);
+            }
+          }
+
+          if (userRef.current && isSupabaseConfigured && supabase) {
+            const activeUserId = userRef.current.id;
+            const recordsToSync = (mode === 'replace' ? plan.trades : preview.newTrades)
+              .filter((t) => t.source !== 'AI_HYPOTHETICAL')
+              .map((t) => tradeToDbRecord(t, activeUserId));
+            if (recordsToSync.length > 0) {
+              Promise.resolve(supabase.from('trades').upsert(recordsToSync, { onConflict: 'id' })).catch(() => {});
             }
           }
 
@@ -3507,6 +4525,20 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         syncActiveTradesNow,
         recordManualPriceCheckpoint,
         moveTradeStopToBreakeven,
+        // Unified Notifications & Coach Deep-Link
+        notifications,
+        unreadNotificationsCount,
+        activeToastNotifications,
+        pushNotification,
+        markNotificationRead,
+        markAllNotificationsRead,
+        dismissNotification,
+        dismissToastNotification,
+        clearAllNotifications,
+        triggerTestNotification,
+        coachFocusTradeId,
+        openCoachForTrade,
+        clearCoachFocusTradeId,
         loadSampleTrades,
         resetToDefaultData,
         clearAllTrades,
