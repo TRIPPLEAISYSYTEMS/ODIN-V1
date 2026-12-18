@@ -162,6 +162,51 @@ describe('Phase 5: Runtime Public Config, Settings Headers, Gemini AbortControll
     expect(getAuthCallbackUrl()).toBe('https://odin-app.example.com/');
   });
 
+  it('falls back to static build Supabase public config on GitHub Pages when /api/public-config returns 404, but respects server cloudAuthEnabled: false', async () => {
+    (globalThis as any).window = {
+      location: { origin: 'https://trippleaisysytems.github.io' },
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {},
+      },
+    };
+    (globalThis as any).__ODIN_STATIC_PUBLIC_CONFIG__ = {
+      supabaseUrl: 'https://static-ghpages.supabase.co',
+      supabaseAnonKey: 'sb_publishable_static_pages_key',
+      cloudAuthEnabled: true,
+    };
+
+    try {
+      // Static host returns 404 HTML for /api/public-config
+      globalThis.fetch = (async () =>
+        new Response('<!doctype html><html><body>Not Found</body></html>', { status: 404 })) as typeof fetch;
+
+      const staticRes = await initSupabaseRuntime(undefined, { forceRefresh: true });
+      expect(staticRes).toEqual({
+        configured: true,
+        url: 'https://static-ghpages.supabase.co',
+      });
+      expect(getIsSupabaseConfigured()).toBe(true);
+
+      // Express server explicitly reporting cloudAuthEnabled: false must not be overridden
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({ supabaseUrl: '', supabaseAnonKey: '', cloudAuthEnabled: false }),
+          { status: 200 }
+        )) as typeof fetch;
+
+      const disabledRes = await initSupabaseRuntime(undefined, { forceRefresh: true });
+      expect(disabledRes).toEqual({
+        configured: false,
+        url: '',
+      });
+      expect(getIsSupabaseConfigured()).toBe(false);
+    } finally {
+      delete (globalThis as any).__ODIN_STATIC_PUBLIC_CONFIG__;
+    }
+  });
+
   it('parses x-ai-allowed-hosts safely and enforces SSRF / host checks across local and cloud modes', async () => {
     expect(
       parseAllowedAiHostsHeader(

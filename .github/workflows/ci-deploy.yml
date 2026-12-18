@@ -104,6 +104,8 @@ jobs:
       - name: Build static bundle for GitHub Pages
         env:
           PUBLIC_BASE_PATH: ${{ steps.pages_base.outputs.base_path }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL || 'https://ejauqxthugjlwwfunmyz.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY || 'sb_publishable_2M7RMHwRCD6GGOVs-3llig_GSkIVwQU' }}
         run: |
           npm run build
           cp dist/index.html dist/404.html

@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -14,11 +14,54 @@ function resolvePublicBasePath(): string {
   return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command, mode }) => {
   const base = resolvePublicBasePath();
+  const isVitest = Boolean(process.env.VITEST);
+  const env = loadEnv(mode, rootDir, '');
+
+  const staticSupabaseUrl = (
+    env.SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  const staticSupabaseAnonKey = (
+    env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+
+  const hasStaticSupabase =
+    command === 'build' &&
+    !isVitest &&
+    Boolean(staticSupabaseUrl && staticSupabaseAnonKey) &&
+    staticSupabaseUrl.startsWith('https://') &&
+    !staticSupabaseUrl.includes('your-project') &&
+    !staticSupabaseAnonKey.includes('your-anon-key');
 
   return {
     base,
+    ...(hasStaticSupabase
+      ? {
+          define: {
+            __ODIN_STATIC_PUBLIC_CONFIG__: JSON.stringify({
+              supabaseUrl: staticSupabaseUrl,
+              supabaseAnonKey: staticSupabaseAnonKey,
+              cloudAuthEnabled: true,
+            }),
+          },
+        }
+      : {}),
     plugins: [
       react(),
       tailwindcss(),

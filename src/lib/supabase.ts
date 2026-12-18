@@ -85,10 +85,27 @@ function applySupabaseCredentials(pair: { url: string; anonKey: string } | null)
   return true;
 }
 
+declare const __ODIN_STATIC_PUBLIC_CONFIG__: PublicRuntimeConfig | undefined;
+
+function getStaticBuildPublicConfig(): { url: string; anonKey: string } | null {
+  try {
+    if (typeof __ODIN_STATIC_PUBLIC_CONFIG__ === 'undefined' || !__ODIN_STATIC_PUBLIC_CONFIG__) {
+      return null;
+    }
+    return isValidSupabasePair(
+      __ODIN_STATIC_PUBLIC_CONFIG__.supabaseUrl,
+      __ODIN_STATIC_PUBLIC_CONFIG__.supabaseAnonKey
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Lazily initializes the browser Supabase client from either:
- * 1) User-supplied override credentials in Settings -> Integrations & Secrets, or
- * 2) Runtime server config endpoint `GET /api/public-config` (never build-time VITE_* constants).
+ * Lazily initializes the browser Supabase client from:
+ * 1) Explicit override credentials (if supplied),
+ * 2) Runtime server config endpoint `GET /api/public-config` (never build-time VITE_* constants), or
+ * 3) Static build-time public config fallback for static deployments (e.g. GitHub Pages) when `/api/public-config` is unavailable.
  */
 export async function initSupabaseRuntime(
   override?: SupabaseOverrideCredentials,
@@ -109,6 +126,7 @@ export async function initSupabaseRuntime(
       return { configured: isSupabaseConfigured, url: activeSupabaseUrl };
     }
 
+    let serverExplicitlyDisabled = false;
     try {
       const res = await fetch('/api/public-config', {
         method: 'GET',
@@ -116,14 +134,27 @@ export async function initSupabaseRuntime(
       });
       if (res.ok) {
         const data = (await res.json().catch(() => null)) as PublicRuntimeConfig | null;
-        const runtimePair = isValidSupabasePair(data?.supabaseUrl, data?.supabaseAnonKey);
-        if (runtimePair) {
-          applySupabaseCredentials(runtimePair);
-          return { configured: true, url: runtimePair.url };
+        if (data && typeof data === 'object') {
+          const runtimePair = isValidSupabasePair(data.supabaseUrl, data.supabaseAnonKey);
+          if (runtimePair) {
+            applySupabaseCredentials(runtimePair);
+            return { configured: true, url: runtimePair.url };
+          }
+          if (data.cloudAuthEnabled === false) {
+            serverExplicitlyDisabled = true;
+          }
         }
       }
     } catch {
-      // Offline / unconfigured runtime falls back cleanly to local IndexedDB mode
+      // Offline or static hosting (e.g. GitHub Pages without Express /api/public-config)
+    }
+
+    if (!serverExplicitlyDisabled) {
+      const staticPair = getStaticBuildPublicConfig();
+      if (staticPair) {
+        applySupabaseCredentials(staticPair);
+        return { configured: true, url: staticPair.url };
+      }
     }
 
     applySupabaseCredentials(null);
