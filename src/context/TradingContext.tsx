@@ -1544,6 +1544,27 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setCloudSyncError(fullMsg);
   };
 
+  const isMissingPreferencesMetaColumnError = (err: any): boolean => {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      msg.includes('preferences_meta') &&
+      (code === 'PGRST204' || code === '42703' || msg.includes('schema cache') || msg.includes('column'))
+    );
+  };
+
+  const upsertUserSettingsResilient = async (client: any, record: Record<string, any>) => {
+    const firstRes = await client.from('user_settings').upsert(record);
+    if (firstRes?.error && 'preferences_meta' in record && isMissingPreferencesMetaColumnError(firstRes.error)) {
+      const { preferences_meta: _omit, ...legacyRecord } = record;
+      console.warn(
+        '[ODIN Cloud Sync] user_settings.preferences_meta is not yet migrated in Supabase; synced core settings without it. Run supabase/migrations/20261218_persistence_hardening.sql to sync extended preferences.'
+      );
+      return client.from('user_settings').upsert(legacyRecord);
+    }
+    return firstRes;
+  };
+
   const updateSettings = (updates: Partial<UserSettings>) => {
     const now = Date.now();
     const activeUser = userRef.current;
@@ -1603,9 +1624,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
       Promise.resolve(
-        supabaseMod.supabase
-          .from('user_settings')
-          .upsert(settingsToDbRecord(storageSafeSettings, activeUser.id, now))
+        upsertUserSettingsResilient(
+          supabaseMod.supabase,
+          settingsToDbRecord(storageSafeSettings, activeUser.id, now)
+        )
       )
         .then((res: any) => {
           if (res?.error) {
@@ -2452,13 +2474,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         } else if (settingsUpdatedAtRef.current > cloudSettingsTs) {
           const safeLocal = stripSecretsFromSettings(settingsRef.current);
           Promise.resolve(
-            supabase.from('user_settings').upsert(settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current))
+            upsertUserSettingsResilient(
+              supabase,
+              settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current)
+            )
           ).catch(() => {});
         }
       } else if (settingsUpdatedAtRef.current > 0) {
         const safeLocal = stripSecretsFromSettings(settingsRef.current);
         Promise.resolve(
-          supabase.from('user_settings').upsert(settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current))
+          upsertUserSettingsResilient(
+            supabase,
+            settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current)
+          )
         ).catch(() => {});
       }
     } catch (err) {
@@ -2489,9 +2517,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         await supabase.from('user_strategies').upsert(stratRecords, { onConflict: 'user_id,id' });
       }
 
-      const settingsUpsert = await supabase
-        .from('user_settings')
-        .upsert(settingsToDbRecord(stripSecretsFromSettings(settingsRef.current), user.id, settingsUpdatedAtRef.current || Date.now()));
+      const settingsUpsert = await upsertUserSettingsResilient(
+        supabase,
+        settingsToDbRecord(stripSecretsFromSettings(settingsRef.current), user.id, settingsUpdatedAtRef.current || Date.now())
+      );
       if (settingsUpsert?.error) throw settingsUpsert.error;
 
       return dbRecords.length;

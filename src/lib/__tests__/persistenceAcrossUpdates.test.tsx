@@ -39,6 +39,7 @@ const { idbStore, mockSupabaseState } = vi.hoisted(() => ({
     upsertedStrategies: [] as any[],
     upsertedSettings: [] as any[],
     deletedAccounts: [] as string[],
+    rejectPreferencesMeta: false,
   },
 }));
 
@@ -79,7 +80,17 @@ vi.mock('../supabase', () => ({
         if (table === 'trades') mockSupabaseState.upsertedTrades.push(...rows);
         if (table === 'trading_accounts') mockSupabaseState.upsertedAccounts.push(...rows);
         if (table === 'user_strategies') mockSupabaseState.upsertedStrategies.push(...rows);
-        if (table === 'user_settings') mockSupabaseState.upsertedSettings.push(...rows);
+        if (table === 'user_settings') {
+          if (mockSupabaseState.rejectPreferencesMeta && rows.some((r) => 'preferences_meta' in r)) {
+            return {
+              error: {
+                code: 'PGRST204',
+                message: "Could not find the 'preferences_meta' column of 'user_settings' in the schema cache",
+              },
+            };
+          }
+          mockSupabaseState.upsertedSettings.push(...rows);
+        }
         return { error: null };
       }),
       insert: vi.fn(async () => ({ error: null })),
@@ -222,6 +233,7 @@ describe('Durable Persistence Across App Updates & Edits', () => {
     mockSupabaseState.upsertedStrategies = [];
     mockSupabaseState.upsertedSettings = [];
     mockSupabaseState.deletedAccounts = [];
+    mockSupabaseState.rejectPreferencesMeta = false;
 
     vi.stubGlobal(
       'fetch',
@@ -573,5 +585,51 @@ describe('Durable Persistence Across App Updates & Edits', () => {
     expect(ctx.settings.username).toBe('Offline Edited User');
     expect(ctx.settings.strictPreTradeChecklist).toBe(true);
     expect(mockSupabaseState.upsertedSettings[0].username).toBe('Offline Edited User');
+  });
+
+  it('retries user_settings upsert without preferences_meta when Supabase returns PGRST204 schema cache error', async () => {
+    mockSupabaseState.signedIn = true;
+    mockSupabaseState.rejectPreferencesMeta = true;
+
+    let ctx!: ReturnType<typeof useTrading>;
+    render(
+      <TradingProvider>
+        <Harness onCtx={(c) => { ctx = c; }} />
+      </TradingProvider>
+    );
+
+    await waitFor(() => expect(ctx?.user?.id).toBe(mockSupabaseState.userId));
+
+    act(() => {
+      ctx.updateSettings({
+        username: 'Legacy Schema User',
+        strictPreTradeChecklist: true,
+        notificationPreferences: {
+          enabled: true,
+          browserPush: false,
+          soundChime: false,
+          categories: {
+            tradeMilestones: true,
+            killZone: true,
+            newsBlackout: true,
+            riskLimits: true,
+            priceAlerts: true,
+            coachTilt: true,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(mockSupabaseState.upsertedSettings.length).toBeGreaterThan(0);
+    });
+
+    const latest = mockSupabaseState.upsertedSettings[mockSupabaseState.upsertedSettings.length - 1];
+    expect(latest.username).toBe('Legacy Schema User');
+    expect('preferences_meta' in latest).toBe(false);
+    expect(ctx.cloudSyncError).toBeNull();
+    // Extended preferences remain safely preserved locally
+    expect(ctx.settings.strictPreTradeChecklist).toBe(true);
+    expect(ctx.settings.notificationPreferences?.soundChime).toBe(false);
   });
 });

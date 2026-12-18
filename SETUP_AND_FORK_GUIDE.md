@@ -79,6 +79,7 @@ Open your Supabase **SQL Editor**, create a new query, and run each file in `sup
 1. `supabase/migrations/20261025_initial_schema.sql` — Core tables (`profiles`, `trading_accounts`, `trades`, `strategies`, `journal_entries`, `user_settings`, `performance_metrics`) and Row Level Security (RLS) policies.
 2. `supabase/migrations/20261115_phase5_schema_alignment.sql` — Additive columns, multi-account ledger fields, `user_instruments`, and `backtest_runs` tables with RLS.
 3. `supabase/migrations/20261126_user_secrets.sql` — Encrypted `user_secrets` table used when running the full-stack `server.ts` backend.
+4. `supabase/migrations/20261218_persistence_hardening.sql` — Adds `user_settings.preferences_meta` (for Trade Plan, Pre-Trading Checklist, Notification Preferences & integration metadata), creates `user_strategies` with RLS, and reloads the PostgREST schema cache.
 
 ### Step 3: Configure Authentication Redirect URLs
 In your Supabase Dashboard, go to **Authentication → URL Configuration**:

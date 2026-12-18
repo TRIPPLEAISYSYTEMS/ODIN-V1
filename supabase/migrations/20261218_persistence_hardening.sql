@@ -44,3 +44,6 @@ DROP POLICY IF EXISTS "user_strategies_delete_own" ON public.user_strategies;
 CREATE POLICY "user_strategies_delete_own"
   ON public.user_strategies FOR DELETE
   USING (auth.uid() = user_id);
+
+-- 3. Reload PostgREST schema cache so new columns & tables are immediately usable
+NOTIFY pgrst, 'reload schema';
