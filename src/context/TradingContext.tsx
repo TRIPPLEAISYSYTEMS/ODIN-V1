@@ -868,11 +868,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const rawAccountsRef = useRef<TradingAccount[]>(rawAccounts);
   const activeAccountIdRef = useRef<string>(activeAccountId);
   const settingsRef = useRef<UserSettings>(settings);
+  const remappedAccountIdMapRef = useRef<Record<string, string>>({});
 
   tradesRef.current = trades;
   rawAccountsRef.current = rawAccounts;
   activeAccountIdRef.current = activeAccountId;
   settingsRef.current = settings;
+
+  const resolveAccountId = (id: string): string => {
+    if (rawAccountsRef.current.some((a) => a.id === id)) return id;
+    const mapped = remappedAccountIdMapRef.current[id];
+    if (mapped && rawAccountsRef.current.some((a) => a.id === mapped)) return mapped;
+    return id;
+  };
 
   const commitTrades = (nextTrades: Trade[]) => {
     tradesRef.current = nextTrades;
@@ -1013,6 +1021,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
     if (!result.didRemap) return result;
 
+    remappedAccountIdMapRef.current = {
+      ...remappedAccountIdMapRef.current,
+      ...result.idMap,
+    };
     commitAccounts(result.accounts);
     commitTrades(result.trades);
     if (result.activeAccountId !== activeAccountIdRef.current) {
@@ -1313,9 +1325,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Multi-Account Operations
   const switchAccount = (id: string) => {
-    if (rawAccountsRef.current.some((a) => a.id === id)) {
-      activeAccountIdRef.current = id;
-      setActiveAccountId(id);
+    const resolvedId = resolveAccountId(id);
+    if (rawAccountsRef.current.some((a) => a.id === resolvedId)) {
+      activeAccountIdRef.current = resolvedId;
+      setActiveAccountId(resolvedId);
     }
   };
 
@@ -1340,11 +1353,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const updateAccount = (id: string, updates: Partial<TradingAccount>) => {
+    const targetId = resolveAccountId(id);
     const now = Date.now();
     let updatedTarget: TradingAccount | null = null;
     const nextAccounts = rawAccountsRef.current.map((a) => {
-      if (a.id !== id) return a;
-      const baseUpdated: TradingAccount = { ...a, ...updates, updatedAt: now };
+      if (a.id !== targetId) return a;
+      const baseUpdated: TradingAccount = { ...a, ...updates, id: targetId, updatedAt: now };
 
       if (updates.currentBalance !== undefined && Number.isFinite(updates.currentBalance)) {
         const derivedBeforeAdj = getAccountCurrentBalance(baseUpdated, tradesRef.current);
@@ -1352,7 +1366,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (Math.abs(delta) > 0) {
           const adjTx: AccountTransaction = {
             id: `tx-adj-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
-            accountId: id,
+            accountId: targetId,
             type: 'ADJUSTMENT',
             amount: delta,
             note: 'manual adjustment',
@@ -1373,20 +1387,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const deleteAccount = (id: string) => {
+    const targetId = resolveAccountId(id);
     if (rawAccountsRef.current.length <= 1) return; // Keep at least one account
     const now = Date.now();
-    const remaining = rawAccountsRef.current.filter((a) => a.id !== id);
+    const remaining = rawAccountsRef.current.filter((a) => a.id !== targetId);
     commitAccounts(remaining);
-    if (activeAccountIdRef.current === id) {
+    if (activeAccountIdRef.current === targetId) {
       activeAccountIdRef.current = remaining[0].id;
       setActiveAccountId(remaining[0].id);
     }
     persistTombstones({
       ...tombstonesRef.current,
-      accounts: { ...tombstonesRef.current.accounts, [id]: now },
+      accounts: { ...tombstonesRef.current.accounts, [targetId]: now },
     });
     const delAccFn = getDbOptionalFn<typeof dbMod.deleteAccountFromIDB>('deleteAccountFromIDB');
-    if (delAccFn) void delAccFn(id);
+    if (delAccFn) void delAccFn(targetId);
 
     const activeUser = userRef.current;
     if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
@@ -1394,7 +1409,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         supabaseMod.supabase
           .from('trading_accounts')
           .delete()
-          .eq('id', id)
+          .eq('id', targetId)
           .eq('user_id', activeUser.id)
       ).catch(() => {});
     }

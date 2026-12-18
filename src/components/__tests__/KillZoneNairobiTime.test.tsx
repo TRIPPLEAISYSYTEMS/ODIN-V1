@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import {
   formatClockInTimezone,
   formatSessionWindowInTimezone,
@@ -13,6 +13,7 @@ import { KillZoneBar } from '../KillZoneBar';
 
 describe('Nairobi (EAT) Kill Zone Time Display', () => {
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
