@@ -106,6 +106,74 @@ describe('Phase 4: Settings Single Source of Truth, Local WebCrypto Vault & Brow
     expect(localStorage.getItem(LOCAL_VAULT_STORAGE_KEY)).toBeNull();
   });
 
+  it('persists device secrets encrypted in IndexedDB across simulated reloads and clears them explicitly', async () => {
+    const storeMap = new Map<string, any>();
+    const fullIdbStub = {
+      open: () => {
+        const req: any = {
+          result: {
+            objectStoreNames: { contains: () => true },
+            createObjectStore: () => ({}),
+            close: () => {},
+            transaction: () => ({
+              objectStore: () => ({
+                get: (key: string) => {
+                  const r: any = { result: storeMap.get(key), onsuccess: null, onerror: null };
+                  setTimeout(() => r.onsuccess && r.onsuccess(), 0);
+                  return r;
+                },
+                put: (val: any, key: string) => {
+                  storeMap.set(key, val);
+                  const r: any = { onsuccess: null, onerror: null };
+                  setTimeout(() => r.onsuccess && r.onsuccess(), 0);
+                  return r;
+                },
+                delete: (key: string) => {
+                  storeMap.delete(key);
+                  const r: any = { onsuccess: null, onerror: null };
+                  setTimeout(() => r.onsuccess && r.onsuccess(), 0);
+                  return r;
+                },
+                getAll: () => {
+                  const r: any = { result: [], onsuccess: null, onerror: null };
+                  setTimeout(() => r.onsuccess && r.onsuccess(), 0);
+                  return r;
+                },
+                clear: () => ({}),
+              }),
+            }),
+          },
+          onsuccess: null,
+          onerror: null,
+          onupgradeneeded: null,
+        };
+        setTimeout(() => req.onsuccess && req.onsuccess(), 0);
+        return req;
+      },
+    };
+    vi.stubGlobal('indexedDB', fullIdbStub);
+
+    const { persistDeviceSecrets, hydrateDeviceSecrets, clearDeviceSecretsStore } = await import('../localVault');
+    await persistDeviceSecrets({
+      aiApiKey: 'gsk-groq-persist-test-9999',
+      marketApiKey: 'td-persist-test-8888',
+    });
+    expect(storeMap.has('aes_key')).toBe(true);
+    expect(storeMap.has('payload')).toBe(true);
+    expect(JSON.stringify(storeMap.get('payload'))).not.toContain('gsk-groq-persist-test-9999');
+
+    // Simulate reload / logout wiping in-memory JS state
+    lockLocalVault();
+    expect(getLocalSecrets().aiApiKey).toBeUndefined();
+
+    const restored = await hydrateDeviceSecrets();
+    expect(restored?.aiApiKey).toBe('gsk-groq-persist-test-9999');
+    expect(restored?.marketApiKey).toBe('td-persist-test-8888');
+
+    await clearDeviceSecretsStore();
+    expect(storeMap.has('payload')).toBe(false);
+  });
+
   it('masks secret tails without leaking full values', () => {
     expect(maskSecretValue('')).toEqual({ configured: false, last4: null, label: 'Not set' });
     expect(maskSecretValue('abc')).toEqual({ configured: true, last4: null, label: 'Configured ••••' });
