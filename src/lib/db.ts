@@ -511,6 +511,44 @@ export async function saveAppStateToIDB<T = any>(
   }
 }
 
+export async function clearUserScopedDataFromIDB(): Promise<void> {
+  try {
+    const db = await getDB();
+    const stores: Array<
+      | 'trades'
+      | 'accounts'
+      | 'strategies'
+      | 'blobs'
+      | 'instruments'
+      | 'user_datasets'
+      | 'backtest_runs'
+      | 'chart_layouts'
+      | 'custom_scripts'
+      | 'paper_trading'
+      | 'app_state'
+    > = [
+      'trades',
+      'accounts',
+      'strategies',
+      'blobs',
+      'instruments',
+      'user_datasets',
+      'backtest_runs',
+      'chart_layouts',
+      'custom_scripts',
+      'paper_trading',
+      'app_state',
+    ];
+    for (const storeName of stores) {
+      try {
+        await db.clear(storeName);
+      } catch {}
+    }
+  } catch (err) {
+    console.error('Failed to wipe user-scoped IndexedDB stores:', err);
+  }
+}
+
 export async function clearAllLocalDataFromIDB(): Promise<void> {
   try {
     const db = await getDB();

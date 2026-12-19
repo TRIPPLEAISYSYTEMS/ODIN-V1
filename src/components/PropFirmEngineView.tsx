@@ -110,7 +110,9 @@ export const PropFirmEngineView: React.FC = () => {
           <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden p-0.5 border border-white/5">
             <div
               className="bg-gradient-to-r from-amber-500 to-emerald-400 h-full rounded-full transition-all duration-500"
-              style={{ width: `${profitTargetProgressPct}%` }}
+              style={{
+                width: `${Math.min(100, Math.max(0, Number.isFinite(profitTargetProgressPct) ? profitTargetProgressPct : 0))}%`,
+              }}
             />
           </div>
 
@@ -140,7 +142,13 @@ export const PropFirmEngineView: React.FC = () => {
               className={`h-full rounded-full transition-all duration-500 ${
                 isDailyLossBreached ? 'bg-rose-500' : 'bg-amber-400'
               }`}
-              style={{ width: `${Math.min(100, (dailyLossUsedUSD / maxDailyLossUSD) * 100)}%` }}
+              style={{
+                width: `${
+                  maxDailyLossUSD > 0 && Number.isFinite(dailyLossUsedUSD)
+                    ? Math.min(100, Math.max(0, (dailyLossUsedUSD / maxDailyLossUSD) * 100))
+                    : 0
+                }%`,
+              }}
             />
           </div>
 
@@ -170,7 +178,13 @@ export const PropFirmEngineView: React.FC = () => {
               className={`h-full rounded-full transition-all duration-500 ${
                 isTotalDrawdownBreached ? 'bg-rose-500' : 'bg-emerald-400'
               }`}
-              style={{ width: `${Math.min(100, (totalDrawdownUsedUSD / maxTotalDrawdownUSD) * 100)}%` }}
+              style={{
+                width: `${
+                  maxTotalDrawdownUSD > 0 && Number.isFinite(totalDrawdownUsedUSD)
+                    ? Math.min(100, Math.max(0, (totalDrawdownUsedUSD / maxTotalDrawdownUSD) * 100))
+                    : 0
+                }%`,
+              }}
             />
           </div>
 

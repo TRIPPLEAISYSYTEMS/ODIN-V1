@@ -9,7 +9,7 @@ import { TradingAccount, Trade, AccountTransaction } from '../types/trade';
 export function getAccountCurrentBalance(account: TradingAccount, trades: Trade[]): number {
   if (!account) return 0;
 
-  const initial = account.initialBalance || 0;
+  const initial = typeof account.initialBalance === 'number' && Number.isFinite(account.initialBalance) ? account.initialBalance : 0;
 
   // Filter closed live trades belonging to this specific account
   const accountTrades = trades.filter(
@@ -18,12 +18,14 @@ export function getAccountCurrentBalance(account: TradingAccount, trades: Trade[
 
   const tradePnL = accountTrades.reduce((sum, t) => {
     if (t.status === 'OPEN') return sum;
-    return sum + (t.pnlUSD || 0);
+    const pnl = typeof t.pnlUSD === 'number' && Number.isFinite(t.pnlUSD) ? t.pnlUSD : 0;
+    return sum + pnl;
   }, 0);
 
   const txSum = (account.transactions || []).reduce((sum, tx) => {
-    if (tx.type === 'DEPOSIT' || tx.type === 'ADJUSTMENT') return sum + tx.amount;
-    if (tx.type === 'WITHDRAWAL') return sum - tx.amount;
+    const amt = typeof tx.amount === 'number' && Number.isFinite(tx.amount) ? tx.amount : 0;
+    if (tx.type === 'DEPOSIT' || tx.type === 'ADJUSTMENT') return sum + amt;
+    if (tx.type === 'WITHDRAWAL') return sum - amt;
     return sum;
   }, 0);
 
@@ -40,7 +42,7 @@ export function buildAccountEquitySeries(
 ): { timestamp: number; date: string; equity: number; event: string }[] {
   if (!account) return [];
 
-  const initial = account.initialBalance || 50000;
+  const initial = typeof account.initialBalance === 'number' && Number.isFinite(account.initialBalance) ? account.initialBalance : 50000;
   let runningEquity = initial;
 
   const events: { timestamp: number; order: number; date: string; pnlDelta: number; label: string }[] = [];
@@ -48,14 +50,18 @@ export function buildAccountEquitySeries(
 
   // Add transactions
   (account.transactions || []).forEach((tx) => {
-    const delta = tx.type === 'WITHDRAWAL' ? -tx.amount : tx.amount;
-    const dateStr = new Date(tx.timestamp).toISOString().split('T')[0];
+    const safeAmount = typeof tx.amount === 'number' && Number.isFinite(tx.amount) ? tx.amount : 0;
+    const rawTs = typeof tx.timestamp === 'number' && Number.isFinite(tx.timestamp) ? tx.timestamp : NaN;
+    const parsedDate = Number.isFinite(rawTs) ? new Date(rawTs) : null;
+    const validTs = parsedDate && !Number.isNaN(parsedDate.getTime()) ? rawTs : (account.createdAt || Date.now());
+    const delta = tx.type === 'WITHDRAWAL' ? -safeAmount : safeAmount;
+    const dateStr = new Date(validTs).toISOString().split('T')[0];
     const label =
       tx.type === 'ADJUSTMENT'
-        ? `Adjustment: ${tx.amount >= 0 ? '+' : '-'}$${Math.abs(tx.amount).toLocaleString()} (${tx.note || 'manual adjustment'})`
-        : `${tx.type === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'}: $${tx.amount.toLocaleString()}`;
+        ? `Adjustment: ${safeAmount >= 0 ? '+' : '-'}$${Math.abs(safeAmount).toLocaleString()} (${tx.note || 'manual adjustment'})`
+        : `${tx.type === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'}: $${safeAmount.toLocaleString()}`;
     events.push({
-      timestamp: tx.timestamp,
+      timestamp: validTs,
       order: seq++,
       date: dateStr,
       pnlDelta: delta,

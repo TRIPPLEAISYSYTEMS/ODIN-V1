@@ -6,6 +6,7 @@ import {
   saveInstrumentsBatchToIDB,
   deleteInstrumentFromIDB,
 } from '../db';
+import { USER_SESSION_RESET_EVENT } from '../userSessionIsolation';
 
 const STORAGE_KEY_INSTRUMENTS = 'odin_trading_instruments_v1';
 
@@ -85,6 +86,15 @@ export function useInstruments() {
       localStorage.setItem(STORAGE_KEY_INSTRUMENTS, JSON.stringify(instruments));
     } catch {}
   }, [instruments, loaded]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleReset = () => {
+      setInstruments(DEFAULT_INSTRUMENTS);
+    };
+    window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
+  }, []);
 
   const activeInstruments = useMemo(() => {
     return instruments.filter((i) => !i.archived && i.enabled);

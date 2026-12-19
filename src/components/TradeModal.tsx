@@ -214,13 +214,19 @@ export const TradeModal: React.FC = () => {
     setOverrideReason('');
   }, [isTradeModalOpen, editingTrade, tradeModalPrefill, defaultRiskPercent]);
 
-  const numEntry = parseFloat(entryPrice) || 0;
-  const numSL = parseFloat(stopLossPrice) || 0;
-  const numTP = parseFloat(takeProfitPrice) || 0;
+  const rawEntry = Number.parseFloat(entryPrice);
+  const rawSL = Number.parseFloat(stopLossPrice);
+  const rawTP = Number.parseFloat(takeProfitPrice);
+  const numEntry = Number.isFinite(rawEntry) && rawEntry > 0 ? rawEntry : 0;
+  const numSL = Number.isFinite(rawSL) && rawSL > 0 ? rawSL : 0;
+  const numTP = Number.isFinite(rawTP) && rawTP > 0 ? rawTP : 0;
 
-  const slDistance = Math.abs(numEntry - numSL);
-  const tpDistance = Math.abs(numTP - numEntry);
-  const calculatedProjectedRR = slDistance > 0 ? Number((tpDistance / slDistance).toFixed(2)) : 0;
+  const slDistance = numEntry > 0 && numSL > 0 ? Math.abs(numEntry - numSL) : 0;
+  const tpDistance = numEntry > 0 && numTP > 0 ? Math.abs(numTP - numEntry) : 0;
+  const calculatedProjectedRR =
+    slDistance > 1e-9 && Number.isFinite(tpDistance / slDistance)
+      ? Number((tpDistance / slDistance).toFixed(2))
+      : 0;
 
   const selectedStrategy = strategies.find((s) => s.id === selectedStrategyId);
   const minTargetRR = selectedStrategy?.minTargetRR || 2.0;
@@ -245,7 +251,10 @@ export const TradeModal: React.FC = () => {
   if (!isTradeModalOpen) return null;
 
   const isMinRRMet = derivedCompliance.minRRMet;
-  const riskUSD = Math.round(accountEquity * (riskPercentage / 100));
+  const riskUSD =
+    Number.isFinite(accountEquity) && Number.isFinite(riskPercentage)
+      ? Math.round(Math.max(0, accountEquity) * (Math.max(0, riskPercentage) / 100) * 100) / 100
+      : 0;
 
   const effectiveRules: ConfluenceChecklist = {
     ...rules,
@@ -312,6 +321,21 @@ export const TradeModal: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (numEntry <= 0 || numSL <= 0 || numTP <= 0) {
+      setGateError('Entry, Stop Loss, and Take Profit prices must all be finite positive numbers.');
+      return;
+    }
+
+    if (Math.abs(numEntry - numSL) <= 1e-9) {
+      setGateError('Stop Loss cannot equal Entry Price (stop distance must be greater than zero).');
+      return;
+    }
+
+    if (!Number.isFinite(riskPercentage) || riskPercentage <= 0 || riskPercentage > 100) {
+      setGateError('Risk percentage must be between 0% and 100%.');
+      return;
+    }
+
     if (isStrictPreTradeBlocked) {
       setGateError(
         `Pre-Trading Checklist incomplete: check all required items before logging this trade (${missingRequiredPreTrade.length} remaining).`
@@ -319,8 +343,13 @@ export const TradeModal: React.FC = () => {
       return;
     }
 
-    const parsedCustomExit = exitPrice ? parseFloat(exitPrice) : NaN;
+    const parsedCustomExit = exitPrice ? Number.parseFloat(exitPrice) : NaN;
     const hasCustomExit = Number.isFinite(parsedCustomExit) && parsedCustomExit > 0;
+    const parsedCustomRealizedR = realizedR ? Number.parseFloat(realizedR) : NaN;
+    if (status === 'WIN' && realizedR.trim() && !Number.isFinite(parsedCustomRealizedR)) {
+      setGateError('Realized R override must be a valid finite number.');
+      return;
+    }
 
     const resolvedExitPrice = hasCustomExit
       ? parsedCustomExit
@@ -336,22 +365,25 @@ export const TradeModal: React.FC = () => {
     let computedPnLUSD: number | undefined = undefined;
 
     if (status === 'WIN') {
-      computedRealizedR = realizedR
-        ? parseFloat(realizedR)
+      const rawWinR = Number.isFinite(parsedCustomRealizedR)
+        ? parsedCustomRealizedR
         : hasCustomExit
         ? computeRAtPrice({ direction, entryPrice: numEntry, stopLossPrice: numSL, tracking: editingTrade?.tracking }, parsedCustomExit)
         : calculatedProjectedRR;
-      computedPnLUSD = Math.round(riskUSD * (computedRealizedR || 0) * 100) / 100;
+      computedRealizedR = Number.isFinite(rawWinR) ? rawWinR : calculatedProjectedRR;
+      computedPnLUSD = Math.round(riskUSD * computedRealizedR * 100) / 100;
     } else if (status === 'LOSS') {
-      computedRealizedR = hasCustomExit
+      const rawLossR = hasCustomExit
         ? computeRAtPrice({ direction, entryPrice: numEntry, stopLossPrice: numSL, tracking: editingTrade?.tracking }, parsedCustomExit)
         : -1.0;
+      computedRealizedR = Number.isFinite(rawLossR) ? rawLossR : -1.0;
       computedPnLUSD = Math.round(riskUSD * computedRealizedR * 100) / 100;
     } else if (status === 'BREAKEVEN') {
-      computedRealizedR =
+      const rawBeR =
         hasCustomExit && Math.abs(parsedCustomExit - numEntry) > 1e-9
           ? computeRAtPrice({ direction, entryPrice: numEntry, stopLossPrice: numSL, tracking: editingTrade?.tracking }, parsedCustomExit)
           : 0;
+      computedRealizedR = Number.isFinite(rawBeR) ? rawBeR : 0;
       computedPnLUSD = Math.round(riskUSD * computedRealizedR * 100) / 100;
     }
 

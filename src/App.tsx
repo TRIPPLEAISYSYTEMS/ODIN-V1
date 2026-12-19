@@ -66,7 +66,7 @@ const AppContent: React.FC = () => {
     openCoachForTrade,
     openScoutAlert,
   } = useTrading();
-  const { openPreferences } = useConsent();
+  const { openPreferences, isBannerVisible } = useConsent();
 
   const backgroundBackdrop = (
     <>
@@ -128,7 +128,9 @@ const AppContent: React.FC = () => {
         <main
           id="main-content"
           tabIndex={-1}
-          className="relative z-10 flex-1 max-w-[1100px] w-full mx-auto px-3 sm:px-6 pt-6 pb-24 min-w-0 focus:outline-none"
+          className={`relative z-10 flex-1 max-w-[1100px] w-full mx-auto px-3 sm:px-6 pt-6 ${
+            isBannerVisible ? 'pb-64 sm:pb-48' : 'pb-16'
+          } min-w-0 focus:outline-none`}
         >
           <Suspense fallback={<ViewLoadingFallback />}>
             <LegalDocumentView activeDoc={activeTab as LegalDocTab} />
@@ -152,7 +154,9 @@ const AppContent: React.FC = () => {
         <main
           id="main-content"
           tabIndex={-1}
-          className="relative z-10 flex-1 w-full flex flex-col items-center justify-start lg:justify-center px-3 sm:px-6 pt-4 pb-28 sm:py-10 min-w-0 focus:outline-none"
+          className={`relative z-10 flex-1 w-full flex flex-col items-center justify-start px-3 sm:px-6 pt-4 sm:pt-8 ${
+            isBannerVisible ? 'pb-64 sm:pb-52' : 'pb-10'
+          } min-w-0 focus:outline-none`}
         >
           <Suspense fallback={<ViewLoadingFallback />}>
             <LoginPageView />
@@ -350,7 +354,11 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      <footer className="mt-auto border-t border-white/15 odin-header-surface backdrop-blur-2xl px-3 sm:px-6 py-4 text-xs text-slate-300 space-y-2.5">
+      <footer
+        className={`mt-auto border-t border-white/15 odin-header-surface backdrop-blur-2xl px-3 sm:px-6 pt-4 ${
+          isBannerVisible ? 'pb-60 sm:pb-44' : 'pb-4'
+        } text-xs text-slate-300 space-y-2.5`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>
@@ -362,7 +370,7 @@ const AppContent: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
             <span>
-              Session: {formatSessionWindowInTimezone(settings.sessionStartUTC, settings.sessionEndUTC, NAIROBI_TIMEZONE)}
+              Session: {formatSessionWindowInTimezone(settings.sessionStartUTC, settings.sessionEndUTC, settings.timezone || NAIROBI_TIMEZONE)}
             </span>
             <span aria-hidden="true" className="hidden sm:inline">·</span>
             <span>$0 Platform Fee (BYO APIs billed by provider)</span>

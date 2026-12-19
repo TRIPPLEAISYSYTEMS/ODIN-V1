@@ -93,7 +93,7 @@ export const LoginPageView: React.FC = () => {
 
       <div
         ref={loginContentRef}
-        className={`w-full max-w-5xl mx-auto my-auto py-2 sm:py-6 space-y-5 sm:space-y-6 min-w-0 ${
+        className={`w-full max-w-5xl mx-auto mt-1 sm:mt-4 py-2 sm:py-4 space-y-5 sm:space-y-6 min-w-0 ${
           isBreakingAway ? 'invisible pointer-events-none select-none' : ''
         }`}
       >

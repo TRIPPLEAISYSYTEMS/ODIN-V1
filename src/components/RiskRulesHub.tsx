@@ -64,8 +64,12 @@ export const RiskRulesHub: React.FC = () => {
   const [calcEntry, setCalcEntry] = useState<string>('1.08500');
   const [calcSL, setCalcSL] = useState<string>('1.08350');
 
-  const numEntry = parseFloat(calcEntry) || 0;
-  const numSL = parseFloat(calcSL) || 0;
+  const rawEntry = Number.parseFloat(calcEntry);
+  const rawSL = Number.parseFloat(calcSL);
+  const numEntry = Number.isFinite(rawEntry) && rawEntry > 0 ? rawEntry : 0;
+  const numSL = Number.isFinite(rawSL) && rawSL > 0 ? rawSL : 0;
+  const safeEquity = Number.isFinite(calcEquity) && calcEquity > 0 ? calcEquity : 0;
+  const safeRiskPct = Number.isFinite(calcRiskPct) && calcRiskPct > 0 ? calcRiskPct : 0;
 
   // Read instrument parameters dynamically from Instrument Registry
   const inst = getInstrumentBySymbol(calcPair);
@@ -73,15 +77,23 @@ export const RiskRulesHub: React.FC = () => {
   const priceDecimals = inst.decimals || 5;
   const pipValuePerLot = inst.contractSize * pipSize;
 
-  const pipsAtRisk = pipSize > 0 ? Math.abs(numEntry - numSL) / pipSize : 0;
-  const riskAmount = Math.round(calcEquity * (calcRiskPct / 100));
-  const lotSize = pipsAtRisk > 0 && pipValuePerLot > 0 ? (riskAmount / (pipsAtRisk * pipValuePerLot)).toFixed(2) : '0.00';
+  const hasValidStop = numEntry > 0 && numSL > 0 && Math.abs(numEntry - numSL) > 1e-9;
+  const pipsAtRisk = hasValidStop && pipSize > 0 ? Math.abs(numEntry - numSL) / pipSize : 0;
+  const riskAmount = Math.round(safeEquity * (safeRiskPct / 100) * 100) / 100;
+  const rawLots =
+    hasValidStop && pipsAtRisk > 0 && pipValuePerLot > 0
+      ? riskAmount / (pipsAtRisk * pipValuePerLot)
+      : 0;
+  const lotSize = Number.isFinite(rawLots) && rawLots > 0 ? rawLots.toFixed(2) : '0.00';
 
   const targetRR = plan.minTargetRR || 2.0;
-  const minTPPrice =
-    numEntry >= numSL
-      ? (numEntry + Math.abs(numEntry - numSL) * targetRR).toFixed(priceDecimals)
-      : (numEntry - Math.abs(numEntry - numSL) * targetRR).toFixed(priceDecimals);
+  const rawMinTP =
+    hasValidStop
+      ? numEntry >= numSL
+        ? numEntry + Math.abs(numEntry - numSL) * targetRR
+        : numEntry - Math.abs(numEntry - numSL) * targetRR
+      : NaN;
+  const minTPPrice = Number.isFinite(rawMinTP) && rawMinTP > 0 ? rawMinTP.toFixed(priceDecimals) : '—';
 
   const monitoredCurrencies = Array.from(
     new Set(
@@ -419,11 +431,11 @@ export const RiskRulesHub: React.FC = () => {
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
                 <strong className="text-amber-400">
-                  {formatSessionWindowInTimezone(settings.sessionStartUTC, settings.sessionEndUTC, NAIROBI_TIMEZONE)}
+                  {formatSessionWindowInTimezone(settings.sessionStartUTC, settings.sessionEndUTC, settings.timezone || NAIROBI_TIMEZONE)}
                 </strong>{' '}
-                (Nairobi time · Africa/Nairobi).
+                ({settings.timezone || NAIROBI_TIMEZONE}).
                 {settings.enableNYSession
-                  ? ` NY Session also active (${formatSessionWindowInTimezone(settings.nySessionStartUTC, settings.nySessionEndUTC, NAIROBI_TIMEZONE)}).`
+                  ? ` NY Session also active (${formatSessionWindowInTimezone(settings.nySessionStartUTC, settings.nySessionEndUTC, settings.timezone || NAIROBI_TIMEZONE)}).`
                   : ' Single primary kill zone enforced.'}
               </p>
             </div>

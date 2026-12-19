@@ -47,6 +47,7 @@ import type {
   ScoutTimeframePreset,
 } from '../types/scout';
 import { ScoutSetupDrawer } from './scout/ScoutSetupDrawer';
+import { USER_SESSION_RESET_EVENT } from '../lib/userSessionIsolation';
 
 const DETECTOR_LABELS: Array<{ key: ScoutDetectorFamily; label: string }> = [
   { key: 'fvg', label: 'FVG' },
@@ -132,6 +133,21 @@ export const ScoutAgentView: React.FC = () => {
   useEffect(() => {
     saveScoutCooldowns(cooldowns);
   }, [cooldowns]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleReset = () => {
+      setConfig(loadScoutConfig(pairPool));
+      setAlerts([]);
+      setCooldowns({});
+      setSelectedAlertId(null);
+      setScanSummary(null);
+      setScanError(null);
+      setBriefError(null);
+    };
+    window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
+  }, [pairPool]);
 
   // Honor notification click deep-link to a specific alert
   useEffect(() => {

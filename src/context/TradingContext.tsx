@@ -35,7 +35,9 @@ import { ALL_SEEDED_TRADES } from '../data/initialTrades';
 import { INITIAL_ACCOUNTS } from '../data/initialAccounts';
 import { INITIAL_STRATEGIES } from '../data/initialStrategies';
 import {
+  buildUniqueFallbackAccountId,
   buildUserScopedAccountId,
+  isForeignScopedAccountId,
   isRlsPolicyViolationError,
   remapSharedStarterAccountsForUser,
 } from '../lib/accountIdScoping';
@@ -146,6 +148,14 @@ import {
   hydrateDeviceSecrets,
 } from '../lib/localVault';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import {
+  USER_SESSION_RESET_EVENT,
+  clearUserLocalStorageKeys,
+  readLastAuthUserId,
+  scopeBackupImportForUser,
+  shouldPurgeLocalStateOnUserLogin,
+  writeLastAuthUserId,
+} from '../lib/userSessionIsolation';
 
 export type CloudSecretKind = 'ai' | 'marketdata' | 'calendar' | 'webhook' | 'supabase_override';
 
@@ -1045,14 +1055,24 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const syncAccountToCloud = (account: TradingAccount, retriedWithScope = false) => {
     const activeUser = userRef.current;
     if (!activeUser || !supabaseMod.isSupabaseConfigured || !supabaseMod.supabase) return;
+    const startGen = sessionGenerationRef.current;
     Promise.resolve(
       supabaseMod.supabase
         .from('trading_accounts')
         .upsert(accountToDbRecord(account, activeUser.id), { onConflict: 'id' })
     )
       .then((res: any) => {
+        if (sessionGenerationRef.current !== startGen) return;
         if (!res?.error) return;
         if (!retriedWithScope && isRlsPolicyViolationError(res.error)) {
+          const alreadyMappedId = remappedAccountIdMapRef.current[account.id];
+          if (alreadyMappedId && alreadyMappedId !== account.id) {
+            const existingMapped = rawAccountsRef.current.find((a) => a.id === alreadyMappedId);
+            if (existingMapped) {
+              syncAccountToCloud(existingMapped, true);
+              return;
+            }
+          }
           const remapped = applyAccountScopeRemap(
             activeUser.id,
             new Set<string>(),
@@ -1060,11 +1080,36 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             true
           );
           const nextAccId = remapped.idMap[account.id];
-          const nextAcc = remapped.accounts.find((a) => a.id === nextAccId);
+          const nextAcc = nextAccId ? remapped.accounts.find((a) => a.id === nextAccId) : undefined;
           if (nextAcc) {
             syncAccountToCloud(nextAcc, true);
             return;
           }
+          // Fallback if state shifted concurrently: mint a guaranteed-unique user-scoped ID directly
+          const fallbackId = buildUniqueFallbackAccountId(account.id, activeUser.id);
+          const fallbackAcc: TradingAccount = {
+            ...account,
+            id: fallbackId,
+            transactions: Array.isArray(account.transactions)
+              ? account.transactions.map((tx) => ({ ...tx, accountId: fallbackId }))
+              : [],
+          };
+          remappedAccountIdMapRef.current = {
+            ...remappedAccountIdMapRef.current,
+            [account.id]: fallbackId,
+          };
+          const hasOriginal = rawAccountsRef.current.some((a) => a.id === account.id);
+          if (hasOriginal) {
+            commitAccounts(rawAccountsRef.current.map((a) => (a.id === account.id ? fallbackAcc : a)));
+          } else if (!rawAccountsRef.current.some((a) => a.id === fallbackId)) {
+            commitAccounts([...rawAccountsRef.current, fallbackAcc]);
+          }
+          if (activeAccountIdRef.current === account.id) {
+            activeAccountIdRef.current = fallbackId;
+            setActiveAccountId(fallbackId);
+          }
+          syncAccountToCloud(fallbackAcc, true);
+          return;
         }
         reportCloudSyncError('Error syncing account to Supabase', res.error);
       })
@@ -1505,7 +1550,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       supabaseMod.supabase
         .from('user_strategies')
         .upsert(strategyToDbRecord(strategy, activeUser.id), { onConflict: 'user_id,id' })
-    ).catch(() => {});
+    )
+      .then((res: any) => {
+        if (res?.error) reportCloudSyncError('Error syncing strategy to Supabase', res.error);
+      })
+      .catch((err) => reportCloudSyncError('Error syncing strategy to Supabase', err));
   };
 
   // Strategy Operations
@@ -1587,6 +1636,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [user, setUser] = useState<any | null>(null);
   const userRef = useRef<any | null>(user);
   userRef.current = user;
+  const sessionGenerationRef = useRef<number>(0);
+  const resetUserSessionStateRef = useRef<
+    (options?: { clearLastAuthUser?: boolean; nextUserId?: string | null }) => void
+  >(() => {});
   const [userProfile, setUserProfile] = useState<any | null>(null);
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
@@ -1927,7 +1980,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     let allSucceeded = true;
     for (const [kind, payload] of entries) {
       try {
-        const res = await fetch(`/api/secrets/${kind}`, {
+        const res = await fetch(resolveBackendApiUrl(`/api/secrets/${kind}`), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify(payload),
@@ -2256,7 +2309,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       if (kind === 'ai') {
         const headers = await getAiHeadersAsync(effSettings);
-        const res = await fetch('/api/ai/chat', {
+        const res = await fetch(resolveBackendApiUrl('/api/ai/chat'), {
           method: 'POST',
           headers,
           body: JSON.stringify({ userMessage: 'ODIN connection test ping' }),
@@ -2293,7 +2346,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       if (kind === 'calendar') {
         const headers = await getCalendarHeadersAsync(effSettings);
-        const res = await fetch('/api/calendar/events', { headers });
+        const res = await fetch(resolveBackendApiUrl('/api/calendar/events'), { headers });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.configured) {
           const count = Array.isArray(data.events) ? data.events.length : 0;
@@ -2308,7 +2361,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       // webhook
       const wh = effSettings.webhookConfig;
       const authHeaders = await getAuthHeadersAsync();
-      const res = await fetch('/api/alerts/webhook-test', {
+      const res = await fetch(resolveBackendApiUrl('/api/alerts/webhook-test'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
@@ -2450,11 +2503,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const openAuthModal = () => setIsAuthModalOpen(true);
   const closeAuthModal = () => setIsAuthModalOpen(false);
 
-  const fetchCloudTrades = async (userId: string) => {
-    if (!supabase) return;
-    setIsCloudSyncing(true);
-    try {
-      const tombstones = tombstonesRef.current;
+  const inFlightCloudSyncRef = useRef<{ userId: string; gen: number; promise: Promise<void> } | null>(null);
+
+  const fetchCloudTrades = (userId: string): Promise<void> => {
+    if (!supabase) return Promise.resolve();
+    const startGen = sessionGenerationRef.current;
+    const active = inFlightCloudSyncRef.current;
+    if (active && active.userId === userId && active.gen === startGen) {
+      return active.promise;
+    }
+
+    let syncPromise: Promise<void> | null = null;
+    syncPromise = (async () => {
+      setIsCloudSyncing(true);
+      try {
+        const tombstones = tombstonesRef.current;
 
       // 1. Bidirectional LWW sync for Trades
       const { data, error } = await supabase
@@ -2462,6 +2525,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         .select('*')
         .eq('user_id', userId)
         .order('date', { ascending: false });
+
+      if (sessionGenerationRef.current !== startGen) return;
 
       if (error) {
         reportCloudSyncError('Error fetching trades from Supabase', error);
@@ -2508,7 +2573,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
       if (tradesToPush.length > 0) {
         const records = tradesToPush.map((t) => tradeToDbRecord(t, userId));
-        Promise.resolve(supabase.from('trades').upsert(records, { onConflict: 'id' })).catch(() => {});
+        Promise.resolve(supabase.from('trades').upsert(records, { onConflict: 'id' }))
+          .then((res: any) => {
+            if (res?.error) reportCloudSyncError('Error syncing local trades to Supabase', res.error);
+          })
+          .catch((err) => reportCloudSyncError('Error syncing local trades to Supabase', err));
       }
 
       // 2. Bidirectional LWW sync for Trading Accounts
@@ -2517,6 +2586,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         .select('*')
         .eq('user_id', userId)
         .order('created_at', { ascending: true });
+      if (sessionGenerationRef.current !== startGen) return;
       if (accRes?.error) {
         reportCloudSyncError('Error fetching accounts from Supabase', accRes.error);
       } else {
@@ -2564,7 +2634,30 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
                 const targetsToRemap = retryIds.size > 0 ? retryIds : new Set(accountsToPush.map((a) => a.id));
                 const retryRemap = applyAccountScopeRemap(userId, ownedCloudAccIds, targetsToRemap, true);
                 const retryAccounts = accountsToPush
-                  .map((a) => retryRemap.accounts.find((ra) => ra.id === (retryRemap.idMap[a.id] || a.id)))
+                  .map((a) => {
+                    const mappedId = retryRemap.idMap[a.id];
+                    if (mappedId) {
+                      return retryRemap.accounts.find((ra) => ra.id === mappedId) || {
+                        ...a,
+                        id: mappedId,
+                        transactions: Array.isArray(a.transactions)
+                          ? a.transactions.map((tx) => ({ ...tx, accountId: mappedId }))
+                          : [],
+                      };
+                    }
+                    const fallbackId = buildUniqueFallbackAccountId(a.id, userId);
+                    remappedAccountIdMapRef.current = {
+                      ...remappedAccountIdMapRef.current,
+                      [a.id]: fallbackId,
+                    };
+                    return {
+                      ...a,
+                      id: fallbackId,
+                      transactions: Array.isArray(a.transactions)
+                        ? a.transactions.map((tx) => ({ ...tx, accountId: fallbackId }))
+                        : [],
+                    };
+                  })
                   .filter((x): x is TradingAccount => Boolean(x));
                 if (retryAccounts.length > 0) {
                   Promise.resolve(
@@ -2574,9 +2667,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
                     )
                   )
                     .then((r2: any) => {
+                      if (sessionGenerationRef.current !== startGen) return;
                       if (!r2?.error) return;
                       if (isRlsPolicyViolationError(r2.error)) {
-                        // Retry individually with guaranteed-unique IDs so no single colliding row blocks sync
                         for (const failedAcc of retryAccounts) {
                           syncAccountToCloud(failedAcc, false);
                         }
@@ -2601,6 +2694,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           .select('*')
           .eq('user_id', userId)
           .order('created_at', { ascending: true });
+        if (sessionGenerationRef.current !== startGen) return;
         if (!stratRes?.error && Array.isArray(stratRes?.data)) {
           const cloudStratsRaw = stratRes.data.map(dbRecordToStrategy);
           const cloudStratMap = new Map<string, number>();
@@ -2647,6 +2741,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         .select('*')
         .eq('user_id', userId)
         .single();
+      if (sessionGenerationRef.current !== startGen) return;
       if (settingsRes?.error && settingsRes.error.code !== 'PGRST116') {
         reportCloudSyncError('Error fetching settings from Supabase', settingsRes.error);
       } else if (settingsRes?.data) {
@@ -2701,7 +2796,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
               supabase,
               settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current)
             )
-          ).catch(() => {});
+          )
+            .then((res: any) => {
+              if (res?.error) reportCloudSyncError('Error syncing settings to Supabase', res.error);
+            })
+            .catch((err) => reportCloudSyncError('Error syncing settings to Supabase', err));
         }
       } else if (settingsUpdatedAtRef.current > 0) {
         const safeLocal = stripSecretsFromSettings(settingsRef.current);
@@ -2710,13 +2809,26 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             supabase,
             settingsToDbRecord(safeLocal, userId, settingsUpdatedAtRef.current)
           )
-        ).catch(() => {});
+        )
+          .then((res: any) => {
+            if (res?.error) reportCloudSyncError('Error syncing settings to Supabase', res.error);
+          })
+          .catch((err) => reportCloudSyncError('Error syncing settings to Supabase', err));
       }
     } catch (err) {
-      reportCloudSyncError('Failed to load cloud data', err);
+      if (sessionGenerationRef.current === startGen) {
+        reportCloudSyncError('Failed to load cloud data', err);
+      }
     } finally {
+      if (inFlightCloudSyncRef.current?.promise === syncPromise) {
+        inFlightCloudSyncRef.current = null;
+      }
       setIsCloudSyncing(false);
     }
+    })();
+
+    inFlightCloudSyncRef.current = { userId, gen: startGen, promise: syncPromise };
+    return syncPromise;
   };
 
   const syncLocalTradesToSupabase = async (): Promise<number> => {
@@ -2747,9 +2859,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             );
             const forceSet = unownedIds.size > 0 ? unownedIds : localIds;
             const retryRemap = applyAccountScopeRemap(user.id, ownedCloudAccIds, forceSet, true);
+            const guaranteedFallbackAccounts = retryRemap.accounts.map((a) => {
+              if (ownedCloudAccIds.has(a.id) || !forceSet.has(a.id)) return a;
+              if (a.id.includes(`--u-`) && !isForeignScopedAccountId(a.id, user.id)) return a;
+              const safeId = buildUniqueFallbackAccountId(a.id, user.id);
+              remappedAccountIdMapRef.current = {
+                ...remappedAccountIdMapRef.current,
+                [a.id]: safeId,
+              };
+              return { ...a, id: safeId };
+            });
             const retryUpsert = await supabase
               .from('trading_accounts')
-              .upsert(retryRemap.accounts.map((a) => accountToDbRecord(a, user.id)), { onConflict: 'id' });
+              .upsert(guaranteedFallbackAccounts.map((a) => accountToDbRecord(a, user.id)), { onConflict: 'id' });
             if (retryUpsert?.error) throw retryUpsert.error;
           } else {
             throw accUpsert.error;
@@ -2905,6 +3027,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     let cancelled = false;
 
+    const handleAuthenticatedSessionUser = (currentUser: any, shouldRedirectOnLogin: boolean) => {
+      const lastUserId = readLastAuthUserId();
+      if (shouldPurgeLocalStateOnUserLogin(lastUserId, currentUser.id)) {
+        resetUserSessionStateRef.current({ clearLastAuthUser: false, nextUserId: currentUser.id });
+      }
+      writeLastAuthUserId(currentUser.id);
+      fetchCloudTrades(currentUser.id);
+      fetchUserProfile(currentUser.id, currentUser);
+      void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
+      if (shouldRedirectOnLogin) {
+        setActiveTab('dashboard');
+      }
+      hasHandledInitialSessionRedirectRef.current = true;
+    };
+
     activeClient.auth
       .getSession()
       .then(({ data: { session } }) => {
@@ -2913,13 +3050,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         userRef.current = currentUser;
         setUser(currentUser);
         if (currentUser) {
-          fetchCloudTrades(currentUser.id);
-          fetchUserProfile(currentUser.id, currentUser);
-          void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
-          if (activeTabRef.current === 'login' && !hasHandledInitialSessionRedirectRef.current) {
-            setActiveTab('dashboard');
-          }
-          hasHandledInitialSessionRedirectRef.current = true;
+          handleAuthenticatedSessionUser(
+            currentUser,
+            activeTabRef.current === 'login' && !hasHandledInitialSessionRedirectRef.current
+          );
         } else {
           hasHandledInitialSessionRedirectRef.current = false;
           if (!PUBLIC_AUTH_EXEMPT_TABS.includes(activeTabRef.current)) {
@@ -2944,17 +3078,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         setIsAuthModalOpen(true);
       }
       if (currentUser) {
-        fetchCloudTrades(currentUser.id);
-        fetchUserProfile(currentUser.id, currentUser);
-        void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
-        if (
+        handleAuthenticatedSessionUser(
+          currentUser,
           activeTabRef.current === 'login' &&
-          (event === 'SIGNED_IN' || !hasHandledInitialSessionRedirectRef.current)
-        ) {
-          setActiveTab('dashboard');
-        }
-        hasHandledInitialSessionRedirectRef.current = true;
+            (event === 'SIGNED_IN' || !hasHandledInitialSessionRedirectRef.current)
+        );
       } else {
+        if (event === 'SIGNED_OUT') {
+          resetUserSessionStateRef.current({ clearLastAuthUser: true, nextUserId: null });
+        }
         hasHandledInitialSessionRedirectRef.current = false;
         setUserProfile(null);
         setCloudSecretsMetadata({});
@@ -2978,6 +3110,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         await activeClient.auth.signOut();
       } catch {}
     }
+    resetUserSessionStateRef.current({ clearLastAuthUser: true, nextUserId: null });
     hasHandledInitialSessionRedirectRef.current = false;
     userRef.current = null;
     setUser(null);
@@ -3208,7 +3341,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   // Hydrate & merge state from IndexedDB on startup (safe against app updates, partial clears & LWW conflicts)
   useEffect(() => {
     let cancelled = false;
+    const startGen = sessionGenerationRef.current;
     async function hydrateFromIDB() {
+      const isStaleHydration = () => cancelled || sessionGenerationRef.current !== startGen;
       try {
         const getAppState = getDbOptionalFn<typeof dbMod.getAppStateFromIDB>('getAppStateFromIDB');
         const saveAppState = getDbOptionalFn<typeof dbMod.saveAppStateToIDB>('saveAppStateToIDB');
@@ -3217,6 +3352,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         let mergedTombstones = tombstonesRef.current;
         if (getAppState) {
           const idbTombRec = await getAppState<DeletedTombstones>(APP_STATE_KEYS.TOMBSTONES);
+          if (isStaleHydration()) return;
           if (idbTombRec?.value) {
             mergedTombstones = mergeTombstones(mergedTombstones, idbTombRec.value);
             tombstonesRef.current = mergedTombstones;
@@ -3231,11 +3367,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             saveAppState && void saveAppState(APP_STATE_KEYS.TOMBSTONES, mergedTombstones, Date.now());
           }
         }
-        if (cancelled) return;
+        if (isStaleHydration()) return;
 
         // 1. Hydrate/recover settings & UI preferences from IDB app_state if newer or missing in localStorage
         if (getAppState) {
           const idbSettingsRec = await getAppState<UserSettings>(APP_STATE_KEYS.SETTINGS);
+          if (isStaleHydration()) return;
           const localTs = settingsUpdatedAtRef.current;
           const hasLocalSettings = (() => {
             try {
@@ -3280,6 +3417,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
 
           const idbPairsRec = await getAppState<string[]>(APP_STATE_KEYS.PAIRS);
+          if (isStaleHydration()) return;
           if (idbPairsRec?.value && Array.isArray(idbPairsRec.value) && idbPairsRec.value.length > 0) {
             setAvailablePairs((prev) => {
               const merged = Array.from(new Set([...DEFAULT_PAIRS, ...prev, ...idbPairsRec.value]));
@@ -3293,15 +3431,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           }
 
           const idbRiskRec = await getAppState<number>(APP_STATE_KEYS.DEFAULT_RISK);
+          if (isStaleHydration()) return;
           if (idbRiskRec?.value !== undefined && Number.isFinite(Number(idbRiskRec.value)) && !localStorage.getItem(STORAGE_KEY_RISK)) {
             setDefaultRiskPercentState(Number(idbRiskRec.value));
           }
         }
-        if (cancelled) return;
+        if (isStaleHydration()) return;
 
         // 2. Non-destructive LWW merge for Trades
         const idbTrades = await getAllTradesFromIDB();
-        if (cancelled) return;
+        if (isStaleHydration()) return;
         const normalizedIdbTrades = filterOutDeleted(normalizeStoredTrades(idbTrades), mergedTombstones.trades);
         const currentTrades = filterOutDeleted(tradesRef.current, mergedTombstones.trades);
         if (normalizedIdbTrades.length > 0 || currentTrades.length !== tradesRef.current.length) {
@@ -3314,7 +3453,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
         // 3. Non-destructive LWW merge for Accounts
         const idbAccounts = await getAllAccountsFromIDB();
-        if (cancelled) return;
+        if (isStaleHydration()) return;
         const validIdbAccs = filterOutDeleted(sanitizeAccountsForStorage(idbAccounts), mergedTombstones.accounts);
         if (validIdbAccs.length > 0) {
           const mergedAccs = mergeByUpdatedAt(
@@ -3332,7 +3471,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
         // 4. Non-destructive LWW merge for Strategies
         const idbStrategies = await getAllStrategiesFromIDB();
-        if (cancelled) return;
+        if (isStaleHydration()) return;
         if (idbStrategies && idbStrategies.length > 0) {
           const mergedStrats = mergeStrategiesByTimestamp(
             strategiesRef.current as Array<CustomStrategy & { updatedAt?: number }>,
@@ -3352,6 +3491,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         // 5. Restore active selections from IDB if missing in localStorage at boot
         if (getAppState) {
           const idbActiveAcc = await getAppState<string>(APP_STATE_KEYS.ACTIVE_ACCOUNT_ID);
+          if (isStaleHydration()) return;
           if (idbActiveAcc?.value && !hadPersistedActiveAccAtBootRef.current) {
             if (rawAccountsRef.current.some((a) => a.id === idbActiveAcc.value)) {
               activeAccountIdRef.current = idbActiveAcc.value;
@@ -3362,6 +3502,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             }
           }
           const idbActiveStrat = await getAppState<string>(APP_STATE_KEYS.ACTIVE_STRATEGY_ID);
+          if (isStaleHydration()) return;
           if (idbActiveStrat?.value && !hadPersistedActiveStratAtBootRef.current) {
             if (strategiesRef.current.some((s) => s.id === idbActiveStrat.value)) {
               activeStrategyIdRef.current = idbActiveStrat.value;
@@ -3502,8 +3643,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     commitTrades(nextTrades);
     saveTradeToIDB(newTrade);
 
-    if (user && isSupabaseConfigured && supabase) {
-      const record = tradeToDbRecord(newTrade, user.id);
+    const activeUser = userRef.current;
+    if (activeUser && isSupabaseConfigured && supabase) {
+      const record = tradeToDbRecord(newTrade, activeUser.id);
       supabase.from('trades').insert(record).then(({ error }) => {
         if (error) reportCloudSyncError('Supabase addTrade sync error', error);
       });
@@ -3548,10 +3690,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     commitTrades(nextTrades);
     saveTradesBatchToIDB(createdTrades);
 
-    if (user && isSupabaseConfigured && supabase) {
+    const activeUser = userRef.current;
+    if (activeUser && isSupabaseConfigured && supabase) {
       const realRecords = createdTrades
         .filter((t) => t.source !== 'AI_HYPOTHETICAL')
-        .map((t) => tradeToDbRecord(t, user.id));
+        .map((t) => tradeToDbRecord(t, activeUser.id));
       if (realRecords.length > 0) {
         supabase.from('trades').insert(realRecords).then(({ error }) => {
           if (error) reportCloudSyncError('Supabase batchAddTrades sync error', error);
@@ -3575,9 +3718,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     commitTrades(nextTrades);
     saveTradeToIDB(merged);
 
-    if (user && isSupabaseConfigured && supabase) {
-      const record = tradeToDbRecord(merged, user.id);
-      supabase.from('trades').update(record).eq('id', id).eq('user_id', user.id).then(({ error }) => {
+    const activeUser = userRef.current;
+    if (activeUser && isSupabaseConfigured && supabase) {
+      const record = tradeToDbRecord(merged, activeUser.id);
+      supabase.from('trades').update(record).eq('id', id).eq('user_id', activeUser.id).then(({ error }) => {
         if (error) reportCloudSyncError('Supabase updateTrade sync error', error);
       });
     }
@@ -3595,8 +3739,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       trades: { ...tombstonesRef.current.trades, [id]: now },
     });
 
-    if (user && isSupabaseConfigured && supabase) {
-      supabase.from('trades').delete().eq('id', id).eq('user_id', user.id).then(({ error }) => {
+    const activeUser = userRef.current;
+    if (activeUser && isSupabaseConfigured && supabase) {
+      supabase.from('trades').delete().eq('id', id).eq('user_id', activeUser.id).then(({ error }) => {
         if (error) reportCloudSyncError('Supabase deleteTrade sync error', error);
       });
     }
@@ -3614,8 +3759,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
     persistTombstones({ ...tombstonesRef.current, trades: nextTombTrades });
 
-    if (user && isSupabaseConfigured && supabase) {
-      supabase.from('trades').delete().eq('user_id', user.id).eq('is_backtest', true).then(({ error }) => {
+    const activeUser = userRef.current;
+    if (activeUser && isSupabaseConfigured && supabase) {
+      supabase.from('trades').delete().eq('user_id', activeUser.id).eq('is_backtest', true).then(({ error }) => {
         if (error) reportCloudSyncError('Supabase clearBacktestTrades sync error', error);
       });
     }
@@ -4472,6 +4618,67 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   }, [userProfile?.marketing_opt_in, user?.user_metadata?.marketing_opt_in]);
 
+  resetUserSessionStateRef.current = (resetOpts?: { clearLastAuthUser?: boolean; nextUserId?: string | null }) => {
+    sessionGenerationRef.current += 1;
+    remappedAccountIdMapRef.current = {};
+    autoCheckedTutorialUserRef.current = null;
+    clearLocalVaultNow();
+
+    clearUserLocalStorageKeys(undefined, {
+      clearLastAuthUser: resetOpts?.clearLastAuthUser ?? true,
+    });
+
+    const resetAccounts = INITIAL_ACCOUNTS.map((a) => ({ ...a, updatedAt: 0 }));
+    const resetStrategies = INITIAL_STRATEGIES.map((s) => ({ ...s, updatedAt: 0 }) as CustomStrategy);
+    const defaultAccId = resetAccounts[0]?.id || 'acc-demo-primary';
+    const defaultStratId = resetStrategies[0]?.id || 'strat-general';
+
+    tombstonesRef.current = { trades: {}, accounts: {}, strategies: {} };
+    settingsRef.current = DEFAULT_USER_SETTINGS;
+    settingsUpdatedAtRef.current = 0;
+
+    commitTrades([]);
+    commitAccounts(resetAccounts);
+    activeAccountIdRef.current = defaultAccId;
+    setActiveAccountId(defaultAccId);
+    strategiesRef.current = resetStrategies;
+    setStrategies(resetStrategies);
+    activeStrategyIdRef.current = defaultStratId;
+    setActiveStrategyId(defaultStratId);
+    setSettings(DEFAULT_USER_SETTINGS);
+    setDefaultRiskPercentState(DEFAULT_USER_SETTINGS.defaultRiskPercent);
+    setAvailablePairs(DEFAULT_PAIRS);
+    setSelectedPair('EUR/USD');
+    setNotifications([]);
+    setActiveToastNotifications([]);
+    setRecentAutoClosedNotices([]);
+    setLocalTestStatusMap({});
+    setManualCalendarEvents([]);
+    setProviderCalendarEvents([]);
+    setCalendarConfigured(false);
+    setCalendarProviderName(undefined);
+    setMarketingOptInState(false);
+    setScoutChartFocus(null);
+    setPendingScoutAlertId(null);
+
+    const clearScopedIdb = getDbOptionalFn<typeof dbMod.clearUserScopedDataFromIDB>('clearUserScopedDataFromIDB');
+    if (clearScopedIdb) {
+      void clearScopedIdb();
+    } else {
+      void clearAllTradesFromIDB();
+    }
+
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent(USER_SESSION_RESET_EVENT, {
+            detail: { nextUserId: resetOpts?.nextUserId ?? null },
+          })
+        );
+      } catch {}
+    }
+  };
+
   const updateCommunicationPreferences = async (
     optIn: boolean,
     _emailOverride?: string
@@ -4485,7 +4692,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       try {
         const authHeaders = await getAuthHeadersAsync();
         if (authHeaders.Authorization) {
-          const res = await fetch('/api/account/preferences', {
+          const res = await fetch(resolveBackendApiUrl('/api/account/preferences'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders },
             body: JSON.stringify({ marketingOptIn: optIn }),
@@ -4523,7 +4730,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           setAccountDeletionNotice({ ok: false, message: msg });
           return { ok: false, message: msg };
         }
-        const res = await fetch('/api/account', {
+        const res = await fetch(resolveBackendApiUrl('/api/account'), {
           method: 'DELETE',
           headers: authHeaders,
         });
@@ -4550,12 +4757,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
     } catch {}
 
-    clearLocalVaultNow();
-    commitTrades([]);
-    commitAccounts(INITIAL_ACCOUNTS);
-    setActiveAccountId(INITIAL_ACCOUNTS[0]?.id || 'acc-demo-1');
-    setStrategies(INITIAL_STRATEGIES);
-    setSettings(DEFAULT_USER_SETTINGS);
+    resetUserSessionStateRef.current({ clearLastAuthUser: true, nextUserId: null });
 
     try {
       const keysToRemove: string[] = [];
@@ -4667,42 +4869,128 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             return;
           }
 
+          const activeUserId = userRef.current?.id || null;
+          const existingAccIds = new Set(rawAccountsRef.current.map((a) => a.id));
+          const scoped = scopeBackupImportForUser({
+            trades: plan.trades,
+            accounts: preview.accounts,
+            strategies: preview.strategies,
+            userId: activeUserId,
+            existingAccountIds: existingAccIds,
+          });
+          const importedTradesScoped = scoped.trades;
+          const importedNewScoped = scopeBackupImportForUser({
+            trades: preview.newTrades,
+            accounts: preview.accounts,
+            strategies: preview.strategies,
+            userId: activeUserId,
+            existingAccountIds: existingAccIds,
+          }).trades;
+
           const nextTombTrades = { ...tombstonesRef.current.trades };
-          for (const t of plan.trades) {
+          for (const t of importedTradesScoped) {
             delete nextTombTrades[t.id];
           }
           persistTombstones({ ...tombstonesRef.current, trades: nextTombTrades });
 
+          let syncedAccountsToPush: TradingAccount[] = [];
+          let syncedStrategiesToPush: CustomStrategy[] = [];
+
           if (mode === 'replace') {
             await clearAllTradesFromIDB();
-            commitTrades(plan.trades);
-            await saveTradesBatchToIDB(plan.trades);
-            if (preview.accounts && preview.accounts.length > 0) commitAccounts(preview.accounts);
-            if (preview.strategies && preview.strategies.length > 0) setStrategies(preview.strategies);
+            commitTrades(importedTradesScoped);
+            await saveTradesBatchToIDB(importedTradesScoped);
+            if (scoped.accounts && scoped.accounts.length > 0) {
+              commitAccounts(scoped.accounts);
+              syncedAccountsToPush = scoped.accounts;
+            }
+            if (scoped.strategies && scoped.strategies.length > 0) {
+              strategiesRef.current = scoped.strategies;
+              setStrategies(scoped.strategies);
+              syncedStrategiesToPush = scoped.strategies;
+            }
           } else {
-            commitTrades(plan.trades);
-            if (preview.newTrades.length > 0) {
-              await saveTradesBatchToIDB(preview.newTrades);
+            commitTrades(importedTradesScoped);
+            if (importedNewScoped.length > 0) {
+              await saveTradesBatchToIDB(importedNewScoped);
             }
-            if (preview.accounts && preview.accounts.length > 0) {
-              const existingAccIds = new Set(rawAccountsRef.current.map((a) => a.id));
-              const newAccs = preview.accounts.filter((a) => !existingAccIds.has(a.id));
-              if (newAccs.length > 0) commitAccounts([...rawAccountsRef.current, ...newAccs]);
+            if (scoped.accounts && scoped.accounts.length > 0) {
+              const newAccs = scoped.accounts.filter((a) => !existingAccIds.has(a.id));
+              if (newAccs.length > 0) {
+                commitAccounts([...rawAccountsRef.current, ...newAccs]);
+                syncedAccountsToPush = newAccs;
+              }
             }
-            if (preview.strategies && preview.strategies.length > 0) {
+            if (scoped.strategies && scoped.strategies.length > 0) {
               const existingStratIds = new Set(strategiesRef.current.map((s) => s.id));
-              const newStrats = preview.strategies.filter((s) => !existingStratIds.has(s.id));
-              if (newStrats.length > 0) setStrategies((prev) => [...prev, ...newStrats]);
+              const newStrats = scoped.strategies.filter((s) => !existingStratIds.has(s.id));
+              if (newStrats.length > 0) {
+                const nextStrats = [...strategiesRef.current, ...newStrats];
+                strategiesRef.current = nextStrats;
+                setStrategies(nextStrats);
+                syncedStrategiesToPush = newStrats;
+              }
             }
           }
 
-          if (userRef.current && isSupabaseConfigured && supabase) {
-            const activeUserId = userRef.current.id;
-            const recordsToSync = (mode === 'replace' ? plan.trades : preview.newTrades)
-              .filter((t) => t.source !== 'AI_HYPOTHETICAL')
-              .map((t) => tradeToDbRecord(t, activeUserId));
-            if (recordsToSync.length > 0) {
-              Promise.resolve(supabase.from('trades').upsert(recordsToSync, { onConflict: 'id' })).catch(() => {});
+          if (activeUserId && isSupabaseConfigured && supabase) {
+            for (const acc of syncedAccountsToPush) {
+              syncAccountToCloud(acc);
+            }
+            if (syncedStrategiesToPush.length > 0) {
+              Promise.resolve(
+                supabase
+                  .from('user_strategies')
+                  .upsert(
+                    syncedStrategiesToPush.map((s) => strategyToDbRecord(s, activeUserId)),
+                    { onConflict: 'user_id,id' }
+                  )
+              )
+                .then((res: any) => {
+                  if (res?.error) reportCloudSyncError('Error syncing imported strategies to Supabase', res.error);
+                })
+                .catch((err) => reportCloudSyncError('Error syncing imported strategies to Supabase', err));
+            }
+
+            const batchToSync = (mode === 'replace' ? importedTradesScoped : importedNewScoped).filter(
+              (t) => t.source !== 'AI_HYPOTHETICAL'
+            );
+            if (batchToSync.length > 0) {
+              const recordsToSync = batchToSync.map((t) => tradeToDbRecord(t, activeUserId));
+              Promise.resolve(supabase.from('trades').upsert(recordsToSync, { onConflict: 'id' }))
+                .then((upsertRes: any) => {
+                  if (!upsertRes?.error) return;
+                  if (isRlsPolicyViolationError(upsertRes.error)) {
+                    const forced = scopeBackupImportForUser({
+                      trades: batchToSync,
+                      userId: activeUserId,
+                      forceScopeAllTrades: true,
+                    });
+                    if (Object.keys(forced.tradeIdMap).length > 0) {
+                      const remappedAll = tradesRef.current.map((existing) => {
+                        const newId = forced.tradeIdMap[existing.id];
+                        return newId ? { ...existing, id: newId } : existing;
+                      });
+                      commitTrades(remappedAll);
+                      void saveTradesBatchToIDB(forced.trades);
+                      Promise.resolve(
+                        supabase
+                          .from('trades')
+                          .upsert(
+                            forced.trades.map((t) => tradeToDbRecord(t, activeUserId)),
+                            { onConflict: 'id' }
+                          )
+                      )
+                        .then((r2: any) => {
+                          if (r2?.error) reportCloudSyncError('Error syncing imported trades to Supabase', r2.error);
+                        })
+                        .catch((e2) => reportCloudSyncError('Error syncing imported trades to Supabase', e2));
+                      return;
+                    }
+                  }
+                  reportCloudSyncError('Error syncing imported trades to Supabase', upsertRes.error);
+                })
+                .catch((err) => reportCloudSyncError('Error syncing imported trades to Supabase', err));
             }
           }
 

@@ -26,6 +26,9 @@ import {
   VaultCalendarSecretSchema,
   VaultWebhookSecretSchema,
   VaultSupabaseOverrideSchema,
+  AlertsEvaluateInputSchema,
+  WebhookTestInputSchema,
+  StrategyTranslateInputSchema,
 } from './security.js';
 import {
   DEFAULT_AI_MODELS,
@@ -108,6 +111,35 @@ function inferUpstreamStatusFromError(err: any, fallback = 502): number {
     return mapUpstreamHttpStatus(Number(httpMatch[1]), fallback);
   }
   return fallback;
+}
+
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<Array<PromiseSettledResult<R>>> {
+  if (items.length === 0) return [];
+  const results: Array<PromiseSettledResult<R>> = new Array(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIndex;
+        nextIndex += 1;
+        if (idx >= items.length) break;
+        try {
+          const value = await worker(items[idx]);
+          results[idx] = { status: 'fulfilled', value };
+        } catch (reason) {
+          results[idx] = { status: 'rejected', reason };
+        }
+      }
+    })
+  );
+
+  return results;
 }
 
 function extractJsonFromAiText(rawText: string): any | null {
@@ -979,7 +1011,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
     const userId = (req as any).user?.id as string | undefined;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    const dbClient = supabaseAdmin || supabase;
+    const authHeader = req.headers.authorization;
+    const scopedUserSupabase =
+      !supabaseAdmin && supabaseUrl && supabaseAnonKey && authHeader
+        ? createClient(supabaseUrl, supabaseAnonKey, {
+            global: { headers: { Authorization: authHeader } },
+            auth: { persistSession: false, autoRefreshToken: false },
+          })
+        : null;
+    const dbClient = supabaseAdmin || scopedUserSupabase || supabase;
     try {
       if (dbClient && typeof dbClient.from === 'function') {
         const { error: profileErr } = await dbClient
@@ -2157,7 +2197,7 @@ Respond strictly as JSON matching the schema.`;
       const userData = JSON.stringify(payload);
       const aiConfig = await resolveRequestAiConfig(req);
       const provider = String(aiConfig.provider || 'GEMINI').trim().toUpperCase();
-      const effectiveGeminiKey = aiConfig.apiKey || (provider === 'GEMINI' ? process.env.GEMINI_API_KEY?.trim() || '' : '');
+      const effectiveGeminiKey = aiConfig.apiKey || '';
 
       let rawText = '';
       let usedProvider = provider;
@@ -2168,7 +2208,6 @@ Respond strictly as JSON matching the schema.`;
           : new GoogleGenAI({
               apiKey: effectiveGeminiKey,
               httpOptions: {
-                headers: { 'User-Agent': 'aistudio-build' },
                 timeout: aiRouteTimeoutMs,
               },
             });
@@ -2335,22 +2374,41 @@ Respond strictly as JSON matching the schema.`;
       const symbols = queryParse.data.symbols
         ? queryParse.data.symbols.split(',').map((s) => s.trim()).filter(Boolean)
         : ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'XAG/USD'];
-      const quotes: any[] = [];
-      for (const sym of symbols) {
+      const settled = await runWithConcurrency(symbols, 4, async (sym) => {
         const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
-        if (candles.length > 0) {
-          const last = candles[candles.length - 1];
-          quotes.push({
-            symbol: sym,
-            price: last.close,
-            open: last.open,
-            high: last.high,
-            low: last.low,
-            timestamp: last.timestamp,
-          });
+        return { sym, candles };
+      });
+      const quotes: any[] = [];
+      const errors: Record<string, string> = {};
+      let lastError: any = null;
+      for (let i = 0; i < settled.length; i++) {
+        const item = settled[i];
+        const sym = symbols[i];
+        if (item.status === 'fulfilled') {
+          const { candles } = item.value;
+          if (candles.length > 0) {
+            const last = candles[candles.length - 1];
+            quotes.push({
+              symbol: sym,
+              price: last.close,
+              open: last.open,
+              high: last.high,
+              low: last.low,
+              timestamp: last.timestamp,
+            });
+          }
+        } else {
+          lastError = item.reason;
+          errors[sym] = sanitizeSnippet((item.reason as any)?.message, 'Upstream error', 120);
         }
       }
-      return res.json({ quotes });
+      if (quotes.length === 0 && lastError) {
+        throw lastError;
+      }
+      return res.json({
+        quotes,
+        ...(Object.keys(errors).length > 0 ? { errors } : {}),
+      });
     } catch (err: any) {
       const status = inferUpstreamStatusFromError(err, 503);
       return res.status(status).json({ error: `Market quotes error: ${sanitizeSnippet(err?.message, 'Upstream error', 180)}` });
@@ -2358,18 +2416,24 @@ Respond strictly as JSON matching the schema.`;
   });
 
   app.post('/api/alerts/evaluate', async (req: Request, res: Response) => {
+    const parseResult = AlertsEvaluateInputSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid alerts payload: ${issues.join('; ')}`, details: parseResult.error.format() });
+    }
     try {
-      const { alerts, prices, webhookConfig } = req.body || {};
-      if (!Array.isArray(alerts)) {
-        return res.status(400).json({ error: 'alerts array is required' });
-      }
+      const { alerts, prices, webhookConfig } = parseResult.data;
 
-      const quotesMap: Record<string, { price: number; prevPrice?: number }> = {};
-      const quotesByUpperKey = new Map<string, { price: number; prevPrice?: number }>();
+      const quotesMap: Record<string, { price: number; prevPrice?: number; indicatorValues?: any }> = {};
+      const quotesByUpperKey = new Map<string, { price: number; prevPrice?: number; indicatorValues?: any }>();
       if (prices && typeof prices === 'object') {
-        for (const [sym, q] of Object.entries(prices as Record<string, any>)) {
+        for (const [sym, q] of Object.entries(prices)) {
           if (q && typeof q.price === 'number') {
-            const entry = { price: q.price, prevPrice: typeof q.prevPrice === 'number' ? q.prevPrice : undefined };
+            const entry = {
+              price: q.price,
+              prevPrice: typeof q.prevPrice === 'number' ? q.prevPrice : undefined,
+              ...(q.indicatorValues ? { indicatorValues: q.indicatorValues } : {}),
+            };
             quotesMap[sym] = entry;
             quotesByUpperKey.set(sym.trim().toUpperCase(), entry);
           }
@@ -2379,7 +2443,7 @@ Respond strictly as JSON matching the schema.`;
       const missingSymbols = Array.from(
         new Set(
           alerts
-            .map((a: PriceAlert) => a?.symbol)
+            .map((a) => a.symbol)
             .filter((s): s is string => {
               if (!s) return false;
               const existing = quotesMap[s] ?? quotesByUpperKey.get(s.trim().toUpperCase());
@@ -2398,18 +2462,32 @@ Respond strictly as JSON matching the schema.`;
             return res.status(503).json({ error: 'No live market price feed configured. Add a Market Data API Key in Settings.' });
           }
         } else {
-          for (const sym of missingSymbols) {
+          const settled = await runWithConcurrency(missingSymbols, 4, async (sym) => {
             const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
-            if (candles.length > 0) {
-              const last = candles[candles.length - 1];
-              const prev = candles.length > 1 ? candles[candles.length - 2] : undefined;
-              quotesMap[sym] = { price: last.close, prevPrice: prev?.close };
+            return { sym, candles };
+          });
+          let lastFetchErr: any = null;
+          let resolvedAny = Object.keys(quotesMap).length > 0;
+          for (const item of settled) {
+            if (item.status === 'fulfilled') {
+              const { sym, candles } = item.value;
+              if (candles.length > 0) {
+                const last = candles[candles.length - 1];
+                const prev = candles.length > 1 ? candles[candles.length - 2] : undefined;
+                quotesMap[sym] = { price: last.close, prevPrice: prev?.close };
+                resolvedAny = true;
+              }
+            } else {
+              lastFetchErr = item.reason;
             }
+          }
+          if (!resolvedAny && lastFetchErr) {
+            throw lastFetchErr;
           }
         }
       }
 
-      const evaluation = evaluateAlertsBatch(alerts, quotesMap);
+      const evaluation = evaluateAlertsBatch(alerts as PriceAlert[], quotesMap);
       const logs: WebhookExecutionLog[] = [];
 
       if (webhookConfig?.isEnabled) {
@@ -2465,8 +2543,13 @@ Respond strictly as JSON matching the schema.`;
   });
 
   app.post('/api/alerts/webhook-test', async (req: Request, res: Response) => {
+    const parseResult = WebhookTestInputSchema.safeParse(req.body ?? {});
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ ok: false, error: `Invalid webhook test payload: ${issues.join('; ')}` });
+    }
     try {
-      const { webhookUrl, secretToken, retryCount, symbol = 'EUR/USD', price } = req.body || {};
+      const { webhookUrl, secretToken, retryCount, symbol = 'EUR/USD', price } = parseResult.data;
 
       let resolvedUrl = typeof webhookUrl === 'string' ? webhookUrl.trim() : '';
       let resolvedSecret = typeof secretToken === 'string' ? secretToken.trim() : '';
@@ -2593,11 +2676,13 @@ Respond strictly as JSON matching the schema.`;
   });
 
   app.post('/api/strategy/translate', aiConcurrencyGuard, async (req: Request, res: Response) => {
+    const parseResult = StrategyTranslateInputSchema.safeParse(req.body ?? {});
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid strategy translation payload: ${issues.join('; ')}` });
+    }
     try {
-      const { plainTextStrategy } = req.body;
-      if (!plainTextStrategy || typeof plainTextStrategy !== 'string') {
-        return res.status(400).json({ error: 'plainTextStrategy string is required' });
-      }
+      const { plainTextStrategy } = parseResult.data;
 
       const systemInstruction = `You are a Strategy Translation Compiler for ODIN.
 Your ONLY job is to compile a user's natural language trading strategy description into a structured JSON StrategyDefinition object.

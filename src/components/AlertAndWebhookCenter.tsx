@@ -20,6 +20,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useFocusTrap } from '../lib/useFocusTrap';
+import { USER_SESSION_RESET_EVENT } from '../lib/userSessionIsolation';
 
 interface AlertAndWebhookCenterProps {
   isOpen: boolean;
@@ -172,6 +173,18 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
       localStorage.setItem(STORAGE_KEY_WEBHOOK_LOGS, JSON.stringify(webhookHistory));
     } catch {}
   }, [webhookHistory]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleReset = () => {
+      setAlerts([]);
+      setWebhookHistory([]);
+      setAlertNotice(null);
+      setTestWebhookStatus(null);
+    };
+    window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
+  }, []);
 
   useFocusTrap(dialogRef, isOpen, onClose);
 

@@ -402,3 +402,92 @@ export const VaultSupabaseOverrideSchema = z.object({
   url: z.string().trim().url('Supabase URL must be valid HTTPS URL').max(512),
   anonKey: z.string().trim().max(1024).optional(),
 }).strict();
+
+const AlertConditionSchema = z.enum([
+  'ABOVE',
+  'BELOW',
+  'TOUCHES',
+  'CROSS_UP',
+  'CROSS_DOWN',
+  'ENTERS_CHANNEL',
+  'EXITS_CHANNEL',
+  'PCT_MOVE_UP',
+  'PCT_MOVE_DOWN',
+  'INDICATOR_CROSS_UP',
+  'INDICATOR_CROSS_DOWN',
+  'DRAWING_CROSS',
+]);
+
+export const PriceAlertInputSchema = z.object({
+  id: z.string().min(1).max(128),
+  symbol: z.string().trim().min(1).max(32),
+  targetPrice: z.number().finite(),
+  condition: AlertConditionSchema,
+  message: z.string().max(500).optional(),
+  createdAt: z.number().finite().optional(),
+  isTriggered: z.boolean().optional(),
+  isPersistent: z.boolean().optional(),
+  triggerTime: z.number().finite().optional(),
+  upperPrice: z.number().finite().optional(),
+  lowerPrice: z.number().finite().optional(),
+  pctMove: z.number().finite().optional(),
+  indicatorField: z.string().max(64).optional(),
+  indicatorThreshold: z.number().finite().optional(),
+  webhookUrl: z.string().max(1024).optional(),
+  cooldownSeconds: z.number().finite().min(0).optional(),
+  expiresAt: z.number().finite().optional(),
+  neverExpires: z.boolean().optional(),
+  drawingPoints: z
+    .array(
+      z.object({
+        timestamp: z.number().finite(),
+        price: z.number().finite(),
+      })
+    )
+    .max(20)
+    .optional(),
+}).passthrough();
+
+export const AlertsEvaluateInputSchema = z.object({
+  alerts: z.array(PriceAlertInputSchema).max(200),
+  prices: z
+    .record(
+      z.string().min(1).max(32),
+      z.object({
+        price: z.number().finite().positive(),
+        prevPrice: z.number().finite().positive().optional(),
+        indicatorValues: z
+          .record(
+            z.string().min(1).max(64),
+            z.object({
+              current: z.number().finite(),
+              previous: z.number().finite().optional(),
+            })
+          )
+          .optional(),
+      })
+    )
+    .optional(),
+  webhookConfig: z
+    .object({
+      isEnabled: z.boolean().optional(),
+      defaultWebhookUrl: z.string().max(1024).optional(),
+      secretToken: z.string().max(512).optional(),
+      retryCount: z.number().int().min(0).max(5).optional(),
+    })
+    .passthrough()
+    .nullable()
+    .optional(),
+});
+
+export const WebhookTestInputSchema = z.object({
+  webhookUrl: z.string().max(1024).optional(),
+  secretToken: z.string().max(512).optional(),
+  retryCount: z.number().int().min(0).max(5).optional(),
+  symbol: z.string().trim().min(1).max(32).optional().default('EUR/USD'),
+  price: z.number().finite().positive().optional(),
+});
+
+export const StrategyTranslateInputSchema = z.object({
+  plainTextStrategy: z.string().trim().min(1, 'plainTextStrategy string is required').max(16_000),
+});

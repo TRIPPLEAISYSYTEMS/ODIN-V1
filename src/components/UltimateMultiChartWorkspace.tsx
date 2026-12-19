@@ -38,6 +38,7 @@ import {
   Radar,
 } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
+import { USER_SESSION_RESET_EVENT } from '../lib/userSessionIsolation';
 
 interface UltimateMultiChartWorkspaceProps {
   onToggleTradingViewEmbedded?: () => void;
@@ -177,6 +178,15 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
       localStorage.setItem(STORAGE_KEY_LAYOUTS, JSON.stringify(savedLayouts));
     } catch {}
   }, [savedLayouts]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleReset = () => {
+      setSavedLayouts([]);
+    };
+    window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
+  }, []);
 
   // Close dropdowns on outside click or Escape key
   useEffect(() => {

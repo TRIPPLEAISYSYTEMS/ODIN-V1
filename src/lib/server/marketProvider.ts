@@ -143,7 +143,7 @@ export function computeCredentialFingerprint(apiKey: string): string {
     .slice(0, 12);
 }
 
-class DiskMonthCandleCache {
+export class DiskMonthCandleCache {
   private dir: string;
 
   constructor(cacheDir?: string) {
@@ -186,8 +186,41 @@ class DiskMonthCandleCache {
 
   writeChunk(providerKey: string, credentialFingerprint: string, chunk: DiskMonthChunk): void {
     const fp = this.filePath(providerKey, credentialFingerprint, chunk.symbol, chunk.interval, chunk.yearMonth);
-    fs.mkdirSync(path.dirname(fp), { recursive: true });
-    fs.writeFileSync(fp, JSON.stringify(chunk), 'utf8');
+    const dir = path.dirname(fp);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${fp}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(chunk), 'utf8');
+      fs.renameSync(tmp, fp);
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+      } catch {}
+      throw err;
+    }
+
+    try {
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+      if (files.length > 500) {
+        const withMtime = files
+          .map((name) => {
+            const full = path.join(dir, name);
+            try {
+              return { full, mtimeMs: fs.statSync(full).mtimeMs };
+            } catch {
+              return null;
+            }
+          })
+          .filter((x): x is { full: string; mtimeMs: number } => Boolean(x))
+          .sort((a, b) => a.mtimeMs - b.mtimeMs);
+        const removeCount = withMtime.length - 500;
+        for (let i = 0; i < removeCount; i++) {
+          try {
+            fs.unlinkSync(withMtime[i].full);
+          } catch {}
+        }
+      }
+    } catch {}
   }
 }
 

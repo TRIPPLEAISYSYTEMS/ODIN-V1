@@ -96,9 +96,15 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animationFrameId: number;
+    let animationFrameId = 0;
     let width = (canvas.width = window.innerWidth);
     let height = (canvas.height = window.innerHeight);
+
+    const motionQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let isReducedMotion = Boolean(motionQuery?.matches);
 
     const mouse = {
       x: -1000,
@@ -108,6 +114,7 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
     };
 
     const handleMouseMove = (e: MouseEvent) => {
+      if (isReducedMotion) return;
       mouse.x = e.clientX;
       mouse.y = e.clientY;
       mouse.isActive = true;
@@ -160,21 +167,9 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
       }
     };
 
-    const handleResize = () => {
-      if (!canvas) return;
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-      initStars();
-      initParticles();
-    };
-
-    window.addEventListener('resize', handleResize);
-    initStars();
-    initParticles();
-
     const maxDistance = 140;
 
-    const render = () => {
+    const drawFrame = (animateStep: boolean) => {
       ctx.clearRect(0, 0, width, height);
 
       const bgGrad = ctx.createRadialGradient(
@@ -193,7 +188,9 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
 
       for (let i = 0; i < stars.length; i++) {
         const star = stars[i];
-        star.phase += star.twinkleSpeed;
+        if (animateStep) {
+          star.phase += star.twinkleSpeed;
+        }
         const currentAlpha = Math.max(
           0.15,
           Math.min(1, star.brightness * (0.6 + 0.4 * Math.sin(star.phase)))
@@ -219,43 +216,47 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
       for (let i = 0; i < particles.length; i++) {
         const p1 = particles[i];
 
-        p1.x += p1.vx;
-        p1.y += p1.vy;
+        if (animateStep) {
+          p1.x += p1.vx;
+          p1.y += p1.vy;
 
-        if (p1.x < 0) {
-          p1.x = 0;
-          p1.vx *= -1;
-        } else if (p1.x > width) {
-          p1.x = width;
-          p1.vx *= -1;
-        }
-
-        if (p1.y < 0) {
-          p1.y = 0;
-          p1.vy *= -1;
-        } else if (p1.y > height) {
-          p1.y = height;
-          p1.vy *= -1;
-        }
-
-        if (mouse.isActive) {
-          const dxMouse = mouse.x - p1.x;
-          const dyMouse = mouse.y - p1.y;
-          const distMouse = Math.hypot(dxMouse, dyMouse);
-
-          if (distMouse < mouse.radius) {
-            const force = (mouse.radius - distMouse) / mouse.radius;
-            p1.x += dxMouse * force * 0.02;
-            p1.y += dyMouse * force * 0.02;
-
-            const mouseLineAlpha = (1 - distMouse / mouse.radius) * 0.45;
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y);
-            ctx.lineTo(mouse.x, mouse.y);
-            ctx.strokeStyle = `rgba(${palette.brightRgb}, ${mouseLineAlpha.toFixed(3)})`;
-            ctx.lineWidth = 1.0;
-            ctx.stroke();
+          if (p1.x < 0) {
+            p1.x = 0;
+            p1.vx *= -1;
+          } else if (p1.x > width) {
+            p1.x = width;
+            p1.vx *= -1;
           }
+
+          if (p1.y < 0) {
+            p1.y = 0;
+            p1.vy *= -1;
+          } else if (p1.y > height) {
+            p1.y = height;
+            p1.vy *= -1;
+          }
+
+          if (mouse.isActive) {
+            const dxMouse = mouse.x - p1.x;
+            const dyMouse = mouse.y - p1.y;
+            const distMouse = Math.hypot(dxMouse, dyMouse);
+
+            if (distMouse < mouse.radius) {
+              const force = (mouse.radius - distMouse) / mouse.radius;
+              p1.x += dxMouse * force * 0.02;
+              p1.y += dyMouse * force * 0.02;
+
+              const mouseLineAlpha = (1 - distMouse / mouse.radius) * 0.45;
+              ctx.beginPath();
+              ctx.moveTo(p1.x, p1.y);
+              ctx.lineTo(mouse.x, mouse.y);
+              ctx.strokeStyle = `rgba(${palette.brightRgb}, ${mouseLineAlpha.toFixed(3)})`;
+              ctx.lineWidth = 1.0;
+              ctx.stroke();
+            }
+          }
+
+          p1.pulsePhase += p1.pulseSpeed;
         }
 
         for (let j = i + 1; j < particles.length; j++) {
@@ -277,7 +278,6 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
           }
         }
 
-        p1.pulsePhase += p1.pulseSpeed;
         const pulse = Math.sin(p1.pulsePhase) * 0.4 + 0.6;
         const currentR = p1.baseRadius * (0.85 + 0.3 * pulse);
 
@@ -294,22 +294,81 @@ export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme
         ctx.beginPath();
         ctx.arc(p1.x, p1.y, currentR, 0, Math.PI * 2);
         ctx.fillStyle = p1.color;
-        ctx.shadowColor = p1.glowColor;
-        ctx.shadowBlur = 8;
         ctx.fill();
-        ctx.shadowBlur = 0;
       }
+    };
 
+    const scheduleNext = () => {
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = 0;
+      }
+      if (isReducedMotion || document.hidden) return;
       animationFrameId = requestAnimationFrame(render);
     };
 
-    animationFrameId = requestAnimationFrame(render);
+    const render = () => {
+      if (isReducedMotion || document.hidden) {
+        animationFrameId = 0;
+        return;
+      }
+      drawFrame(true);
+      animationFrameId = requestAnimationFrame(render);
+    };
+
+    const handleResize = () => {
+      if (!canvas) return;
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+      initStars();
+      initParticles();
+      drawFrame(!isReducedMotion);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = 0;
+        }
+      } else if (!isReducedMotion && !animationFrameId) {
+        scheduleNext();
+      }
+    };
+
+    const handleMotionChange = (e: MediaQueryListEvent) => {
+      isReducedMotion = e.matches;
+      if (isReducedMotion) {
+        if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = 0;
+        }
+        drawFrame(false);
+      } else {
+        scheduleNext();
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    motionQuery?.addEventListener?.('change', handleMotionChange);
+
+    initStars();
+    initParticles();
+    drawFrame(false);
+    if (!isReducedMotion && !document.hidden) {
+      scheduleNext();
+    }
 
     return () => {
-      cancelAnimationFrame(animationFrameId);
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+      }
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionQuery?.removeEventListener?.('change', handleMotionChange);
     };
   }, [palette]);
 

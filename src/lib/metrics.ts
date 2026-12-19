@@ -60,10 +60,12 @@ export function sortTradesChronologically(trades: Trade[]): Trade[] {
  * Computes trade R realized or projected.
  */
 export function getTradeR(trade: Trade): number {
-  if (trade.realizedR !== undefined && trade.realizedR !== null) {
+  if (typeof trade.realizedR === 'number' && Number.isFinite(trade.realizedR)) {
     return trade.realizedR;
   }
-  if (trade.status === 'WIN') return trade.projectedRR || 2.0;
+  if (trade.status === 'WIN') {
+    return typeof trade.projectedRR === 'number' && Number.isFinite(trade.projectedRR) ? trade.projectedRR : 2.0;
+  }
   if (trade.status === 'LOSS') return -1.0;
   return 0.0;
 }
@@ -72,12 +74,13 @@ export function getTradeR(trade: Trade): number {
  * Computes trade PnL in USD.
  */
 export function getTradePnLUSD(trade: Trade): number {
-  if (trade.pnlUSD !== undefined && trade.pnlUSD !== null) {
+  if (typeof trade.pnlUSD === 'number' && Number.isFinite(trade.pnlUSD)) {
     return trade.pnlUSD;
   }
   const r = getTradeR(trade);
-  const riskUSD = trade.riskAmountUSD || 500;
-  return r * riskUSD;
+  const riskUSD = typeof trade.riskAmountUSD === 'number' && Number.isFinite(trade.riskAmountUSD) ? trade.riskAmountUSD : 500;
+  const pnl = r * riskUSD;
+  return Number.isFinite(pnl) ? pnl : 0;
 }
 
 /**
@@ -410,19 +413,29 @@ export function computeBacktestAnalytics(
   initialBalance: number = 50000,
   sessions?: Array<{ name: string; startUTC: string; endUTC: string }>
 ): BacktestAnalyticsResult {
-  const sortedRows = [...trades].sort((a, b) => a.exitTime - b.exitTime || a.entryTime - b.entryTime);
+  const safeInitialBalance = Number.isFinite(initialBalance) && initialBalance >= 0 ? initialBalance : 0;
+  const validRows = trades
+    .map((row) => ({
+      ...row,
+      entryTime: Number.isFinite(row.entryTime) ? row.entryTime : 0,
+      exitTime: Number.isFinite(row.exitTime) ? row.exitTime : 0,
+      netPnlUSD: Number.isFinite(row.netPnlUSD) ? row.netPnlUSD : 0,
+      realizedR: Number.isFinite(row.realizedR) ? row.realizedR : 0,
+    }))
+    .filter((row) => !Number.isNaN(new Date(row.exitTime).getTime()) && !Number.isNaN(new Date(row.entryTime).getTime()));
+  const sortedRows = validRows.sort((a, b) => a.exitTime - b.exitTime || a.entryTime - b.entryTime);
 
   // 1. Daily returns & Underwater curve
   const dayPnlMap = new Map<string, number>();
   const monthStatsMap = new Map<string, { year: number; month: number; pnl: number; count: number }>();
 
-  let runningBalance = initialBalance;
-  let peakEquity = initialBalance;
+  let runningBalance = safeInitialBalance;
+  let peakEquity = safeInitialBalance;
   const startTs = sortedRows.length > 0 ? sortedRows[0].entryTime : 0;
   const underwaterCurve: UnderwaterPoint[] = [
     {
       timestamp: startTs,
-      equity: Number(initialBalance.toFixed(2)),
+      equity: Number(safeInitialBalance.toFixed(2)),
       drawdownUSD: 0,
       drawdownPercent: 0,
       underwaterPercent: 0,
@@ -430,7 +443,8 @@ export function computeBacktestAnalytics(
   ];
 
   for (const row of sortedRows) {
-    const exitIso = new Date(row.exitTime).toISOString();
+    const exitDate = new Date(row.exitTime);
+    const exitIso = Number.isNaN(exitDate.getTime()) ? '1970-01-01T00:00:00.000Z' : exitDate.toISOString();
     const dayStr = exitIso.slice(0, 10);
     dayPnlMap.set(dayStr, (dayPnlMap.get(dayStr) || 0) + row.netPnlUSD);
 
@@ -456,7 +470,7 @@ export function computeBacktestAnalytics(
   }
 
   const dailyReturns: DailyReturnEntry[] = [];
-  let dailyBal = initialBalance;
+  let dailyBal = safeInitialBalance;
   for (const date of Array.from(dayPnlMap.keys()).sort()) {
     const pnlUSD = dayPnlMap.get(date) || 0;
     const startBalance = dailyBal;
@@ -497,7 +511,7 @@ export function computeBacktestAnalytics(
   }
 
   const monthlyReturns: MonthlyReturnCell[] = [];
-  let monthBal = initialBalance;
+  let monthBal = safeInitialBalance;
   for (const key of Array.from(monthStatsMap.keys()).sort()) {
     const m = monthStatsMap.get(key)!;
     const pct = monthBal > 0 ? (m.pnl / monthBal) * 100 : 0;

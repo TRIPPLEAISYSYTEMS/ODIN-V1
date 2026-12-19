@@ -23,6 +23,7 @@ import { TRADE_PLAN_PRESETS, type TradePlanPreset } from '../data/tradePlanPrese
 import {
   formatSessionWindowInTimezone,
   formatUtcHHMMInTimezone,
+  getShortTimezoneLabel,
   NAIROBI_TIMEZONE,
 } from '../lib/tradingDay';
 import {
@@ -2375,8 +2376,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
           </button>
         ) : (
           <span className="text-[11px] font-mono text-slate-400">
-            Session: {formatSessionWindowInTimezone(sessionStartUTC || '06:00', sessionEndUTC || '09:00', NAIROBI_TIMEZONE)} · Rollover:{' '}
-            {formatUtcHHMMInTimezone(`${String(rolloverHourUTC).padStart(2, '0')}:00`, NAIROBI_TIMEZONE)} EAT
+            Session: {formatSessionWindowInTimezone(sessionStartUTC || '06:00', sessionEndUTC || '09:00', timezone.trim() || settings.timezone || NAIROBI_TIMEZONE)} · Rollover:{' '}
+            {formatUtcHHMMInTimezone(`${String(rolloverHourUTC).padStart(2, '0')}:00`, timezone.trim() || settings.timezone || NAIROBI_TIMEZONE)}{' '}
+            {getShortTimezoneLabel(timezone.trim() || settings.timezone || NAIROBI_TIMEZONE)}
             {integrationsDirty ? ' · Unsaved integration edits' : ''}
           </span>
         )}
