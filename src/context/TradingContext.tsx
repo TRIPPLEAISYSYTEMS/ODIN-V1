@@ -1009,7 +1009,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const applyAccountScopeRemap = (
     userId: string,
     ownedCloudAccountIds: ReadonlySet<string>,
-    forceAccountIds?: ReadonlySet<string>
+    forceAccountIds?: ReadonlySet<string>,
+    forceUniqueOnCollision = false
   ) => {
     const result = remapSharedStarterAccountsForUser({
       accounts: rawAccountsRef.current,
@@ -1018,6 +1019,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       userId,
       ownedCloudAccountIds,
       forceAccountIds,
+      forceUniqueOnCollision,
     });
     if (!result.didRemap) return result;
 
@@ -1054,7 +1056,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           const remapped = applyAccountScopeRemap(
             activeUser.id,
             new Set<string>(),
-            new Set<string>([account.id])
+            new Set<string>([account.id]),
+            true
           );
           const nextAccId = remapped.idMap[account.id];
           const nextAcc = remapped.accounts.find((a) => a.id === nextAccId);
@@ -2555,8 +2558,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             .then((upsertRes: any) => {
               if (!upsertRes?.error) return;
               if (isRlsPolicyViolationError(upsertRes.error)) {
-                const retryIds = new Set(accountsToPush.map((a) => a.id));
-                const retryRemap = applyAccountScopeRemap(userId, new Set<string>(), retryIds);
+                const retryIds = new Set(
+                  accountsToPush.map((a) => a.id).filter((id) => !ownedCloudAccIds.has(id))
+                );
+                const targetsToRemap = retryIds.size > 0 ? retryIds : new Set(accountsToPush.map((a) => a.id));
+                const retryRemap = applyAccountScopeRemap(userId, ownedCloudAccIds, targetsToRemap, true);
                 const retryAccounts = accountsToPush
                   .map((a) => retryRemap.accounts.find((ra) => ra.id === (retryRemap.idMap[a.id] || a.id)))
                   .filter((x): x is TradingAccount => Boolean(x));
@@ -2568,7 +2574,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
                     )
                   )
                     .then((r2: any) => {
-                      if (r2?.error) reportCloudSyncError('Error syncing account to Supabase', r2.error);
+                      if (!r2?.error) return;
+                      if (isRlsPolicyViolationError(r2.error)) {
+                        // Retry individually with guaranteed-unique IDs so no single colliding row blocks sync
+                        for (const failedAcc of retryAccounts) {
+                          syncAccountToCloud(failedAcc, false);
+                        }
+                        return;
+                      }
+                      reportCloudSyncError('Error syncing account to Supabase', r2.error);
                     })
                     .catch((err2) => reportCloudSyncError('Error syncing account to Supabase', err2));
                   return;
@@ -2728,7 +2742,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         const accUpsert = await supabase.from('trading_accounts').upsert(accRecords, { onConflict: 'id' });
         if (accUpsert?.error) {
           if (isRlsPolicyViolationError(accUpsert.error)) {
-            const retryRemap = applyAccountScopeRemap(user.id, new Set<string>(), localIds);
+            const unownedIds = new Set(
+              Array.from(localIds).filter((id) => !ownedCloudAccIds.has(id))
+            );
+            const forceSet = unownedIds.size > 0 ? unownedIds : localIds;
+            const retryRemap = applyAccountScopeRemap(user.id, ownedCloudAccIds, forceSet, true);
             const retryUpsert = await supabase
               .from('trading_accounts')
               .upsert(retryRemap.accounts.map((a) => accountToDbRecord(a, user.id)), { onConflict: 'id' });

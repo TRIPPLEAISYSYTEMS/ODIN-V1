@@ -132,4 +132,54 @@ describe('accountIdScoping, tutorialState, and strategy-neutral defaults', () =>
       expect(acc.strategyId).toBe('strat-general');
     }
   });
+
+  it('remaps foreign user-scoped account IDs and mints unique fallback IDs on forced collisions', () => {
+    const friendId = 'friend-uuid-aaaa';
+    const otherAccId = 'acc-demo-primary--u-owner999999';
+    const sameUserAccId = buildUserScopedAccountId('acc-demo-primary', friendId);
+
+    const accounts: TradingAccount[] = [
+      {
+        id: otherAccId,
+        name: 'Other User Demo',
+        type: 'DEMO',
+        initialBalance: 50000,
+        currentBalance: 50000,
+        currency: 'USD',
+        transactions: [],
+        createdAt: 1,
+        updatedAt: 2,
+      },
+      {
+        id: sameUserAccId,
+        name: 'Colliding Scoped',
+        type: 'LIVE',
+        initialBalance: 10000,
+        currentBalance: 10000,
+        currency: 'USD',
+        transactions: [],
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ];
+
+    const result = remapSharedStarterAccountsForUser({
+      accounts,
+      trades: [{ id: 't-1', accountId: sameUserAccId } as Trade],
+      activeAccountId: sameUserAccId,
+      userId: friendId,
+      ownedCloudAccountIds: new Set(),
+      forceAccountIds: new Set([sameUserAccId]),
+      forceUniqueOnCollision: true,
+      collisionSalt: 'abc123',
+    });
+
+    expect(result.didRemap).toBe(true);
+    expect(result.idMap[otherAccId]).toBeTruthy();
+    expect(result.idMap[otherAccId]).not.toBe(otherAccId);
+    expect(result.idMap[sameUserAccId]).toBeTruthy();
+    expect(result.idMap[sameUserAccId]).not.toBe(sameUserAccId);
+    expect(result.idMap[sameUserAccId]).toContain('--r-');
+    expect(result.trades[0].accountId).toBe(result.idMap[sameUserAccId]);
+  });
 });

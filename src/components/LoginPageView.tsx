@@ -4,7 +4,11 @@ import { useTrading } from '../context/TradingContext';
 import { useConsent } from '../context/ConsentContext';
 import { OdinSigil } from './OdinSigil';
 import { SupabaseAuthForm } from './SupabaseAuthForm';
-import { GlassShatterOverlay } from './GlassShatterOverlay';
+import {
+  GlassShatterOverlay,
+  captureDomSnapshot,
+  type CapturedDomSnapshot,
+} from './GlassShatterOverlay';
 import { prefersReducedMotion, type Point2D } from '../lib/glassShatter';
 
 const SHATTER_REDIRECT_DURATION_MS = 1050;
@@ -23,6 +27,8 @@ export const LoginPageView: React.FC = () => {
 
   const [shatterPhase, setShatterPhase] = useState<'idle' | 'shattering' | 'cleared'>('idle');
   const [shatterOrigin, setShatterOrigin] = useState<Point2D | null>(null);
+  const [capturedSnapshot, setCapturedSnapshot] = useState<CapturedDomSnapshot | null>(null);
+  const loginContentRef = useRef<HTMLDivElement | null>(null);
   const shatterStartRef = useRef<number>(0);
   const cleanupTimerRef = useRef<number | null>(null);
 
@@ -40,6 +46,8 @@ export const LoginPageView: React.FC = () => {
   const handleGoogleSignInStart = useCallback(
     (origin: Point2D) => {
       clearTimers();
+      // Capture exact pre-click DOM synchronously before React switches Google button to loading spinner
+      setCapturedSnapshot(captureDomSnapshot(loginContentRef.current));
       shatterStartRef.current = Date.now();
       setShatterOrigin(origin);
       setShatterPhase('shattering');
@@ -58,6 +66,7 @@ export const LoginPageView: React.FC = () => {
     clearTimers();
     setShatterPhase('idle');
     setShatterOrigin(null);
+    setCapturedSnapshot(null);
   }, [clearTimers]);
 
   const handleBeforeGoogleRedirect = useCallback(async () => {
@@ -75,15 +84,17 @@ export const LoginPageView: React.FC = () => {
 
   return (
     <>
-      <GlassShatterOverlay active={shatterPhase === 'shattering'} origin={shatterOrigin} />
+      <GlassShatterOverlay
+        active={shatterPhase === 'shattering'}
+        origin={shatterOrigin}
+        sourceElement={loginContentRef.current}
+        capturedSnapshot={capturedSnapshot}
+      />
 
       <div
+        ref={loginContentRef}
         className={`w-full max-w-5xl mx-auto my-auto py-2 sm:py-6 space-y-5 sm:space-y-6 min-w-0 ${
-          shatterPhase === 'shattering'
-            ? 'odin-login-shatter-away'
-            : shatterPhase === 'cleared'
-            ? 'opacity-0 pointer-events-none select-none'
-            : ''
+          isBreakingAway ? 'invisible pointer-events-none select-none' : ''
         }`}
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">

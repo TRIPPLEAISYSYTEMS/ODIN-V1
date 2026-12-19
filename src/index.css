@@ -386,9 +386,24 @@ html[data-odin-theme="titanium-slate"] .border-amber-500\/40 {
 
 .odin-shard-fall {
   animation-name: odin-shard-fall;
-  animation-timing-function: cubic-bezier(0.5, 0.04, 0.74, 0.22);
+  animation-timing-function: cubic-bezier(0.55, 0.04, 0.78, 0.24);
   animation-fill-mode: both;
   will-change: transform, opacity;
+  contain: layout style paint;
+}
+
+.odin-shard-clone .glass-tile,
+.odin-shard-clone .glass-tile-subtle,
+.odin-shard-clone .glass-icon-box,
+.odin-shard-clone .glass-segmented {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+.odin-shard-edge {
+  animation: odin-crack-web 620ms ease-out forwards;
+  animation-fill-mode: backwards;
 }
 
 .odin-login-shatter-away {
