@@ -32,6 +32,9 @@ export interface SupabaseAuthFormProps {
   onNavigateSettings?: () => void;
   onOpenLoginPage?: () => void;
   onNavigateLegal?: (tab: 'privacy' | 'terms' | 'legal' | 'unsubscribe') => void;
+  onGoogleSignInStart?: (origin: { x: number; y: number }) => void;
+  onGoogleSignInCancel?: () => void;
+  onBeforeGoogleRedirect?: () => Promise<void> | void;
 }
 
 type AuthMode = 'signin' | 'signup' | 'magic' | 'forgot';
@@ -64,6 +67,9 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   onNavigateSettings,
   onOpenLoginPage,
   onNavigateLegal,
+  onGoogleSignInStart,
+  onGoogleSignInCancel,
+  onBeforeGoogleRedirect,
 }) => {
   const {
     user,
@@ -206,7 +212,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     } catch {}
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (event?: React.MouseEvent<HTMLButtonElement>) => {
     clearFeedback();
 
     if (!isSupabaseConfigured || !supabase) {
@@ -221,6 +227,23 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       return;
     }
 
+    let origin = { x: 62, y: 34 };
+    if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+      if (event && event.clientX > 0 && event.clientY > 0) {
+        origin = {
+          x: Math.max(10, Math.min(90, (event.clientX / window.innerWidth) * 100)),
+          y: Math.max(10, Math.min(90, (event.clientY / window.innerHeight) * 100)),
+        };
+      } else if (event?.currentTarget?.getBoundingClientRect) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        origin = {
+          x: Math.max(10, Math.min(90, ((rect.left + rect.width / 2) / window.innerWidth) * 100)),
+          y: Math.max(10, Math.min(90, ((rect.top + rect.height / 2) / window.innerHeight) * 100)),
+        };
+      }
+    }
+
+    onGoogleSignInStart?.(origin);
     setIsGoogleLoading(true);
     cleanupOAuthListeners();
 
@@ -245,12 +268,16 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
         if (!authUrl || !authUrl.startsWith('https://')) {
           throw new Error('Supabase did not return a valid HTTPS Google authorization URL.');
         }
+        if (onBeforeGoogleRedirect) {
+          await onBeforeGoogleRedirect();
+        }
         if (typeof window !== 'undefined') {
           window.location.assign(authUrl);
           return;
         }
       } catch (err: any) {
         setIsGoogleLoading(false);
+        onGoogleSignInCancel?.();
         setErrorMessage(err?.message || 'Unable to start Google sign-in.');
       }
       return;
@@ -308,6 +335,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
         if (payload.type === 'ODIN_SUPABASE_AUTH_ERROR') {
           cleanupOAuthListeners();
           setIsGoogleLoading(false);
+          onGoogleSignInCancel?.();
           setErrorMessage(String(payload.error || 'Google authentication was cancelled or failed.'));
           return;
         }
@@ -331,6 +359,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
             setSuccessMessage('Signed in with Google successfully.');
             notifyComplete(900);
           } catch (exErr: any) {
+            onGoogleSignInCancel?.();
             setErrorMessage(exErr?.message || 'Failed to complete Google sign-in.');
           } finally {
             setIsGoogleLoading(false);
@@ -357,6 +386,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
             setSuccessMessage('Signed in with Google successfully.');
             notifyComplete(900);
           } catch (exErr: any) {
+            onGoogleSignInCancel?.();
             setErrorMessage(exErr?.message || 'Failed to complete Google sign-in.');
           } finally {
             setIsGoogleLoading(false);
@@ -385,6 +415,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
             }
           } catch {}
           setIsGoogleLoading(false);
+          onGoogleSignInCancel?.();
         }
       }, 400);
     } catch (err: any) {
@@ -395,6 +426,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       }
       cleanupOAuthListeners();
       setIsGoogleLoading(false);
+      onGoogleSignInCancel?.();
       setErrorMessage(err?.message || 'Unable to start Google sign-in.');
     }
   };

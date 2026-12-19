@@ -296,6 +296,107 @@ html[data-odin-theme="titanium-slate"] .border-amber-500\/40 {
   background: rgba(var(--odin-accent-rgb), 0.5);
 }
 
+/* Login Page Cracked Glass Shatter Animation */
+@keyframes odin-crack-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes odin-crack-web {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  52% {
+    opacity: 0.92;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes odin-shard-fall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateZ(0deg) rotateX(0deg) rotateY(0deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(calc(var(--shard-dx, 20px) * 0.14), -10px, 24px)
+      rotateZ(calc(var(--shard-rz, 20deg) * 0.12))
+      rotateX(calc(var(--shard-rx, 10deg) * 0.15))
+      rotateY(calc(var(--shard-ry, 10deg) * 0.15));
+  }
+  82% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--shard-dx, 40px), var(--shard-dy, 125vh), -80px)
+      rotateZ(var(--shard-rz, 45deg))
+      rotateX(var(--shard-rx, 25deg))
+      rotateY(var(--shard-ry, 20deg));
+  }
+}
+
+@keyframes odin-login-shatter-away {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.018) translateY(-2px);
+  }
+  38% {
+    opacity: 0.72;
+    transform: scale(0.992) translateY(8px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.96) translateY(42px);
+  }
+}
+
+.odin-crack-flash {
+  animation: odin-crack-flash 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.odin-crack-web {
+  animation: odin-crack-web 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.odin-shard-fall {
+  animation-name: odin-shard-fall;
+  animation-timing-function: cubic-bezier(0.5, 0.04, 0.74, 0.22);
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+
+.odin-login-shatter-away {
+  animation: odin-login-shatter-away 380ms cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
