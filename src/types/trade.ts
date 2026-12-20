@@ -515,6 +515,28 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   },
 };
 
+export type WidgetFeatureId =
+  | 'account_equity'
+  | 'prop_cushion'
+  | 'kill_zone'
+  | 'open_trades'
+  | 'price_alerts'
+  | 'quick_log';
+
+export interface WidgetPreferences {
+  enabledFeatures: WidgetFeatureId[];
+  preferredPlatform: 'windows' | 'android';
+  compactMode: boolean;
+  refreshIntervalSec: number;
+}
+
+export const DEFAULT_WIDGET_PREFERENCES: WidgetPreferences = {
+  enabledFeatures: ['account_equity', 'kill_zone', 'open_trades', 'quick_log'],
+  preferredPlatform: 'windows',
+  compactMode: false,
+  refreshIntervalSec: 60,
+};
+
 export interface UserSettings {
   username: string;
   avatar: string; // URL or preset id
@@ -541,6 +563,7 @@ export interface UserSettings {
   preTradingChecklist?: PreTradingChecklistItem[];
   strictPreTradeChecklist?: boolean;
   notificationPreferences?: NotificationPreferences;
+  widgetPreferences?: WidgetPreferences;
   onboardingCompletedVersion?: number;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
@@ -578,6 +601,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   preTradingChecklist: DEFAULT_PRE_TRADING_CHECKLIST,
   strictPreTradeChecklist: false,
   notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
+  widgetPreferences: DEFAULT_WIDGET_PREFERENCES,
   aiConfig: {
     provider: 'GEMINI',
     apiKey: '',

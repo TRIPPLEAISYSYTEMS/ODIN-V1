@@ -171,6 +171,7 @@ describe('Notifications, AI Post-Trade Coach & Quick Command Workflow', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     cleanup();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -300,6 +301,9 @@ describe('Notifications, AI Post-Trade Coach & Quick Command Workflow', () => {
   });
 
   it('renders Header Notification Center, filters categories, clears unread count, and navigates to Notification Settings', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-20T02:30:00Z'));
+
     let ctx!: ReturnType<typeof useTrading>;
     const Probe: React.FC = () => {
       ctx = useTrading();

@@ -1,0 +1,98 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "backgroundImage": {
+    "url": "/pwa-512x512.png",
+    "fillMode": "cover"
+  },
+  "body": [
+    {
+      "type": "Container",
+      "style": "emphasis",
+      "bleed": true,
+      "items": [
+        {
+          "type": "ColumnSet",
+          "columns": [
+            {
+              "type": "Column",
+              "width": "stretch",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "ODIN LIVE DESK",
+                  "weight": "Bolder",
+                  "size": "Small",
+                  "color": "Warning"
+                },
+                {
+                  "type": "TextBlock",
+                  "text": "${accountName}",
+                  "size": "Small",
+                  "isSubtle": true,
+                  "spacing": "None"
+                }
+              ]
+            },
+            {
+              "type": "Column",
+              "width": "auto",
+              "items": [
+                {
+                  "type": "TextBlock",
+                  "text": "${updatedAtLabel}",
+                  "size": "Small",
+                  "isSubtle": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "FactSet",
+      "facts": [
+        {
+          "$when": "${exists(equityFormatted)}",
+          "title": "Equity",
+          "value": "${equityFormatted} (${dailyPnlFormatted})"
+        },
+        {
+          "$when": "${exists(propCushionFormatted)}",
+          "title": "Prop Cushion",
+          "value": "${propCushionFormatted}"
+        },
+        {
+          "$when": "${exists(activeKillZone)}",
+          "title": "Kill Zone",
+          "value": "${activeKillZone} · ${killZoneWindow}"
+        },
+        {
+          "$when": "${exists(openTradeSummary)}",
+          "title": "Open Trades",
+          "value": "${openTradeSummary}"
+        },
+        {
+          "$when": "${exists(alertsSummary)}",
+          "title": "Price Alerts",
+          "value": "${alertsSummary}"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "$when": "${exists(quickLogUrl)}",
+      "type": "Action.OpenUrl",
+      "title": "+ Log Setup",
+      "url": "/?action=new-trade"
+    },
+    {
+      "type": "Action.OpenUrl",
+      "title": "Open Desk",
+      "url": "/?mode=widget"
+    }
+  ]
+}

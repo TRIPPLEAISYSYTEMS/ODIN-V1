@@ -29,6 +29,8 @@ import {
   AlertsEvaluateInputSchema,
   WebhookTestInputSchema,
   StrategyTranslateInputSchema,
+  AlertsMonitorPutSchema,
+  WidgetSnapshotInputSchema,
 } from './security.js';
 import {
   DEFAULT_AI_MODELS,
@@ -51,6 +53,8 @@ import {
 } from './vault.js';
 import type { EconomicNewsEvent } from '../../types/trade.js';
 import type { PriceAlert, WebhookExecutionLog } from '../../types/charting.js';
+import { BackgroundAlertManager, type UserLocalMarketHint } from './backgroundAlertLoop.js';
+import { WidgetRegistry } from './widgetRegistry.js';
 
 export interface CreateAppOptions {
   trustProxyHops?: number;
@@ -339,7 +343,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
       req.path === '/healthz' ||
       req.path === '/api/healthz' ||
       req.path === '/public-config' ||
-      req.path === '/api/public-config'
+      req.path === '/api/public-config' ||
+      req.path === '/widget/feed' ||
+      req.path === '/api/widget/feed'
     ) {
       return next();
     }
@@ -1095,6 +1101,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           'strategies',
           'trading_accounts',
           'user_instruments',
+          'user_price_alerts',
           'user_settings',
         ];
         for (const tbl of userIdTables) {
@@ -2604,6 +2611,313 @@ Respond strictly as JSON matching the schema.`;
     } catch (err: any) {
       return res.status(500).json({ ok: false, error: `Webhook test failed: ${sanitizeSnippet(err?.message, 'Internal error', 160)}` });
     }
+  });
+
+  function resolveScopedUserId(req: Request): string | null {
+    if (isCloudMode) {
+      return ((req as any).user?.id as string | undefined) || null;
+    }
+    return 'local-operator';
+  }
+
+  function buildProviderFromLocalHint(hint?: UserLocalMarketHint): MarketDataProvider | null {
+    if (!hint || !hint.apiKey) return null;
+    if (hint.provider === 'OANDA') {
+      return new OandaProvider(hint.apiKey, hint.accountId || '', {
+        fetchImpl: options.fetchImpl,
+        lookupImpl: options.lookupImpl,
+        isCloudMode: false,
+        oandaEnvironment: hint.oandaEnvironment === 'live' ? 'live' : 'practice',
+      });
+    }
+    if (hint.provider === 'TWELVEDATA') {
+      return new TwelveDataProvider(hint.apiKey, {
+        fetchImpl: options.fetchImpl,
+        lookupImpl: options.lookupImpl,
+        isCloudMode: false,
+      });
+    }
+    return null;
+  }
+
+  async function syncAlertsToSupabase(userId: string, alerts: PriceAlert[], enabled: boolean): Promise<void> {
+    if (!isCloudMode || !supabaseAdmin || typeof supabaseAdmin.from !== 'function') return;
+    try {
+      await supabaseAdmin.from('user_price_alerts').delete().eq('user_id', userId);
+      if (alerts.length === 0) return;
+      const rows = alerts.map((a) => ({
+        user_id: userId,
+        id: a.id,
+        symbol: a.symbol,
+        condition: a.condition,
+        target_price: Number.isFinite(a.targetPrice) ? a.targetPrice : 0,
+        payload: a,
+        enabled,
+        is_triggered: Boolean(a.isTriggered),
+        last_triggered_at: a.triggerTime ? new Date(a.triggerTime).toISOString() : null,
+        updated_at: new Date().toISOString(),
+      }));
+      await supabaseAdmin.from('user_price_alerts').upsert(rows, { onConflict: 'user_id,id' });
+    } catch {
+      // Gracefully ignore missing migration table errors
+    }
+  }
+
+  async function loadAlertsFromSupabase(userId: string): Promise<{ enabled: boolean; alerts: PriceAlert[] } | null> {
+    if (!isCloudMode || !supabaseAdmin || typeof supabaseAdmin.from !== 'function') return null;
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('user_price_alerts')
+        .select('payload, enabled, is_triggered')
+        .eq('user_id', userId)
+        .limit(200);
+      if (error || !Array.isArray(data) || data.length === 0) return null;
+      const alerts: PriceAlert[] = [];
+      let enabled = false;
+      for (const row of data) {
+        if (row?.enabled) enabled = true;
+        if (row?.payload && typeof row.payload === 'object') {
+          alerts.push({
+            ...(row.payload as PriceAlert),
+            isTriggered: Boolean(row.is_triggered ?? row.payload.isTriggered),
+          });
+        }
+      }
+      return alerts.length > 0 ? { enabled, alerts } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const alertManager = new BackgroundAlertManager({
+    intervalMs: 30_000,
+    fetchImpl: options.fetchImpl,
+    lookupImpl: options.lookupImpl,
+    isCloudMode,
+    resolveProviderForUser: async (userId, localHint) => {
+      if (options.marketProvider !== undefined) {
+        return options.marketProvider;
+      }
+      if (isCloudMode && vault) {
+        const secret = await vault.getSecret(userId, 'marketdata');
+        if (!secret) return null;
+        const rawProvider = String(secret.payload.provider || '').trim().toUpperCase();
+        const cleanApiKey = String(secret.payload.apiKey || '').trim();
+        if (!cleanApiKey) return null;
+        if (rawProvider === 'OANDA') {
+          return new OandaProvider(cleanApiKey, String(secret.payload.accountId || ''), {
+            fetchImpl: options.fetchImpl,
+            lookupImpl: options.lookupImpl,
+            isCloudMode: true,
+            oandaEnvironment: secret.payload.oandaEnvironment === 'live' ? 'live' : 'practice',
+          });
+        }
+        if (rawProvider === 'TWELVEDATA') {
+          return new TwelveDataProvider(cleanApiKey, {
+            fetchImpl: options.fetchImpl,
+            lookupImpl: options.lookupImpl,
+            isCloudMode: true,
+          });
+        }
+        return null;
+      }
+      return buildProviderFromLocalHint(localHint);
+    },
+    resolveWebhookForUser: async (userId, localHint) => {
+      if (isCloudMode && vault) {
+        const rec = await vault.getSecret(userId, 'webhook');
+        if (!rec) return null;
+        return {
+          isEnabled: Boolean(rec.payload.isEnabled ?? true),
+          defaultWebhookUrl: String(rec.payload.defaultWebhookUrl || ''),
+          secretToken: String(rec.payload.secretToken || ''),
+          retryCount: typeof rec.payload.retryCount === 'number' ? rec.payload.retryCount : 3,
+        };
+      }
+      if (!localHint) return null;
+      return {
+        isEnabled: Boolean(localHint.isEnabled ?? true),
+        defaultWebhookUrl: String(localHint.defaultWebhookUrl || ''),
+        secretToken: String(localHint.secretToken || ''),
+        retryCount: typeof localHint.retryCount === 'number' ? localHint.retryCount : 3,
+      };
+    },
+    persistTriggeredState: async (userId, updatedAlerts) => {
+      await syncAlertsToSupabase(userId, updatedAlerts, true);
+    },
+  });
+
+  const widgetRegistry = new WidgetRegistry();
+  app.locals.backgroundAlertLoop = alertManager;
+  app.locals.widgetRegistry = widgetRegistry;
+  app.locals.stopBackgroundServices = () => {
+    alertManager.stop();
+  };
+
+  app.get('/api/alerts/monitor', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    if (!alertManager.hasMonitor(userId) && isCloudMode) {
+      const persisted = await loadAlertsFromSupabase(userId);
+      if (persisted) {
+        alertManager.upsertMonitor({
+          userId,
+          enabled: persisted.enabled,
+          alerts: persisted.alerts,
+        });
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      monitor: alertManager.getStatus(userId),
+    });
+  });
+
+  app.put('/api/alerts/monitor', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const parseResult = AlertsMonitorPutSchema.safeParse(req.body ?? {});
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid alert monitor payload: ${issues.join('; ')}` });
+    }
+
+    const headerProvider = (req.headers['x-market-provider'] || '').toString().trim().toUpperCase();
+    const headerKey = (req.headers['x-market-api-key'] || '').toString().trim();
+    const localMarketHint: UserLocalMarketHint | undefined =
+      !isCloudMode && headerKey
+        ? {
+            provider: headerProvider === 'OANDA' ? 'OANDA' : 'TWELVEDATA',
+            apiKey: headerKey,
+            accountId: (req.headers['x-oanda-account-id'] || '').toString().trim(),
+            oandaEnvironment:
+              (req.headers['x-oanda-env'] || '').toString().trim().toLowerCase() === 'live'
+                ? 'live'
+                : 'practice',
+          }
+        : undefined;
+
+    const status = alertManager.upsertMonitor({
+      userId,
+      enabled: parseResult.data.enabled,
+      alerts: parseResult.data.alerts as PriceAlert[],
+      localMarketHint,
+      webhookHint: !isCloudMode ? parseResult.data.webhookConfig : undefined,
+    });
+
+    await syncAlertsToSupabase(userId, parseResult.data.alerts as PriceAlert[], parseResult.data.enabled);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, monitor: status });
+  });
+
+  app.delete('/api/alerts/monitor', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const status = alertManager.clearMonitor(userId);
+    if (isCloudMode && supabaseAdmin && typeof supabaseAdmin.from === 'function') {
+      try {
+        await supabaseAdmin.from('user_price_alerts').delete().eq('user_id', userId);
+      } catch {}
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, monitor: status });
+  });
+
+  app.get('/api/widget/snapshot', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      data: widgetRegistry.getFilteredData(userId),
+      token: widgetRegistry.getTokenMetadata(userId),
+    });
+  });
+
+  app.post('/api/widget/snapshot', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const parseResult = WidgetSnapshotInputSchema.safeParse(req.body ?? {});
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid widget snapshot payload: ${issues.join('; ')}` });
+    }
+
+    widgetRegistry.saveSnapshot({
+      userId,
+      platform: parseResult.data.platform,
+      features: parseResult.data.features,
+      compactMode: parseResult.data.compactMode,
+      refreshIntervalSec: parseResult.data.refreshIntervalSec,
+      snapshot: parseResult.data.snapshot,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      data: widgetRegistry.getFilteredData(userId),
+      token: widgetRegistry.getTokenMetadata(userId),
+    });
+  });
+
+  app.post('/api/widget/token', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const issued = widgetRegistry.issueToken(userId);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      token: issued.token,
+      last4: issued.last4,
+      issuedAt: issued.issuedAt,
+      feedPath: `/api/widget/feed?token=${issued.token}`,
+    });
+  });
+
+  app.delete('/api/widget/token', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const revoked = widgetRegistry.revokeToken(userId);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, revoked });
+  });
+
+  app.get('/api/widget/feed', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const candidateToken = bearerToken || queryToken;
+
+    if (!candidateToken) {
+      return res.status(401).json({ error: 'Unauthorized: Widget feed token is required.' });
+    }
+
+    const userId = widgetRegistry.resolveUserIdByToken(candidateToken);
+    if (!userId) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid or revoked widget feed token.' });
+    }
+
+    const data = widgetRegistry.getFilteredData(userId);
+    if (!data) {
+      return res.status(404).json({
+        error: 'No widget snapshot published yet. Open ODIN Settings → Widgets and click Add Widget.',
+      });
+    }
+
+    return res.json({
+      ok: true,
+      ...data,
+    });
   });
 
   app.get('/api/calendar/events', async (req: Request, res: Response) => {

@@ -76,6 +76,8 @@ export default defineConfig(({ command, mode }) => {
           'pwa-maskable-512x512.png',
           'auth-callback.html',
           'auth-callback.js',
+          'sw-widgets.js',
+          'widgets/odin-card-template.json',
         ],
         manifest: {
           id: base,
@@ -109,12 +111,52 @@ export default defineConfig(({ command, mode }) => {
               purpose: 'maskable',
             },
           ],
-        },
+          shortcuts: [
+            {
+              name: 'ODIN Live Widget',
+              short_name: 'Live Widget',
+              description: 'Open compact live desk telemetry widget',
+              url: `${base}?mode=widget`,
+              icons: [{ src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Quick Log Trade',
+              short_name: 'Log Setup',
+              description: 'Open the ODIN setup checklist and trade logger',
+              url: `${base}?action=new-trade`,
+              icons: [{ src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Open Charts',
+              short_name: 'Charts',
+              description: 'Launch live charts and Lightweight Candlesticks',
+              url: `${base}?tab=charts`,
+              icons: [{ src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+            },
+          ],
+          widgets: [
+            {
+              name: 'ODIN Live Desk',
+              short_name: 'ODIN Desk',
+              description:
+                'Live trading account equity, prop cushion, active kill zone, open setups, and price alerts.',
+              tag: 'odin-live-desk',
+              ms_ac_template: `${base}widgets/odin-card-template.json`,
+              data: `${base}api/widget/snapshot`,
+              type: 'application/json',
+              update: 300,
+              auth: false,
+              multiple: false,
+              icons: [{ src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
+            },
+          ],
+        } as any,
         workbox: {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          importScripts: [`${base}sw-widgets.js`],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/\/api\//, /\/auth-callback\.html/],
           runtimeCaching: [

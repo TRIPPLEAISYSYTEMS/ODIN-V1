@@ -18,6 +18,7 @@ import {
   Settings as SettingsIcon,
   KeyRound,
   AlertCircle,
+  Radio,
 } from 'lucide-react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { USER_SESSION_RESET_EVENT } from '../lib/userSessionIsolation';
@@ -94,6 +95,10 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
   const [hasLiveFeed, setHasLiveFeed] = useState<boolean>(Boolean(livePriceFeedAvailable));
   const [isProbingFeed, setIsProbingFeed] = useState<boolean>(livePriceFeedAvailable === undefined);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
+  const [bgMonitorEnabled, setBgMonitorEnabled] = useState<boolean>(false);
+  const [bgLastCheckedAt, setBgLastCheckedAt] = useState<number | null>(null);
+  const [bgLastError, setBgLastError] = useState<string | null>(null);
+  const [isSyncingBg, setIsSyncingBg] = useState<boolean>(false);
 
   const [targetSymbol, setTargetSymbol] = useState(currentSymbol);
   const [targetPriceVal, setTargetPriceVal] = useState<string>(String(currentPrice || 1.0845));
@@ -185,6 +190,79 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
     window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
     return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
   }, []);
+
+  const syncMonitorToServer = async (nextEnabled: boolean, nextAlerts: PriceAlert[]) => {
+    setIsSyncingBg(true);
+    try {
+      const [authHeaders, marketHeaders] = await Promise.all([
+        getAuthHeadersAsync(),
+        getMarketHeadersAsync(settings),
+      ]);
+      const res = await fetch('/api/alerts/monitor', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders, ...marketHeaders },
+        body: JSON.stringify({
+          enabled: nextEnabled,
+          alerts: nextAlerts,
+          webhookConfig: {
+            defaultWebhookUrl: webhookUrl,
+            isEnabled: webhookEnabled,
+            ...(isCloudVaultMode ? {} : { secretToken: settings.webhookConfig?.secretToken || '' }),
+            retryCount: webhookRetries,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.monitor) {
+        setBgMonitorEnabled(Boolean(data.monitor.enabled));
+        setBgLastCheckedAt(data.monitor.lastCheckedAt ?? null);
+        setBgLastError(data.monitor.lastError ?? null);
+      } else if (!res.ok) {
+        setBgLastError(data?.error || `Sync error (HTTP ${res.status})`);
+      }
+    } catch (err: any) {
+      setBgLastError(err?.message || 'Unable to sync background monitor.');
+    } finally {
+      setIsSyncingBg(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    const pullMonitorStatus = async () => {
+      try {
+        const authHeaders = await getAuthHeadersAsync();
+        const res = await fetch('/api/alerts/monitor', { headers: authHeaders });
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        const mon = data?.monitor;
+        if (!mon || cancelled) return;
+        setBgMonitorEnabled(Boolean(mon.enabled));
+        setBgLastCheckedAt(mon.lastCheckedAt ?? null);
+        setBgLastError(mon.lastError ?? null);
+        if (Array.isArray(mon.logs) && mon.logs.length > 0) {
+          setWebhookHistory((prev) => {
+            const seen = new Set(prev.map((l) => l.id));
+            const merged = [...mon.logs.filter((l: WebhookExecutionLog) => !seen.has(l.id)), ...prev];
+            return merged.slice(0, 100);
+          });
+        }
+      } catch {}
+    };
+
+    void pullMonitorStatus();
+    const timer = window.setInterval(pullMonitorStatus, 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !bgMonitorEnabled) return;
+    void syncMonitorToServer(true, alerts);
+  }, [alerts.length]);
 
   useFocusTrap(dialogRef, isOpen, onClose);
 
@@ -530,6 +608,57 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Server Background Monitor (30s Loop) */}
+              <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Radio
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${
+                      bgMonitorEnabled ? 'text-emerald-400' : 'text-slate-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-bold text-white flex items-center gap-2">
+                      <span>Server Background Monitor (30s Loop)</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono ${
+                          bgMonitorEnabled
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                            : 'bg-white/5 text-slate-400 border border-white/10'
+                        }`}
+                      >
+                        {bgMonitorEnabled ? 'ACTIVE' : 'PAUSED'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                      {bgLastCheckedAt
+                        ? `Last server check: ${new Date(bgLastCheckedAt).toLocaleTimeString()}`
+                        : 'Evaluates armed alerts and fires HMAC webhooks every 30s on the ODIN server while your session stays open.'}
+                    </p>
+                    {bgLastError && (
+                      <p className="text-[11px] text-rose-300 font-mono mt-1">{bgLastError}</p>
+                    )}
+                  </div>
+                </div>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={bgMonitorEnabled}
+                    disabled={isSyncingBg}
+                    aria-label="Enable server background alert loop"
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setBgMonitorEnabled(next);
+                      void syncMonitorToServer(next, alerts);
+                    }}
+                  />
+                  <span className="font-semibold text-slate-200">
+                    {isSyncingBg ? 'Syncing...' : bgMonitorEnabled ? 'Monitoring On' : 'Enable 30s Loop'}
+                  </span>
+                </label>
+              </div>
 
               {alertNotice && (
                 <div className="p-3 rounded-xl bg-white/5 border border-white/15 text-xs text-slate-200 flex items-center justify-between">

@@ -20,7 +20,9 @@ import type {
   ScoutDetectorConfig,
   ScoutDetectorFamily,
   ScoutEvidenceItem,
+  ScoutFibLevel,
   ScoutGateResult,
+  ScoutSwingAnchor,
   ScoutTimeframePreset,
   ScoutTradeGeometry,
   ZoneFreshnessStatus,
@@ -541,10 +543,97 @@ function buildGeometry(
   };
 }
 
+const STANDARD_FIB_RATIOS: ReadonlyArray<{ ratio: number; label: string; isGoldenZone?: boolean }> = [
+  { ratio: 0, label: '0.0%' },
+  { ratio: 0.236, label: '23.6%' },
+  { ratio: 0.382, label: '38.2%' },
+  { ratio: 0.5, label: '50.0% EQ' },
+  { ratio: 0.618, label: '61.8% Golden', isGoldenZone: true },
+  { ratio: 0.705, label: '70.5% OTE', isGoldenZone: true },
+  { ratio: 0.786, label: '78.6% OTE', isGoldenZone: true },
+  { ratio: 1, label: '100.0%' },
+  { ratio: -0.272, label: '-27.2% Ext' },
+];
+
+export function computeFibRetracementLevels(
+  swingHighPrice: number,
+  swingLowPrice: number,
+  direction: 'BULLISH' | 'BEARISH',
+  decimals: number = 5
+): ScoutFibLevel[] {
+  const high = Math.max(swingHighPrice, swingLowPrice);
+  const low = Math.min(swingHighPrice, swingLowPrice);
+  const range = Math.max(0, high - low);
+  return STANDARD_FIB_RATIOS.map(({ ratio, label, isGoldenZone }) => {
+    const rawPrice =
+      direction === 'BULLISH' ? high - range * ratio : low + range * ratio;
+    return {
+      ratio,
+      label,
+      price: roundPrice(rawPrice, decimals),
+      ...(isGoldenZone ? { isGoldenZone: true } : {}),
+    };
+  });
+}
+
+export function detectMajorSwingHighLow(
+  candles: CandleData[],
+  decimals: number = 5
+): { swingHigh: ScoutSwingAnchor; swingLow: ScoutSwingAnchor } | null {
+  if (!Array.isArray(candles) || candles.length === 0) return null;
+  const window = candles.slice(-120);
+  const swings = detectSwings(window, 2, 2);
+
+  let bestHighBar: { price: number; timestamp: number } | null = null;
+  let bestLowBar: { price: number; timestamp: number } | null = null;
+
+  for (const sw of swings) {
+    const ts = window[sw.index]?.timestamp ?? candles[candles.length - 1].timestamp;
+    if (sw.type === 'HIGH' && (!bestHighBar || sw.price >= bestHighBar.price)) {
+      bestHighBar = { price: sw.price, timestamp: ts };
+    }
+    if (sw.type === 'LOW' && (!bestLowBar || sw.price <= bestLowBar.price)) {
+      bestLowBar = { price: sw.price, timestamp: ts };
+    }
+  }
+
+  if (!bestHighBar) {
+    let hi = window[0];
+    for (const c of window) {
+      if (c.high > hi.high) hi = c;
+    }
+    bestHighBar = { price: hi.high, timestamp: hi.timestamp };
+  }
+  if (!bestLowBar) {
+    let lo = window[0];
+    for (const c of window) {
+      if (c.low < lo.low) lo = c;
+    }
+    bestLowBar = { price: lo.low, timestamp: lo.timestamp };
+  }
+
+  return {
+    swingHigh: {
+      type: 'HIGH',
+      price: roundPrice(bestHighBar.price, decimals),
+      timestamp: bestHighBar.timestamp,
+    },
+    swingLow: {
+      type: 'LOW',
+      price: roundPrice(bestLowBar.price, decimals),
+      timestamp: bestLowBar.timestamp,
+    },
+  };
+}
+
 function buildOverlaysForAlert(
   evidence: ScoutEvidenceItem[],
   geometry: ScoutTradeGeometry,
-  candles: CandleData[]
+  candles: CandleData[],
+  swingHigh?: ScoutSwingAnchor,
+  swingLow?: ScoutSwingAnchor,
+  fibLevels?: ScoutFibLevel[],
+  direction?: 'BULLISH' | 'BEARISH'
 ): ScoutChartOverlay[] {
   const overlays: ScoutChartOverlay[] = [];
   const lastTs = candles[candles.length - 1]?.timestamp ?? Date.now();
@@ -588,6 +677,66 @@ function buildOverlaysForAlert(
         position: ev.direction === 'BULLISH' ? 'below' : 'above',
       });
     }
+  }
+
+  // Swing High & Swing Low structural markers + lines
+  if (swingHigh) {
+    overlays.push(
+      {
+        kind: 'marker',
+        id: 'ov-swing-high-marker',
+        label: `SH ${swingHigh.price}`,
+        color: '#f43f5e',
+        price: swingHigh.price,
+        timestamp: swingHigh.timestamp,
+        position: 'above',
+      },
+      {
+        kind: 'line',
+        id: 'ov-swing-high-line',
+        label: `Swing High ${swingHigh.price}`,
+        color: '#f43f5e',
+        price: swingHigh.price,
+        startTs: swingHigh.timestamp,
+        endTs: endExtendTs,
+        dashed: true,
+      }
+    );
+  }
+  if (swingLow) {
+    overlays.push(
+      {
+        kind: 'marker',
+        id: 'ov-swing-low-marker',
+        label: `SL ${swingLow.price}`,
+        color: '#10b981',
+        price: swingLow.price,
+        timestamp: swingLow.timestamp,
+        position: 'below',
+      },
+      {
+        kind: 'line',
+        id: 'ov-swing-low-line',
+        label: `Swing Low ${swingLow.price}`,
+        color: '#10b981',
+        price: swingLow.price,
+        startTs: swingLow.timestamp,
+        endTs: endExtendTs,
+        dashed: true,
+      }
+    );
+  }
+
+  if (swingHigh && swingLow && fibLevels && fibLevels.length > 0) {
+    overlays.push({
+      kind: 'fib',
+      id: 'ov-auto-fib',
+      label: 'Scout Fib Retracement',
+      swingHigh,
+      swingLow,
+      direction: direction || (geometry.direction === 'BUY' ? 'BULLISH' : 'BEARISH'),
+      levels: fibLevels,
+    });
   }
 
   // Trade plan levels
@@ -694,8 +843,16 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
         ? Math.max(60_000, ltfCandles[ltfCandles.length - 1].timestamp - ltfCandles[ltfCandles.length - 2].timestamp)
         : 300_000;
 
+    const decimals = getPriceDecimalsForPair(pair, lastBar.close);
     const geometry = buildGeometry(pair, dir, anchor, ltfCandles, minTargetRR);
-    const overlays = buildOverlaysForAlert(ltfMatches, geometry, ltfCandles);
+    const majorSwings = detectMajorSwingHighLow(ltfCandles, decimals);
+    const swingHigh = majorSwings?.swingHigh;
+    const swingLow = majorSwings?.swingLow;
+    const fibLevels =
+      swingHigh && swingLow
+        ? computeFibRetracementLevels(swingHigh.price, swingLow.price, dir, decimals)
+        : undefined;
+    const overlays = buildOverlaysForAlert(ltfMatches, geometry, ltfCandles, swingHigh, swingLow, fibLevels, dir);
 
     // Gate 1: Kill Zone / Session window only
     let gateResult: ScoutGateResult = 'PASSED';
@@ -739,9 +896,9 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
       primaryLabel: anchor.label,
       primaryFamily: anchor.family,
       zoneStatus,
-      zoneTop: roundPrice(anchor.priceTop, getPriceDecimalsForPair(pair, lastBar.close)),
-      zoneBottom: roundPrice(anchor.priceBottom, getPriceDecimalsForPair(pair, lastBar.close)),
-      currentPrice: roundPrice(lastBar.close, getPriceDecimalsForPair(pair, lastBar.close)),
+      zoneTop: roundPrice(anchor.priceTop, decimals),
+      zoneBottom: roundPrice(anchor.priceBottom, decimals),
+      currentPrice: roundPrice(lastBar.close, decimals),
       htfEvidence: htfMatches.slice(0, 5),
       ltfEvidence: ltfMatches.slice(0, 6),
       confluenceCount: uniqueFamilies.size,
@@ -755,6 +912,9 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
       windowStartTs,
       windowEndTs,
       userState: 'NEW',
+      ...(swingHigh ? { swingHigh } : {}),
+      ...(swingLow ? { swingLow } : {}),
+      ...(fibLevels ? { fibLevels } : {}),
       overlays,
     });
   }
@@ -763,6 +923,106 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
 }
 
 export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocus {
+  const decimals = getPriceDecimalsForPair(alert.pair, alert.currentPrice);
+  const derivedHighPrice = Math.max(
+    alert.swingHigh?.price ?? -Infinity,
+    alert.zoneTop,
+    alert.geometry.entryPrice,
+    alert.geometry.stopLossPrice,
+    alert.geometry.takeProfitPrice,
+    alert.currentPrice
+  );
+  const derivedLowPrice = Math.min(
+    alert.swingLow?.price ?? Infinity,
+    alert.zoneBottom,
+    alert.geometry.entryPrice,
+    alert.geometry.stopLossPrice,
+    alert.geometry.takeProfitPrice,
+    alert.currentPrice
+  );
+
+  const swingHigh: ScoutSwingAnchor = alert.swingHigh ?? {
+    type: 'HIGH',
+    price: roundPrice(derivedHighPrice, decimals),
+    timestamp: alert.windowStartTs,
+  };
+  const swingLow: ScoutSwingAnchor = alert.swingLow ?? {
+    type: 'LOW',
+    price: roundPrice(derivedLowPrice, decimals),
+    timestamp: alert.barTimestamp,
+  };
+  const fibLevels: ScoutFibLevel[] =
+    alert.fibLevels && alert.fibLevels.length > 0
+      ? alert.fibLevels
+      : computeFibRetracementLevels(swingHigh.price, swingLow.price, alert.direction, decimals);
+
+  const baseOverlays = [...alert.overlays];
+  if (!baseOverlays.some((o) => o.id === 'ov-swing-high-line')) {
+    baseOverlays.push({
+      kind: 'line',
+      id: 'ov-swing-high-line',
+      label: `Swing High ${swingHigh.price}`,
+      color: '#f43f5e',
+      price: swingHigh.price,
+      startTs: swingHigh.timestamp,
+      endTs: alert.windowEndTs,
+      dashed: true,
+    });
+  }
+  if (!baseOverlays.some((o) => o.id === 'ov-swing-low-line')) {
+    baseOverlays.push({
+      kind: 'line',
+      id: 'ov-swing-low-line',
+      label: `Swing Low ${swingLow.price}`,
+      color: '#10b981',
+      price: swingLow.price,
+      startTs: swingLow.timestamp,
+      endTs: alert.windowEndTs,
+      dashed: true,
+    });
+  }
+  if (!baseOverlays.some((o) => o.kind === 'fib')) {
+    baseOverlays.push({
+      kind: 'fib',
+      id: 'ov-auto-fib',
+      label: 'Scout Fib Retracement',
+      swingHigh,
+      swingLow,
+      direction: alert.direction,
+      levels: fibLevels,
+    });
+  }
+  if (!baseOverlays.some((o) => o.id === 'ov-entry')) {
+    baseOverlays.push(
+      {
+        kind: 'line',
+        id: 'ov-entry',
+        label: `Entry ${alert.geometry.entryPrice}`,
+        color: '#f59e0b',
+        price: alert.geometry.entryPrice,
+        endTs: alert.windowEndTs,
+      },
+      {
+        kind: 'line',
+        id: 'ov-sl',
+        label: `SL ${alert.geometry.stopLossPrice}`,
+        color: '#f43f5e',
+        price: alert.geometry.stopLossPrice,
+        endTs: alert.windowEndTs,
+        dashed: true,
+      },
+      {
+        kind: 'line',
+        id: 'ov-tp',
+        label: `TP ${alert.geometry.takeProfitPrice}`,
+        color: '#10b981',
+        price: alert.geometry.takeProfitPrice,
+        endTs: alert.windowEndTs,
+        dashed: true,
+      }
+    );
+  }
+
   return {
     alertId: alert.id,
     pair: alert.pair,
@@ -771,7 +1031,10 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     primaryLabel: alert.primaryLabel,
     windowStartTs: alert.windowStartTs,
     windowEndTs: alert.windowEndTs,
-    overlays: alert.overlays,
+    swingHigh,
+    swingLow,
+    fibLevels,
+    overlays: baseOverlays,
     createdAt: Date.now(),
   };
 }

@@ -58,10 +58,13 @@ function getSupabaseOptionalFn<T extends (...args: any[]) => any>(name: string):
 import {
   tradeToDbRecord,
   dbRecordToTrade,
+  decodeCloudTradesBatch,
   accountToDbRecord,
   dbRecordToAccount,
+  decodeCloudAccountsBatch,
   strategyToDbRecord,
   dbRecordToStrategy,
+  decodeCloudStrategiesBatch,
   settingsToDbRecord,
   dbRecordToSettings,
   stripSecretsFromSettings,
@@ -2533,7 +2536,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         return;
       }
 
-      const cloudTradesRaw = Array.isArray(data) ? data.map(dbRecordToTrade) : [];
+      const cloudTradesRaw = decodeCloudTradesBatch(data);
       const cloudTradeUpdatedMap = new Map<string, number>();
       const staleCloudDeletedTradeIds: string[] = [];
       for (const ct of cloudTradesRaw) {
@@ -2590,7 +2593,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (accRes?.error) {
         reportCloudSyncError('Error fetching accounts from Supabase', accRes.error);
       } else {
-        const cloudAccountsRaw = Array.isArray(accRes?.data) ? accRes.data.map(dbRecordToAccount) : [];
+        const cloudAccountsRaw = decodeCloudAccountsBatch(accRes?.data);
         const cloudAccUpdatedMap = new Map<string, number>();
         for (const ca of cloudAccountsRaw) {
           const delTs = tombstones.accounts[ca.id] || 0;
@@ -2696,7 +2699,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           .order('created_at', { ascending: true });
         if (sessionGenerationRef.current !== startGen) return;
         if (!stratRes?.error && Array.isArray(stratRes?.data)) {
-          const cloudStratsRaw = stratRes.data.map(dbRecordToStrategy);
+          const cloudStratsRaw = decodeCloudStrategiesBatch(stratRes.data);
           const cloudStratMap = new Map<string, number>();
           for (const cs of cloudStratsRaw) {
             const delTs = tombstones.strategies[cs.id] || 0;

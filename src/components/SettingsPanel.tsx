@@ -18,6 +18,7 @@ import { PairManager } from './PairManager';
 import { EditInstrumentModal } from './EditInstrumentModal';
 import { ImportBackupModal } from './ImportBackupModal';
 import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/IntegrationsSection';
+import { WidgetsSection } from './settings/WidgetsSection';
 import type { ImportPreview } from '../lib/importExport';
 import { TRADE_PLAN_PRESETS, type TradePlanPreset } from '../data/tradePlanPresets';
 import {
@@ -54,6 +55,7 @@ import {
   HelpCircle,
   LogIn,
   LogOut,
+  LayoutPanelTop,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
@@ -122,6 +124,7 @@ export type SettingsTabId =
   | 'risk'
   | 'checklist'
   | 'notifications'
+  | 'widgets'
   | 'supabase'
   | 'data'
   | 'legal';
@@ -496,6 +499,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     { id: 'risk', label: 'Risk Rules & Trade Plan', icon: <Shield className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'checklist', label: 'Pre-Trading Checklist', icon: <ClipboardCheck className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'notifications', label: 'Notifications', icon: <Bell className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'widgets', label: 'Widgets', icon: <LayoutPanelTop className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'supabase', label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'legal', label: 'Legal & Privacy', icon: <Scale className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
@@ -2292,6 +2296,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               </>
             )}
           </div>
+        )}
+
+        {activeTab === 'widgets' && (
+          <WidgetsSection
+            onLaunchStandaloneWidget={() => {
+              if (mode === 'modal' && onClose) onClose();
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.searchParams.set('mode', 'widget');
+                window.history.pushState({}, '', url.toString());
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }
+            }}
+          />
         )}
 
         {activeTab === 'legal' && (

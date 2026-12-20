@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { createSafeMeasureElement, observeVirtualRectWithFallback } from '../lib/virtualRectObserver';
 import { useTrading } from '../context/TradingContext';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { getAllUserDatasetsFromIDB } from '../lib/db';
@@ -162,6 +164,27 @@ export const MarketScreenerView: React.FC = () => {
     setActiveTab('charts');
   };
 
+  const screenerScrollRef = useRef<HTMLDivElement | null>(null);
+  const screenerVirtualizer = useVirtualizer({
+    count: subView === 'SCREENER' ? filteredRows.length : 0,
+    getScrollElement: () => screenerScrollRef.current,
+    estimateSize: () => 56,
+    overscan: 8,
+    initialRect: { width: 1200, height: 560 },
+    observeElementRect: (inst, cb) => observeVirtualRectWithFallback(inst, cb, { width: 1200, height: 560 }),
+    measureElement: createSafeMeasureElement(56),
+  });
+
+  const virtualScreenerItems = screenerVirtualizer.getVirtualItems();
+  const screenerPaddingTop = virtualScreenerItems.length > 0 ? virtualScreenerItems[0].start : 0;
+  const screenerPaddingBottom =
+    virtualScreenerItems.length > 0
+      ? Math.max(
+          0,
+          screenerVirtualizer.getTotalSize() - virtualScreenerItems[virtualScreenerItems.length - 1].end
+        )
+      : 0;
+
   return (
     <div className="space-y-4">
       {/* Header Bar */}
@@ -282,78 +305,127 @@ export const MarketScreenerView: React.FC = () => {
       {/* SCREENER TABLE */}
       {subView === 'SCREENER' && (
         <div className="glass-tile rounded-2xl border border-white/10 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-black/60 border-b border-white/10 text-[11px] uppercase text-slate-400">
-                <tr>
-                  <th className="py-3 px-4">Symbol</th>
-                  <th className="py-3 px-4">Asset Class</th>
-                  <th className="py-3 px-4 text-right">Price</th>
-                  <th className="py-3 px-4 text-right">% Move</th>
-                  <th className="py-3 px-4 text-right">RSI (14)</th>
-                  <th className="py-3 px-4 text-right">ATR (14)</th>
-                  <th className="py-3 px-4">EMA20 Trend</th>
-                  <th className="py-3 px-4">Feed State</th>
-                  <th className="py-3 px-4 text-right">Chart</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5 font-mono">
-                {filteredRows.map((row) => (
-                  <tr key={row.symbol} className="hover:bg-white/[0.04]">
-                    <td className="py-2.5 px-4">
-                      <div className="font-bold text-white">{row.symbol}</div>
-                      <div className="text-[10px] font-sans text-slate-400">{row.displayName}</div>
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-300">{row.assetClass}</td>
-                    <td className="py-2.5 px-4 text-right tabular-nums text-white">
-                      {row.lastPrice !== null ? row.lastPrice.toFixed(row.lastPrice > 100 ? 2 : 5) : '—'}
-                    </td>
-                    <td
-                      className={`py-2.5 px-4 text-right tabular-nums ${
-                        row.changePct === null
-                          ? 'text-slate-500'
-                          : row.changePct >= 0
-                          ? 'text-emerald-400'
-                          : 'text-rose-400'
-                      }`}
-                    >
-                      {row.changePct !== null ? `${row.changePct >= 0 ? '+' : ''}${row.changePct.toFixed(2)}%` : '—'}
-                    </td>
-                    <td className="py-2.5 px-4 text-right tabular-nums text-slate-200">
-                      {row.rsi14 !== null ? row.rsi14.toFixed(1) : '—'}
-                    </td>
-                    <td className="py-2.5 px-4 text-right tabular-nums text-slate-300">
-                      {row.atr14 !== null ? row.atr14.toFixed(row.atr14 > 1 ? 2 : 5) : '—'}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          row.trend === 'BULLISH'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : row.trend === 'BEARISH'
-                            ? 'bg-rose-500/20 text-rose-300'
-                            : 'bg-slate-800 text-slate-400'
-                        }`}
+          {filteredRows.length === 0 ? (
+            <div className="p-8 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-200">
+                No instruments match the current screener filters
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setAssetFilter('ALL');
+                  setTrendFilter('ALL');
+                  setRsiFilter('ALL');
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+              >
+                Reset Screener Filters
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="px-4 py-2 bg-black/35 border-b border-white/[0.06] flex items-center justify-between text-[11px] font-mono text-slate-400">
+                <span>{filteredRows.length.toLocaleString()} instrument(s)</span>
+                <span className="tabular-nums">Virtualized Screener ({virtualScreenerItems.length} rendered)</span>
+              </div>
+              <div
+                ref={screenerScrollRef}
+                data-testid="screener-virtual-table-scroll"
+                className="overflow-auto max-h-[580px] min-h-[240px] scroll-strip"
+              >
+                <table className="w-full min-w-[780px] text-left text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur-md border-b border-white/10 text-[11px] uppercase text-slate-400">
+                    <tr>
+                      <th className="py-3 px-4">Symbol</th>
+                      <th className="py-3 px-4">Asset Class</th>
+                      <th className="py-3 px-4 text-right">Price</th>
+                      <th className="py-3 px-4 text-right">% Move</th>
+                      <th className="py-3 px-4 text-right">RSI (14)</th>
+                      <th className="py-3 px-4 text-right">ATR (14)</th>
+                      <th className="py-3 px-4">EMA20 Trend</th>
+                      <th className="py-3 px-4">Feed State</th>
+                      <th className="py-3 px-4 text-right">Chart</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5 font-mono">
+                    {screenerPaddingTop > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={9} style={{ height: `${screenerPaddingTop}px`, padding: 0 }} />
+                      </tr>
+                    )}
+                    {virtualScreenerItems.map((virtualRow) => {
+                      const row = filteredRows[virtualRow.index];
+                      if (!row) return null;
+                      return (
+                      <tr
+                        key={row.symbol}
+                        data-index={virtualRow.index}
+                        ref={screenerVirtualizer.measureElement}
+                        className="hover:bg-white/[0.04]"
                       >
-                        {row.trend}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-[10px] text-slate-400">{row.dataSource}</td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openInChart(row.symbol)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-sans font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>Chart</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        <td className="py-2.5 px-4">
+                          <div className="font-bold text-white">{row.symbol}</div>
+                          <div className="text-[10px] font-sans text-slate-400">{row.displayName}</div>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-300">{row.assetClass}</td>
+                        <td className="py-2.5 px-4 text-right tabular-nums text-white">
+                          {row.lastPrice !== null ? row.lastPrice.toFixed(row.lastPrice > 100 ? 2 : 5) : '—'}
+                        </td>
+                        <td
+                          className={`py-2.5 px-4 text-right tabular-nums ${
+                            row.changePct === null
+                              ? 'text-slate-500'
+                              : row.changePct >= 0
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                          }`}
+                        >
+                          {row.changePct !== null ? `${row.changePct >= 0 ? '+' : ''}${row.changePct.toFixed(2)}%` : '—'}
+                        </td>
+                        <td className="py-2.5 px-4 text-right tabular-nums text-slate-200">
+                          {row.rsi14 !== null ? row.rsi14.toFixed(1) : '—'}
+                        </td>
+                        <td className="py-2.5 px-4 text-right tabular-nums text-slate-300">
+                          {row.atr14 !== null ? row.atr14.toFixed(row.atr14 > 1 ? 2 : 5) : '—'}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              row.trend === 'BULLISH'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : row.trend === 'BEARISH'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {row.trend}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-[10px] text-slate-400">{row.dataSource}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openInChart(row.symbol)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-sans font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            <span>Chart</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </td>
+                      </tr>
+                      );
+                    })}
+                    {screenerPaddingBottom > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={9} style={{ height: `${screenerPaddingBottom}px`, padding: 0 }} />
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </div>
       )}
 

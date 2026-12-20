@@ -1,15 +1,37 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pair, Timeframe } from '../types/trade';
 import { useTrading } from '../context/TradingContext';
 import { useConsent } from '../context/ConsentContext';
-import { Maximize2, Minimize2, PlusCircle, CheckSquare, Layers, Clock, TrendingUp, Shield } from 'lucide-react';
+import {
+  computeFibRetracementLevels,
+  getPriceDecimalsForPair,
+} from '../lib/scout/scoutEngine';
+import {
+  Maximize2,
+  Minimize2,
+  PlusCircle,
+  CheckSquare,
+  Layers,
+  Clock,
+  Shield,
+  Ruler,
+  Copy,
+  Check,
+  ArrowLeft,
+  X,
+  CandlestickChart,
+  TrendingUp,
+  TrendingDown,
+  RotateCcw,
+} from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
 
 interface TradingViewWidgetProps {
   initialPair?: Pair;
   height?: string;
   showQuickLog?: boolean;
+  onSwitchToLightweight?: () => void;
 }
 
 const PAIR_TV_SYMBOLS: Record<string, string> = {
@@ -45,6 +67,17 @@ const TF_RESOLUTIONS: Record<Timeframe, string> = {
   '1D': 'D',
 };
 
+const VALID_TFS: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1D'];
+
+function formatUtcTimestamp(ts?: number): string {
+  if (!ts || !Number.isFinite(ts)) return 'Recent Swing';
+  try {
+    return new Date(ts).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  } catch {
+    return 'Recent Swing';
+  }
+}
+
 declare global {
   interface Window {
     TradingView?: {
@@ -57,17 +90,126 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   initialPair,
   height = 'calc(100vh - 170px)',
   showQuickLog = true,
+  onSwitchToLightweight,
 }) => {
-  const { selectedPair, setSelectedPair, availablePairs, openAddPairModal, openCreateTradeModal, settings } = useTrading();
+  const {
+    selectedPair,
+    setSelectedPair,
+    availablePairs,
+    openAddPairModal,
+    openCreateTradeModal,
+    settings,
+    scoutChartFocus,
+    clearScoutChartFocus,
+    setActiveTab,
+  } = useTrading();
   const { consent, updateThirdPartyEmbeds, openPreferences } = useConsent();
+
   const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>('15m');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showRuleHelper, setShowRuleHelper] = useState(false);
+  const [showMarkupDock, setShowMarkupDock] = useState(Boolean(scoutChartFocus));
   const [widgetLoadError, setWidgetLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Interactive Fib Retracement Tool inputs
+  const [fibHighInput, setFibHighInput] = useState<string>('');
+  const [fibLowInput, setFibLowInput] = useState<string>('');
+  const [fibDirection, setFibDirection] = useState<'BULLISH' | 'BEARISH'>('BULLISH');
+
+  const lastAppliedFocusKeyRef = useRef<string | null>(null);
   const containerId = useRef(`tradingview_${Math.random().toString(36).substring(2, 9)}`);
 
   const currentPair = initialPair || selectedPair;
+  const decimals = useMemo(() => {
+    const sample =
+      scoutChartFocus?.swingHigh?.price ??
+      (Number.isFinite(Number(fibHighInput)) && Number(fibHighInput) > 0
+        ? Number(fibHighInput)
+        : undefined);
+    return getPriceDecimalsForPair(currentPair, sample);
+  }, [currentPair, scoutChartFocus?.swingHigh?.price, fibHighInput]);
+
+  // Sync TradingView symbol, timeframe, and Scout Swing High / Swing Low / Fib markup whenever Scout opens a chart
+  useEffect(() => {
+    if (!scoutChartFocus) {
+      lastAppliedFocusKeyRef.current = null;
+      return;
+    }
+
+    const focusKey = `${scoutChartFocus.alertId}:${scoutChartFocus.createdAt}`;
+    if (lastAppliedFocusKeyRef.current === focusKey) return;
+    lastAppliedFocusKeyRef.current = focusKey;
+
+    if (!initialPair && scoutChartFocus.pair && scoutChartFocus.pair !== selectedPair) {
+      setSelectedPair(scoutChartFocus.pair);
+    }
+    if (VALID_TFS.includes(scoutChartFocus.timeframe)) {
+      setActiveTimeframe(scoutChartFocus.timeframe);
+    }
+
+    const d = getPriceDecimalsForPair(
+      scoutChartFocus.pair,
+      scoutChartFocus.swingHigh?.price ?? scoutChartFocus.swingLow?.price
+    );
+    if (scoutChartFocus.swingHigh) {
+      setFibHighInput(scoutChartFocus.swingHigh.price.toFixed(d));
+    }
+    if (scoutChartFocus.swingLow) {
+      setFibLowInput(scoutChartFocus.swingLow.price.toFixed(d));
+    }
+    setFibDirection(scoutChartFocus.direction);
+    setShowMarkupDock(true);
+  }, [scoutChartFocus, initialPair, selectedPair, setSelectedPair]);
+
+  const activeScoutForPair = useMemo(() => {
+    if (!scoutChartFocus) return null;
+    return scoutChartFocus.pair.trim().toUpperCase() === currentPair.trim().toUpperCase()
+      ? scoutChartFocus
+      : null;
+  }, [scoutChartFocus, currentPair]);
+
+  const computedFibLevels = useMemo(() => {
+    const hi = Number.parseFloat(fibHighInput);
+    const lo = Number.parseFloat(fibLowInput);
+    if (Number.isFinite(hi) && Number.isFinite(lo) && hi > 0 && lo > 0 && hi !== lo) {
+      return computeFibRetracementLevels(hi, lo, fibDirection, decimals);
+    }
+    return activeScoutForPair?.fibLevels ?? [];
+  }, [fibHighInput, fibLowInput, fibDirection, decimals, activeScoutForPair]);
+
+  const scoutLineOverlays = useMemo(() => {
+    if (!activeScoutForPair) return [];
+    return activeScoutForPair.overlays.filter((ov) => ov.kind === 'line');
+  }, [activeScoutForPair]);
+
+  const scoutZoneOverlays = useMemo(() => {
+    if (!activeScoutForPair) return [];
+    return activeScoutForPair.overlays.filter((ov) => ov.kind === 'zone');
+  }, [activeScoutForPair]);
+
+  const handleCopyPrice = (id: string, value: number | string) => {
+    const text = String(value);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedId(id);
+    setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 1400);
+  };
+
+  const handleResetFibToScout = () => {
+    if (!activeScoutForPair) return;
+    if (activeScoutForPair.swingHigh) {
+      setFibHighInput(activeScoutForPair.swingHigh.price.toFixed(decimals));
+    }
+    if (activeScoutForPair.swingLow) {
+      setFibLowInput(activeScoutForPair.swingLow.price.toFixed(decimals));
+    }
+    setFibDirection(activeScoutForPair.direction);
+  };
 
   // Fullscreen escape key & window resize dispatch
   useEffect(() => {
@@ -110,7 +252,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
       window.dispatchEvent(new Event('resize'));
     }, 100);
     return () => clearTimeout(timer);
-  }, [isFullscreen]);
+  }, [isFullscreen, showMarkupDock]);
 
   useEffect(() => {
     if (!consent.thirdPartyEmbeds) {
@@ -118,6 +260,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     }
 
     let script: HTMLScriptElement | null = null;
+    let existingScriptRef: HTMLScriptElement | null = null;
     let isCancelled = false;
 
     const renderWidget = () => {
@@ -127,7 +270,6 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
       el.innerHTML = '';
       setWidgetLoadError(null);
-      const isNarrow = typeof window !== 'undefined' && window.innerWidth < 640;
 
       try {
         new window.TradingView.widget({
@@ -140,7 +282,8 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
           locale: 'en',
           toolbar_bg: '#0e1420',
           enable_publishing: false,
-          hide_side_toolbar: isNarrow,
+          // Keep TradingView's left-rail drawing tools (including Fib Retracement) always visible
+          hide_side_toolbar: false,
           allow_symbol_change: true,
           container_id: containerId.current,
           save_image: true,
@@ -162,7 +305,9 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
     const handleScriptError = () => {
       if (!isCancelled) {
-        setWidgetLoadError('TradingView external chart script could not be loaded. Check connectivity or switch to Multi-Chart Grid.');
+        setWidgetLoadError(
+          'TradingView external chart script could not be loaded. Check connectivity or switch to Multi-Chart Grid.'
+        );
       }
     };
 
@@ -184,6 +329,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
           script.onerror = handleScriptError;
           document.head.appendChild(script);
         } else {
+          existingScriptRef = existingScript;
           existingScript.addEventListener('load', renderWidget);
           existingScript.addEventListener('error', handleScriptError);
         }
@@ -193,6 +339,10 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     return () => {
       isCancelled = true;
       clearTimeout(mountTimer);
+      if (existingScriptRef) {
+        existingScriptRef.removeEventListener('load', renderWidget);
+        existingScriptRef.removeEventListener('error', handleScriptError);
+      }
     };
   }, [consent.thirdPartyEmbeds, currentPair, activeTimeframe, isFullscreen, reloadNonce]);
 
@@ -239,7 +389,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               margin: 0,
               padding: 0,
             }
-          : { height, minHeight: '460px' }
+          : { minHeight: '520px', height }
       }
     >
       {/* Chart Control Toolbar */}
@@ -313,6 +463,26 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto scroll-strip max-w-full">
           <button
             type="button"
+            onClick={() => setShowMarkupDock((v) => !v)}
+            aria-pressed={showMarkupDock}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer backdrop-blur-md whitespace-nowrap shrink-0 ${
+              showMarkupDock
+                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
+                : 'bg-white/[0.05] text-slate-300 border-white/10 hover:text-white hover:bg-white/[0.1]'
+            }`}
+            title="Toggle Swing High/Low & Fib Retracement Tool"
+          >
+            <Ruler className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+            <span>Fib &amp; Swings</span>
+            {activeScoutForPair && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-200 text-[10px] font-mono">
+                SCOUT
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowRuleHelper(!showRuleHelper)}
             className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-all cursor-pointer backdrop-blur-md whitespace-nowrap shrink-0 ${
               showRuleHelper
@@ -363,130 +533,453 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         </div>
       </div>
 
-      {/* Main Chart Area */}
-      <div className="relative flex-1 min-h-0 w-full h-full bg-black/60">
-        {!consent.thirdPartyEmbeds ? (
-          <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center p-6 text-center space-y-4">
-            <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300">
-              <Shield className="w-6 h-6" aria-hidden="true" />
+      {/* Main Chart + Integrated Scout Swing & Fib Markup Dock */}
+      <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row w-full bg-black/60">
+        <div className="relative flex-1 min-h-[340px] w-full h-full">
+          {!consent.thirdPartyEmbeds ? (
+            <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center p-6 text-center space-y-4">
+              <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300">
+                <Shield className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5 max-w-md">
+                <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+                  TradingView External Embed Paused
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  External TradingView charts load scripts and cookies from{' '}
+                  <code className="text-amber-300 font-mono">s3.tradingview.com</code>. Grant Third-Party Embed consent
+                  to enable live embeds, or use Native Lightweight Charts with plotted Swings &amp; Fib.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => updateThirdPartyEmbeds(true)}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Enable TradingView Charts
+                </button>
+                <button
+                  type="button"
+                  onClick={openPreferences}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 font-semibold text-xs cursor-pointer"
+                >
+                  Cookie Preferences
+                </button>
+              </div>
             </div>
-            <div className="space-y-1.5 max-w-md">
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
-                TradingView External Embed Paused
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                External TradingView charts load scripts and cookies from{' '}
-                <code className="text-amber-300 font-mono">s3.tradingview.com</code>. Grant Third-Party Embed consent to
-                enable live embeds, or switch to Multi-Chart Canvas.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
+          ) : widgetLoadError ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
+              <p className="text-xs font-mono text-amber-300 max-w-md">{widgetLoadError}</p>
               <button
                 type="button"
-                onClick={() => updateThirdPartyEmbeds(true)}
+                onClick={() => {
+                  setWidgetLoadError(null);
+                  setReloadNonce((n) => n + 1);
+                }}
                 className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
               >
-                Enable TradingView Charts
-              </button>
-              <button
-                type="button"
-                onClick={openPreferences}
-                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 font-semibold text-xs cursor-pointer"
-              >
-                Cookie Preferences
+                Retry Chart Load
               </button>
             </div>
-          </div>
-        ) : widgetLoadError ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
-            <p className="text-xs font-mono text-amber-300 max-w-md">{widgetLoadError}</p>
+          ) : (
+            <div id={containerId.current} data-testid="tradingview-widget-container" className="w-full h-full" />
+          )}
+
+          {/* Floating ESC Exit Badge in Fullscreen */}
+          {isFullscreen && (
             <button
               type="button"
-              onClick={() => {
-                setWidgetLoadError(null);
-                setReloadNonce((n) => n + 1);
-              }}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+              onClick={() => setIsFullscreen(false)}
+              onMouseEnter={() => window.focus()}
+              className="absolute bottom-5 right-5 z-40 px-3.5 py-2 rounded-xl bg-black/90 hover:bg-black text-slate-200 hover:text-amber-300 border border-amber-500/40 text-xs font-mono shadow-[0_4px_30px_rgba(0,0,0,0.85)] backdrop-blur-2xl flex items-center gap-2.5 cursor-pointer transition-all hover:scale-105 active:scale-95"
+              title="Click or press ESC to exit full screen mode"
             >
-              Retry Chart Load
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              <span className="font-semibold text-white">Exit Fullscreen</span>
+              <span className="text-slate-400 hidden sm:inline">·</span>
+              <kbd className="hidden sm:inline px-1.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded text-[10px] font-bold">
+                ESC
+              </kbd>
             </button>
-          </div>
-        ) : (
-          <div id={containerId.current} className="w-full h-full" />
-        )}
+          )}
 
-        {/* Floating ESC Exit Badge in Fullscreen */}
-        {isFullscreen && (
-          <button
-            type="button"
-            onClick={() => setIsFullscreen(false)}
-            onMouseEnter={() => window.focus()}
-            className="absolute bottom-5 right-5 z-40 px-3.5 py-2 rounded-xl bg-black/90 hover:bg-black text-slate-200 hover:text-amber-300 border border-amber-500/40 text-xs font-mono shadow-[0_4px_30px_rgba(0,0,0,0.85)] backdrop-blur-2xl flex items-center gap-2.5 cursor-pointer transition-all hover:scale-105 active:scale-95"
-            title="Click or press ESC to exit full screen mode"
+          {/* Confluence Floating Guide Overlay */}
+          {showRuleHelper && (
+            <div className="absolute top-3 right-3 z-20 w-[calc(100%-1.5rem)] sm:w-80 max-h-[82%] overflow-y-auto glass-tile rounded-2xl p-4 text-xs text-slate-200 shadow-2xl animate-in fade-in border border-amber-400/30">
+              <div className="flex items-center justify-between pb-2 border-b border-white/10 mb-2.5">
+                <span className="font-bold text-amber-400 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5" />
+                  ODIN Entry Checklist (§6)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRuleHelper(false)}
+                  className="text-slate-400 hover:text-white text-base leading-none cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+              <ul className="space-y-1.5 text-[11px] leading-relaxed text-slate-300">
+                <li className="flex items-start gap-2">
+                  <span className="text-amber-400 font-bold">1.</span>
+                  <span>Market structure &amp; trend align with HTF bias</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">2.</span>
+                  <span>Entry setup matches your active playbook</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">3.</span>
+                  <span>Zone confluence &amp; volume / momentum confirmation</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">4.</span>
+                  <span>Key level reaction, breakout, or sweep confirmed</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">5.</span>
+                  <span>Lower-timeframe entry trigger confirmed</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">6.</span>
+                  <span>Inside your configured trading session window</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">7.</span>
+                  <span>No high-impact news blackout active</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-emerald-400 font-bold">8.</span>
+                  <span>Risk-to-Reward ≥ 1:{settings.tradePlan?.minTargetRR ?? 2}</span>
+                </li>
+              </ul>
+              <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
+                <span>
+                  Risk: {settings.tradePlan?.minRiskPercent ?? 0.5}%–{settings.tradePlan?.maxRiskPercent ?? 1.0}%
+                </span>
+                <span className="text-rose-400 font-medium">Max {settings.maxDailyLosses} losses / day</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Scout Swing High/Low Markup & Fib Retracement Tool Dock */}
+        {showMarkupDock && (
+          <aside
+            data-testid="tv-scout-markup-dock"
+            className="w-full lg:w-88 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#080d17]/95 backdrop-blur-xl overflow-y-auto p-3.5 space-y-3 text-xs max-h-[360px] lg:max-h-none"
           >
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span className="font-semibold text-white">Exit Fullscreen</span>
-            <span className="text-slate-400 hidden sm:inline">·</span>
-            <kbd className="hidden sm:inline px-1.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded text-[10px] font-bold">
-              ESC
-            </kbd>
-          </button>
-        )}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <Ruler className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <span className="font-bold text-white uppercase tracking-wider font-mono truncate">
+                  TradingView Markup &amp; Fib
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {scoutChartFocus && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('scout')}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3 h-3" aria-hidden="true" />
+                    <span>Scout</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowMarkupDock(false)}
+                  aria-label="Close Markup Dock"
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
 
-        {/* Confluence Floating Guide Overlay */}
-        {showRuleHelper && (
-          <div className="absolute top-3 right-3 z-20 w-[calc(100%-1.5rem)] sm:w-80 max-h-[82%] overflow-y-auto glass-tile rounded-2xl p-4 text-xs text-slate-200 shadow-2xl animate-in fade-in border border-amber-400/30">
-            <div className="flex items-center justify-between pb-2 border-b border-white/10 mb-2.5">
-              <span className="font-bold text-amber-400 flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5" />
-                ODIN Entry Checklist (§6)
-              </span>
-              <button
-                onClick={() => setShowRuleHelper(false)}
-                className="text-slate-400 hover:text-white text-base leading-none cursor-pointer"
-              >
-                ×
-              </button>
+            {activeScoutForPair ? (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-amber-200 font-mono">
+                    {activeScoutForPair.pair} · {activeScoutForPair.timeframe}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold ${
+                      activeScoutForPair.direction === 'BULLISH'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                    }`}
+                  >
+                    {activeScoutForPair.direction}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-200 font-medium truncate">
+                    {activeScoutForPair.primaryLabel}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearScoutChartFocus}
+                    className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                {/* Marked Swing High (SH) & Swing Low (SL) */}
+                {(activeScoutForPair.swingHigh || activeScoutForPair.swingLow) && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {activeScoutForPair.swingHigh && (
+                      <div className="rounded-lg bg-black/50 border border-rose-500/30 p-2 space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-mono text-rose-300 font-bold">
+                            Swing High (SH)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPrice('sh', activeScoutForPair.swingHigh!.price.toFixed(decimals))
+                            }
+                            aria-label="Copy Swing High price"
+                            className="text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            {copiedId === 'sh' ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="font-mono font-bold text-white tabular-nums text-xs">
+                          {activeScoutForPair.swingHigh.price.toFixed(decimals)}
+                        </div>
+                        <div className="text-[9px] text-slate-400 font-mono truncate">
+                          {formatUtcTimestamp(activeScoutForPair.swingHigh.timestamp)}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeScoutForPair.swingLow && (
+                      <div className="rounded-lg bg-black/50 border border-emerald-500/30 p-2 space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-mono text-emerald-300 font-bold">
+                            Swing Low (SL)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPrice('sl', activeScoutForPair.swingLow!.price.toFixed(decimals))
+                            }
+                            aria-label="Copy Swing Low price"
+                            className="text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            {copiedId === 'sl' ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="font-mono font-bold text-white tabular-nums text-xs">
+                          {activeScoutForPair.swingLow.price.toFixed(decimals)}
+                        </div>
+                        <div className="text-[9px] text-slate-400 font-mono truncate">
+                          {formatUtcTimestamp(activeScoutForPair.swingLow.timestamp)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Scout Key Zone & Order Coordinates */}
+                {(scoutZoneOverlays.length > 0 || scoutLineOverlays.length > 0) && (
+                  <div className="space-y-1 pt-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                      Marked Zone &amp; Trade Plan Levels
+                    </div>
+                    {scoutZoneOverlays.slice(0, 2).map((z) =>
+                      z.kind === 'zone' ? (
+                        <div
+                          key={z.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-white/10 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-300 truncate">{z.label}</span>
+                          <span className="text-amber-300 tabular-nums shrink-0 ml-2">
+                            {z.bottom.toFixed(decimals)} – {z.top.toFixed(decimals)}
+                          </span>
+                        </div>
+                      ) : null
+                    )}
+                    {scoutLineOverlays
+                      .filter(
+                        (ov) =>
+                          ov.id === 'ov-entry' ||
+                          ov.id === 'ov-sl' ||
+                          ov.id === 'ov-tp' ||
+                          ov.id.startsWith('ov-htf-mss') ||
+                          ov.id.startsWith('ov-ltf-mss')
+                      )
+                      .slice(0, 4)
+                      .map((ov) =>
+                        ov.kind === 'line' ? (
+                          <div
+                            key={ov.id}
+                            className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-white/10 text-[11px] font-mono"
+                          >
+                            <span className="text-slate-300 truncate">{ov.label}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPrice(ov.id, ov.price.toFixed(decimals))}
+                              className="inline-flex items-center gap-1 text-white hover:text-amber-300 tabular-nums shrink-0 cursor-pointer"
+                            >
+                              <span>{ov.price.toFixed(decimals)}</span>
+                              {copiedId === ov.id ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3 text-slate-400" />
+                              )}
+                            </button>
+                          </div>
+                        ) : null
+                      )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Enter Swing High &amp; Swing Low coordinates below—or click{' '}
+                <strong className="text-amber-300">Open Chart at Zone</strong> from Scout Agent—to auto-mark swings and
+                compute Fib Retracement levels for TradingView&apos;s left-rail Fib tool.
+              </p>
+            )}
+
+            {/* Fib Retracement Tool Calculator */}
+            <div className="rounded-xl bg-black/50 border border-white/10 p-2.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-200 font-mono text-[11px] uppercase tracking-wider">
+                  Fib Retracement Tool
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFibDirection('BULLISH')}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer ${
+                      fibDirection === 'BULLISH'
+                        ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-white/5 text-slate-400 border border-white/10'
+                    }`}
+                  >
+                    <TrendingUp className="w-3 h-3" aria-hidden="true" />
+                    <span>Bull</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFibDirection('BEARISH')}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer ${
+                      fibDirection === 'BEARISH'
+                        ? 'bg-rose-500/25 text-rose-300 border border-rose-400/40'
+                        : 'bg-white/5 text-slate-400 border border-white/10'
+                    }`}
+                  >
+                    <TrendingDown className="w-3 h-3" aria-hidden="true" />
+                    <span>Bear</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10px] font-mono text-rose-300">Swing High (SH)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label="Fib Swing High"
+                    value={fibHighInput}
+                    onChange={(e) => setFibHighInput(e.target.value)}
+                    placeholder="e.g. 1.09200"
+                    className="w-full px-2 py-1.5 rounded-lg bg-black/70 border border-white/15 text-white font-mono text-xs tabular-nums focus:outline-none focus:border-amber-400/60"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-mono text-emerald-300">Swing Low (SL)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label="Fib Swing Low"
+                    value={fibLowInput}
+                    onChange={(e) => setFibLowInput(e.target.value)}
+                    placeholder="e.g. 1.08000"
+                    className="w-full px-2 py-1.5 rounded-lg bg-black/70 border border-white/15 text-white font-mono text-xs tabular-nums focus:outline-none focus:border-amber-400/60"
+                  />
+                </label>
+              </div>
+
+              {activeScoutForPair && (
+                <button
+                  type="button"
+                  onClick={handleResetFibToScout}
+                  className="w-full py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-[11px] font-mono flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                  <span>Reset to Scout Swings</span>
+                </button>
+              )}
+
+              {computedFibLevels.length > 0 ? (
+                <div className="space-y-1 max-h-56 overflow-y-auto pr-0.5">
+                  {computedFibLevels.map((lvl) => (
+                    <div
+                      key={lvl.label}
+                      className={`flex items-center justify-between px-2 py-1 rounded-lg font-mono text-[11px] border ${
+                        lvl.isGoldenZone
+                          ? 'bg-amber-500/15 border-amber-400/40 text-amber-100'
+                          : 'bg-black/40 border-white/5 text-slate-300'
+                      }`}
+                    >
+                      <span className={lvl.isGoldenZone ? 'font-bold text-amber-300' : 'text-slate-400'}>
+                        {lvl.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPrice(`fib-${lvl.label}`, lvl.price.toFixed(decimals))}
+                        className="inline-flex items-center gap-1.5 font-bold text-white hover:text-amber-300 tabular-nums cursor-pointer"
+                        title="Click to copy exact price for TradingView"
+                      >
+                        <span>{lvl.price.toFixed(decimals)}</span>
+                        {copiedId === `fib-${lvl.label}` ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-slate-400" />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-400 font-mono text-center py-2">
+                  Enter valid Swing High &amp; Swing Low to plot Fib ratios.
+                </div>
+              )}
+
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Tip: TradingView&apos;s left-rail <strong className="text-slate-200">Fib Retracement</strong> tool is
+                active on the chart. Click any level above to copy exact coordinates.
+              </p>
+
+              {onSwitchToLightweight && (
+                <button
+                  type="button"
+                  onClick={onSwitchToLightweight}
+                  className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CandlestickChart className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span>Plot Swings &amp; Fib Lines on Lightweight Chart</span>
+                </button>
+              )}
             </div>
-            <ul className="space-y-1.5 text-[11px] leading-relaxed text-slate-300">
-              <li className="flex items-start gap-2">
-                <span className="text-amber-400 font-bold">1.</span>
-                <span>Market structure &amp; trend align with HTF bias</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">2.</span>
-                <span>Entry setup matches your active playbook</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">3.</span>
-                <span>Zone confluence &amp; volume / momentum confirmation</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">4.</span>
-                <span>Key level reaction, breakout, or sweep confirmed</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">5.</span>
-                <span>Lower-timeframe entry trigger confirmed</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">6.</span>
-                <span>Inside your configured trading session window</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">7.</span>
-                <span>No high-impact news blackout active</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-emerald-400 font-bold">8.</span>
-                <span>Risk-to-Reward ≥ 1:{settings.tradePlan?.minTargetRR ?? 2}</span>
-              </li>
-            </ul>
-            <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
-              <span>Risk: {settings.tradePlan?.minRiskPercent ?? 0.5}%–{settings.tradePlan?.maxRiskPercent ?? 1.0}%</span>
-              <span className="text-rose-400 font-medium">Max {settings.maxDailyLosses} losses / day</span>
-            </div>
-          </div>
+          </aside>
         )}
       </div>
     </div>

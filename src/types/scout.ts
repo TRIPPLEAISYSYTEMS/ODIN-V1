@@ -117,6 +117,19 @@ export interface ScoutTradeGeometry {
   direction: Direction;
 }
 
+export interface ScoutSwingAnchor {
+  type: 'HIGH' | 'LOW';
+  price: number;
+  timestamp: number;
+}
+
+export interface ScoutFibLevel {
+  ratio: number;
+  label: string;
+  price: number;
+  isGoldenZone?: boolean;
+}
+
 export interface ScoutAlert {
   id: string;
   pair: string;
@@ -144,6 +157,9 @@ export interface ScoutAlert {
   windowEndTs: number;
   userState: ScoutAlertUserState;
   aiBrief?: ScoutAiBrief;
+  swingHigh?: ScoutSwingAnchor;
+  swingLow?: ScoutSwingAnchor;
+  fibLevels?: ScoutFibLevel[];
   overlays: ScoutChartOverlay[];
 }
 
@@ -177,6 +193,15 @@ export type ScoutChartOverlay =
       price: number;
       timestamp: number;
       position: 'above' | 'below';
+    }
+  | {
+      kind: 'fib';
+      id: string;
+      label: string;
+      swingHigh: ScoutSwingAnchor;
+      swingLow: ScoutSwingAnchor;
+      direction: 'BULLISH' | 'BEARISH';
+      levels: ScoutFibLevel[];
     };
 
 export interface ScoutChartFocus {
@@ -187,6 +212,9 @@ export interface ScoutChartFocus {
   primaryLabel: string;
   windowStartTs: number;
   windowEndTs: number;
+  swingHigh?: ScoutSwingAnchor;
+  swingLow?: ScoutSwingAnchor;
+  fibLevels?: ScoutFibLevel[];
   overlays: ScoutChartOverlay[];
   createdAt: number;
 }

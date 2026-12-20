@@ -491,3 +491,60 @@ export const WebhookTestInputSchema = z.object({
 export const StrategyTranslateInputSchema = z.object({
   plainTextStrategy: z.string().trim().min(1, 'plainTextStrategy string is required').max(16_000),
 });
+
+export const AlertsMonitorPutSchema = z.object({
+  enabled: z.boolean(),
+  alerts: z.array(PriceAlertInputSchema).max(200),
+  webhookConfig: z
+    .object({
+      isEnabled: z.boolean().optional(),
+      defaultWebhookUrl: z.string().max(1024).optional(),
+      secretToken: z.string().max(512).optional(),
+      retryCount: z.number().int().min(0).max(3).optional(),
+    })
+    .optional(),
+});
+
+export const WidgetFeatureIdSchema = z.enum([
+  'account_equity',
+  'prop_cushion',
+  'kill_zone',
+  'open_trades',
+  'price_alerts',
+  'quick_log',
+]);
+
+export const WidgetSnapshotInputSchema = z.object({
+  platform: z.enum(['windows', 'android']).optional().default('windows'),
+  features: z.array(WidgetFeatureIdSchema).min(1).max(6),
+  compactMode: z.boolean().optional().default(false),
+  refreshIntervalSec: z.number().int().min(15).max(3600).optional().default(60),
+  snapshot: z.object({
+    generatedAt: z.number().finite(),
+    accountName: z.string().max(120),
+    currency: z.string().max(12),
+    equity: z.number().finite(),
+    dailyPnlUSD: z.number().finite(),
+    dailyPnlPct: z.number().finite(),
+    propStatusLabel: z.string().max(80).optional(),
+    propCushionPct: z.number().finite().nullable().optional(),
+    activeKillZone: z.string().max(120),
+    killZoneWindow: z.string().max(80),
+    openTradesCount: z.number().int().min(0),
+    openTrades: z
+      .array(
+        z.object({
+          id: z.string().max(128),
+          pair: z.string().max(32),
+          direction: z.enum(['BUY', 'SELL']),
+          entryPrice: z.number().finite(),
+          projectedRR: z.number().finite(),
+        })
+      )
+      .max(10),
+    armedAlertsCount: z.number().int().min(0),
+    triggeredAlertsCount: z.number().int().min(0),
+    quickLogUrl: z.string().max(256),
+  }),
+});
+

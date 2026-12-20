@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { TradingProvider, useTrading } from './context/TradingContext';
 import { ConsentProvider, useConsent } from './context/ConsentContext';
 import { Header } from './components/Header';
@@ -35,6 +35,9 @@ const NewsAndAiFeedView = lazy(() => import('./components/NewsAndAiFeedView').th
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
 const LoginPageView = lazy(() => import('./components/LoginPageView').then((m) => ({ default: m.LoginPageView })));
 const LegalDocumentView = lazy(() => import('./components/LegalDocumentView').then((m) => ({ default: m.LegalDocumentView })));
+const WidgetStandaloneView = lazy(() =>
+  import('./components/WidgetStandaloneView').then((m) => ({ default: m.WidgetStandaloneView }))
+);
 
 const LEGAL_TABS: readonly LegalDocTab[] = ['privacy', 'terms', 'refund', 'cookies', 'legal', 'unsubscribe'];
 
@@ -63,10 +66,52 @@ const AppContent: React.FC = () => {
     dismissToastNotification,
     markNotificationRead,
     openSettingsSection,
+    openCreateTradeModal,
     openCoachForTrade,
     openScoutAlert,
   } = useTrading();
   const { openPreferences, isBannerVisible } = useConsent();
+
+  const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'widget';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncUrlMode = () => {
+      const params = new URLSearchParams(window.location.search);
+      setIsWidgetMode(params.get('mode') === 'widget');
+    };
+    window.addEventListener('popstate', syncUrlMode);
+    return () => window.removeEventListener('popstate', syncUrlMode);
+  }, []);
+
+  useEffect(() => {
+    if (!user || isAuthChecking || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const reqTab = params.get('tab');
+    const reqAction = params.get('action');
+    if (reqTab && ['dashboard', 'charts', 'screener', 'scout', 'analytics', 'journal', 'backtest', 'risk_rules', 'news_ai', 'settings'].includes(reqTab)) {
+      setActiveTab(reqTab as any);
+    }
+    if (reqAction === 'new-trade') {
+      openCreateTradeModal();
+      params.delete('action');
+      const nextUrl = new URL(window.location.href);
+      nextUrl.search = params.toString();
+      window.history.replaceState({}, '', nextUrl.toString());
+    }
+  }, [user, isAuthChecking]);
+
+  const exitWidgetMode = () => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('mode');
+      window.history.pushState({}, '', url.toString());
+    }
+    setIsWidgetMode(false);
+  };
 
   const backgroundBackdrop = (
     <>
@@ -164,6 +209,24 @@ const AppContent: React.FC = () => {
         </main>
         <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
       </div>
+    );
+  }
+
+  if (isWidgetMode) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <WidgetStandaloneView
+          onExitWidgetMode={exitWidgetMode}
+          onQuickLog={() => {
+            exitWidgetMode();
+            openCreateTradeModal();
+          }}
+          onCustomizeWidgets={() => {
+            exitWidgetMode();
+            openSettingsSection('widgets');
+          }}
+        />
+      </Suspense>
     );
   }
 

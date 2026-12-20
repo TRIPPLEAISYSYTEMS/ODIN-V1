@@ -1,5 +1,5 @@
 import { BacktestRunRecord } from '../db';
-import { backtestRunToDbRecord, dbRecordToBacktestRun, mergeByUpdatedAt } from '../tradeMappers';
+import { backtestRunToDbRecord, decodeCloudBacktestRunsBatch, mergeByUpdatedAt } from '../tradeMappers';
 
 interface SyncRunWithTs extends BacktestRunRecord {
   updatedAt?: number;
@@ -34,13 +34,20 @@ export async function mergeAndSyncBacktestRuns(params: {
       };
     }
 
-    const cloudRuns: SyncRunWithTs[] = Array.isArray(data)
-      ? data.map((row: any) => {
-          const decoded = dbRecordToBacktestRun(row);
-          const updatedTs = row.updated_at ? new Date(row.updated_at).getTime() : decoded.createdAt;
-          return { ...decoded, updatedAt: updatedTs };
-        })
-      : [];
+    const rowUpdatedMap = new Map<string, number>();
+    if (Array.isArray(data)) {
+      for (const r of data) {
+        if (r && r.id && r.updated_at) {
+          const ts = Date.parse(r.updated_at);
+          if (Number.isFinite(ts)) rowUpdatedMap.set(String(r.id), ts);
+        }
+      }
+    }
+
+    const cloudRuns: SyncRunWithTs[] = decodeCloudBacktestRunsBatch(data).map((decoded) => ({
+      ...decoded,
+      updatedAt: rowUpdatedMap.get(decoded.id) ?? decoded.createdAt,
+    }));
 
     const localTagged: SyncRunWithTs[] = sortedLocal.map((r) => ({
       ...r,

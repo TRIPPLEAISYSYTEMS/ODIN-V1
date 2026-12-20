@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { createSafeMeasureElement, observeVirtualRectWithFallback } from '../lib/virtualRectObserver';
 import { useTrading } from '../context/TradingContext';
 import { Trade, Pair, TradeStatus } from '../types/trade';
 import {
@@ -71,6 +73,44 @@ export const JournalView: React.FC = () => {
       return true;
     });
   }, [trades, selectedStatus, selectedPair, selectedType, searchQuery]);
+
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const cardsScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const tableVirtualizer = useVirtualizer({
+    count: viewMode === 'table' ? filteredTrades.length : 0,
+    getScrollElement: () => tableScrollRef.current,
+    estimateSize: () => 58,
+    overscan: 10,
+    initialRect: { width: 1200, height: 600 },
+    observeElementRect: observeVirtualRectWithFallback,
+    measureElement: createSafeMeasureElement(58),
+  });
+
+  const cardRows = useMemo(() => {
+    const rows: Trade[][] = [];
+    for (let i = 0; i < filteredTrades.length; i += 3) {
+      rows.push(filteredTrades.slice(i, i + 3));
+    }
+    return rows;
+  }, [filteredTrades]);
+
+  const cardsVirtualizer = useVirtualizer({
+    count: viewMode === 'cards' ? cardRows.length : 0,
+    getScrollElement: () => cardsScrollRef.current,
+    estimateSize: () => 340,
+    overscan: 3,
+    initialRect: { width: 1200, height: 640 },
+    observeElementRect: (inst, cb) => observeVirtualRectWithFallback(inst, cb, { width: 1200, height: 640 }),
+    measureElement: createSafeMeasureElement(340),
+  });
+
+  const virtualTableItems = tableVirtualizer.getVirtualItems();
+  const tablePaddingTop = virtualTableItems.length > 0 ? virtualTableItems[0].start : 0;
+  const tablePaddingBottom =
+    virtualTableItems.length > 0
+      ? Math.max(0, tableVirtualizer.getTotalSize() - virtualTableItems[virtualTableItems.length - 1].end)
+      : 0;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -267,9 +307,17 @@ export const JournalView: React.FC = () => {
         </div>
       ) : viewMode === 'table' ? (
         <div className="glass-tile rounded-2xl overflow-hidden border border-white/[0.08]">
-          <div className="overflow-x-auto scroll-strip">
+          <div className="px-4 py-2 bg-black/35 border-b border-white/[0.06] flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>Showing {filteredTrades.length.toLocaleString()} trade(s)</span>
+            <span className="tabular-nums">Virtualized Table ({virtualTableItems.length} rendered)</span>
+          </div>
+          <div
+            ref={tableScrollRef}
+            data-testid="journal-virtual-table-scroll"
+            className="overflow-auto max-h-[620px] min-h-[260px] scroll-strip"
+          >
             <table className="w-full min-w-[820px] text-xs text-left">
-              <thead className="bg-black/50 text-slate-400 font-mono border-b border-white/[0.08]">
+              <thead className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur-md text-slate-400 font-mono border-b border-white/[0.08]">
                 <tr>
                   <th className="py-3 px-3.5">Date / UTC</th>
                   <th className="py-3 px-3.5">Pair / Dir</th>
@@ -285,9 +333,19 @@ export const JournalView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06] font-mono">
-                {filteredTrades.map((t) => (
+                {tablePaddingTop > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={11} style={{ height: `${tablePaddingTop}px`, padding: 0 }} />
+                  </tr>
+                )}
+                {virtualTableItems.map((virtualRow) => {
+                  const t = filteredTrades[virtualRow.index];
+                  if (!t) return null;
+                  return (
                   <tr
                     key={t.id}
+                    data-index={virtualRow.index}
+                    ref={tableVirtualizer.measureElement}
                     onClick={() => openEditTradeModal(t)}
                     className="hover:bg-white/[0.04] hover:shadow-[0_0_20px_rgba(245,158,11,0.08)] cursor-pointer transition-all"
                   >
@@ -482,20 +540,54 @@ export const JournalView: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
+                {tablePaddingBottom > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={11} style={{ height: `${tablePaddingBottom}px`, padding: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         </div>
       ) : (
-        /* Visual Cards View */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredTrades.map((t) => (
-            <div
-              key={t.id}
-              onClick={() => openEditTradeModal(t)}
-              className="glass-tile rounded-2xl p-5 cursor-pointer flex flex-col justify-between"
-            >
+        /* Virtualized Visual Cards View */
+        <div
+          ref={cardsScrollRef}
+          data-testid="journal-virtual-cards-scroll"
+          className="overflow-y-auto max-h-[680px] pr-1 scroll-strip"
+        >
+          <div
+            style={{
+              height: `${cardsVirtualizer.getTotalSize()}px`,
+              width: '100%',
+              position: 'relative',
+            }}
+          >
+            {cardsVirtualizer.getVirtualItems().map((virtualRow) => {
+              const rowTrades = cardRows[virtualRow.index] || [];
+              return (
+                <div
+                  key={virtualRow.key}
+                  data-index={virtualRow.index}
+                  ref={cardsVirtualizer.measureElement}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                  className="pb-4"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {rowTrades.map((t) => (
+                      <div
+                        key={t.id}
+                        onClick={() => openEditTradeModal(t)}
+                        className="glass-tile rounded-2xl p-5 cursor-pointer flex flex-col justify-between"
+                      >
               <div>
                 <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.08] text-xs">
                   <div className="flex items-center gap-2">
@@ -671,6 +763,11 @@ export const JournalView: React.FC = () => {
               </div>
             </div>
           ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

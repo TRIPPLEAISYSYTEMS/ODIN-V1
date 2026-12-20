@@ -1,6 +1,27 @@
 import { Trade, TradingAccount, CustomStrategy, UserSettings, DEFAULT_USER_SETTINGS, GateOverride } from '../types/trade';
 import { Instrument } from './instruments/registry';
 import { BacktestRunRecord } from './db';
+import {
+  DbAccountBaseSchema,
+  DbBacktestRunBaseSchema,
+  DbInstrumentBaseSchema,
+  DbSettingsBaseSchema,
+  DbStrategyBaseSchema,
+  DbTradeBaseSchema,
+  SETTINGS_DENSITY_VALUES,
+  SETTINGS_THEME_VALUES,
+  SETTINGS_TIMEFRAME_VALUES,
+  coerceArray,
+  coerceEnum,
+  coerceFiniteNumber,
+  coerceOptionalFiniteNumber,
+  coerceRecord,
+  coerceTimestampMs,
+  decodeSafeBatch,
+  sanitizeStringArray,
+  sanitizeWidgetPreferences,
+  validateRowEnvelope,
+} from './validation/dbRowSchemas';
 
 export function tradeToDbRecord(trade: Trade, userId: string) {
   return {
@@ -53,65 +74,75 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
 }
 
 export function dbRecordToTrade(row: any): Trade {
-  const execMeta = row.execution_meta && typeof row.execution_meta === 'object' ? row.execution_meta : {};
+  const safeRow = row && typeof row === 'object' ? row : {};
+  const execMeta = coerceRecord(safeRow.execution_meta, 'trades', 'execution_meta');
   const rawOverrides: GateOverride[] | undefined =
-    Array.isArray(row.gate_overrides) && row.gate_overrides.length > 0 ? row.gate_overrides : undefined;
+    Array.isArray(safeRow.gate_overrides) && safeRow.gate_overrides.length > 0 ? safeRow.gate_overrides : undefined;
   const rawCustomRules =
-    row.custom_rules && typeof row.custom_rules === 'object' && Object.keys(row.custom_rules).length > 0
-      ? row.custom_rules
+    safeRow.custom_rules &&
+    typeof safeRow.custom_rules === 'object' &&
+    !Array.isArray(safeRow.custom_rules) &&
+    Object.keys(safeRow.custom_rules).length > 0
+      ? safeRow.custom_rules
       : undefined;
   const rawPreTradingChecklist =
     execMeta.preTradingChecklist &&
     typeof execMeta.preTradingChecklist === 'object' &&
+    !Array.isArray(execMeta.preTradingChecklist) &&
     Object.keys(execMeta.preTradingChecklist).length > 0
       ? execMeta.preTradingChecklist
       : undefined;
 
-  const equityVal = row.account_equity ?? execMeta.accountEquity ?? 50000;
-  const sourceVal = row.source ?? execMeta.source ?? undefined;
+  const equityVal = safeRow.account_equity ?? execMeta.accountEquity ?? 50000;
+  const sourceVal = safeRow.source ?? execMeta.source ?? undefined;
+  const nowFallback = Date.now();
 
   return {
-    id: String(row.id),
-    accountId: row.account_id ?? undefined,
-    strategyId: row.strategy_id ?? undefined,
-    pair: row.pair,
-    direction: row.direction,
-    date: row.date,
-    timeUTC: row.time_utc,
-    session: row.session,
-    htfBias: row.htf_bias,
-    zone: row.zone,
-    poiType: row.poi_type,
-    timeframeLTF: row.timeframe_ltf,
-    timeframeMTF: row.timeframe_mtf,
-    timeframeHTF: row.timeframe_htf || '4h',
-    entryPrice: Number(row.entry_price),
-    stopLossPrice: Number(row.stop_loss_price),
-    takeProfitPrice: Number(row.take_profit_price),
-    exitPrice: row.exit_price !== null && row.exit_price !== undefined ? Number(row.exit_price) : undefined,
-    riskPercentage: Number(row.risk_percentage ?? 1.0),
-    accountEquity: Number(equityVal),
-    riskAmountUSD: Number(row.risk_amount_usd),
-    projectedRR: Number(row.projected_rr),
-    realizedR: row.realized_r !== null && row.realized_r !== undefined ? Number(row.realized_r) : undefined,
-    pnlUSD: row.pnl_usd !== null && row.pnl_usd !== undefined ? Number(row.pnl_usd) : undefined,
-    status: row.status,
-    rules: row.confluence_rules || {},
+    id: String(safeRow.id ?? ''),
+    accountId: safeRow.account_id ? String(safeRow.account_id) : undefined,
+    strategyId: safeRow.strategy_id ? String(safeRow.strategy_id) : undefined,
+    pair: typeof safeRow.pair === 'string' && safeRow.pair.trim() ? safeRow.pair : 'EUR/USD',
+    direction: coerceEnum(safeRow.direction, ['BUY', 'SELL'] as const, 'BUY', 'trades', 'direction'),
+    date: typeof safeRow.date === 'string' && safeRow.date ? safeRow.date : new Date(nowFallback).toISOString().split('T')[0],
+    timeUTC: typeof safeRow.time_utc === 'string' && safeRow.time_utc ? safeRow.time_utc : '07:00',
+    session: typeof safeRow.session === 'string' && safeRow.session ? safeRow.session : 'London Kill Zone',
+    htfBias: coerceEnum(safeRow.htf_bias, ['Bullish', 'Bearish'] as const, 'Bullish', 'trades', 'htf_bias'),
+    zone: coerceEnum(safeRow.zone, ['Discount', 'Premium'] as const, 'Discount', 'trades', 'zone'),
+    poiType: safeRow.poi_type || 'FVG',
+    timeframeLTF: coerceEnum(safeRow.timeframe_ltf, ['1m', '5m'] as const, '5m', 'trades', 'timeframe_ltf'),
+    timeframeMTF: coerceEnum(safeRow.timeframe_mtf, ['15m', '1h'] as const, '15m', 'trades', 'timeframe_mtf'),
+    timeframeHTF: safeRow.timeframe_htf || '4h',
+    entryPrice: coerceFiniteNumber(safeRow.entry_price, 0, 'trades', 'entry_price'),
+    stopLossPrice: coerceFiniteNumber(safeRow.stop_loss_price, 0, 'trades', 'stop_loss_price'),
+    takeProfitPrice: coerceFiniteNumber(safeRow.take_profit_price, 0, 'trades', 'take_profit_price'),
+    exitPrice: coerceOptionalFiniteNumber(safeRow.exit_price, 'trades', 'exit_price'),
+    riskPercentage: coerceFiniteNumber(safeRow.risk_percentage ?? 1.0, 1.0, 'trades', 'risk_percentage'),
+    accountEquity: coerceFiniteNumber(equityVal, 50000, 'trades', 'account_equity'),
+    riskAmountUSD: coerceFiniteNumber(safeRow.risk_amount_usd, 0, 'trades', 'risk_amount_usd'),
+    projectedRR: coerceFiniteNumber(safeRow.projected_rr, 2.0, 'trades', 'projected_rr'),
+    realizedR: coerceOptionalFiniteNumber(safeRow.realized_r, 'trades', 'realized_r'),
+    pnlUSD: coerceOptionalFiniteNumber(safeRow.pnl_usd, 'trades', 'pnl_usd'),
+    status: coerceEnum(safeRow.status, ['WIN', 'LOSS', 'BREAKEVEN', 'OPEN'] as const, 'OPEN', 'trades', 'status'),
+    rules: coerceRecord(safeRow.confluence_rules, 'trades', 'confluence_rules') as Trade['rules'],
     ...(rawPreTradingChecklist ? { preTradingChecklist: rawPreTradingChecklist } : {}),
     ...(rawCustomRules ? { customRules: rawCustomRules } : {}),
-    ruleComplianceScore: Number(row.rule_compliance_score ?? 0),
+    ruleComplianceScore: coerceFiniteNumber(safeRow.rule_compliance_score ?? 0, 0, 'trades', 'rule_compliance_score'),
     ...(rawOverrides ? { gateOverrides: rawOverrides } : {}),
-    isBacktest: Boolean(row.is_backtest),
+    isBacktest: Boolean(safeRow.is_backtest),
     source: sourceVal === null ? undefined : sourceVal,
-    ...(execMeta.tracking ? { tracking: execMeta.tracking } : {}),
-    screenshots: Array.isArray(row.screenshots) ? row.screenshots : [],
-    mindset: row.mindset || 'Calm & Objective',
-    notes: row.notes || '',
-    lessonsLearned: row.lessons_learned || '',
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
-    updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    ...(execMeta.tracking && typeof execMeta.tracking === 'object' ? { tracking: execMeta.tracking } : {}),
+    screenshots: coerceArray(safeRow.screenshots, 'trades', 'screenshots'),
+    mindset: safeRow.mindset || 'Calm & Objective',
+    notes: typeof safeRow.notes === 'string' ? safeRow.notes : '',
+    lessonsLearned: typeof safeRow.lessons_learned === 'string' ? safeRow.lessons_learned : '',
+    tags: coerceArray(safeRow.tags, 'trades', 'tags'),
+    createdAt: coerceTimestampMs(safeRow.created_at, nowFallback, 'trades', 'created_at'),
+    updatedAt: coerceTimestampMs(safeRow.updated_at, nowFallback, 'trades', 'updated_at'),
   };
+}
+
+export function decodeCloudTradesBatch(rows: unknown): Trade[] {
+  return decodeSafeBatch(rows, 'trades', dbRecordToTrade, DbTradeBaseSchema);
 }
 
 export function accountToDbRecord(account: TradingAccount, userId: string) {
@@ -132,19 +163,34 @@ export function accountToDbRecord(account: TradingAccount, userId: string) {
 }
 
 export function dbRecordToAccount(row: any): TradingAccount {
+  const safeRow = row && typeof row === 'object' ? row : {};
+  const nowFallback = Date.now();
+  const initialBal = coerceFiniteNumber(safeRow.initial_balance ?? 50000, 50000, 'trading_accounts', 'initial_balance');
+  const currentBal = coerceFiniteNumber(
+    safeRow.current_balance ?? initialBal,
+    initialBal,
+    'trading_accounts',
+    'current_balance'
+  );
   return {
-    id: String(row.id),
-    name: row.account_name || row.name || 'Primary Trading Account',
-    type: row.account_type || 'DEMO',
-    initialBalance: Number(row.initial_balance ?? 50000),
-    currentBalance: Number(row.current_balance ?? row.initial_balance ?? 50000),
-    currency: row.currency || 'USD',
-    strategyId: row.strategy_id ?? undefined,
-    ...(row.prop_firm_config ? { propFirmConfig: row.prop_firm_config } : {}),
-    transactions: Array.isArray(row.transactions) ? row.transactions : [],
-    createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
-    updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+    id: String(safeRow.id ?? ''),
+    name: safeRow.account_name || safeRow.name || 'Primary Trading Account',
+    type: coerceEnum(safeRow.account_type ?? 'DEMO', ['DEMO', 'LIVE', 'PROP_FIRM'] as const, 'DEMO', 'trading_accounts', 'account_type'),
+    initialBalance: initialBal,
+    currentBalance: currentBal,
+    currency: typeof safeRow.currency === 'string' && safeRow.currency ? safeRow.currency : 'USD',
+    strategyId: safeRow.strategy_id ?? undefined,
+    ...(safeRow.prop_firm_config && typeof safeRow.prop_firm_config === 'object'
+      ? { propFirmConfig: safeRow.prop_firm_config }
+      : {}),
+    transactions: coerceArray(safeRow.transactions, 'trading_accounts', 'transactions'),
+    createdAt: coerceTimestampMs(safeRow.created_at, nowFallback, 'trading_accounts', 'created_at'),
+    updatedAt: coerceTimestampMs(safeRow.updated_at, nowFallback, 'trading_accounts', 'updated_at'),
   };
+}
+
+export function decodeCloudAccountsBatch(rows: unknown): TradingAccount[] {
+  return decodeSafeBatch(rows, 'trading_accounts', dbRecordToAccount, DbAccountBaseSchema);
 }
 
 export function strategyToDbRecord(strategy: CustomStrategy & { updatedAt?: number }, userId: string) {
@@ -169,24 +215,30 @@ export function strategyToDbRecord(strategy: CustomStrategy & { updatedAt?: numb
 }
 
 export function dbRecordToStrategy(row: any): CustomStrategy & { updatedAt?: number } {
-  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
-  const createdMs = row.created_at ? new Date(row.created_at).getTime() : Date.now();
-  const updatedMs = row.updated_at
-    ? new Date(row.updated_at).getTime()
-    : Number(payload.updatedAt ?? createdMs);
+  const safeRow = row && typeof row === 'object' ? row : {};
+  const payload = coerceRecord(safeRow.payload, 'user_strategies', 'payload');
+  const nowFallback = Date.now();
+  const createdMs = coerceTimestampMs(safeRow.created_at, nowFallback, 'user_strategies', 'created_at');
+  const updatedMs = safeRow.updated_at
+    ? coerceTimestampMs(safeRow.updated_at, createdMs, 'user_strategies', 'updated_at')
+    : coerceFiniteNumber(payload.updatedAt ?? createdMs, createdMs, 'user_strategies', 'payload.updatedAt');
   return {
-    id: String(row.id),
-    name: row.name || 'Custom Strategy',
-    category: row.category || 'Custom Playbook',
-    description: row.description || '',
+    id: String(safeRow.id ?? ''),
+    name: typeof safeRow.name === 'string' && safeRow.name ? safeRow.name : 'Custom Strategy',
+    category: typeof safeRow.category === 'string' && safeRow.category ? safeRow.category : 'Custom Playbook',
+    description: typeof safeRow.description === 'string' ? safeRow.description : '',
     preferredTimeframes: Array.isArray(payload.preferredTimeframes) ? payload.preferredTimeframes : ['15m'],
-    minTargetRR: Number(payload.minTargetRR ?? 2.0),
-    rules: Array.isArray(payload.rules) ? payload.rules : [],
+    minTargetRR: coerceFiniteNumber(payload.minTargetRR ?? 2.0, 2.0, 'user_strategies', 'payload.minTargetRR'),
+    rules: coerceArray(payload.rules, 'user_strategies', 'payload.rules'),
     ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments } : {}),
     ...(typeof payload.isDefault === 'boolean' ? { isDefault: payload.isDefault } : {}),
     createdAt: createdMs,
     updatedAt: updatedMs,
   };
+}
+
+export function decodeCloudStrategiesBatch(rows: unknown): Array<CustomStrategy & { updatedAt?: number }> {
+  return decodeSafeBatch(rows, 'user_strategies', dbRecordToStrategy, DbStrategyBaseSchema);
 }
 
 export function instrumentToDbRecord(inst: Instrument, userId: string) {
@@ -212,24 +264,35 @@ export function instrumentToDbRecord(inst: Instrument, userId: string) {
 }
 
 export function dbRecordToInstrument(row: any): Instrument {
+  const safeRow = row && typeof row === 'object' ? row : {};
   return {
-    symbol: row.symbol,
-    displayName: row.display_name,
-    assetClass: row.asset_class,
-    pipSize: Number(row.pip_size),
-    decimals: Number(row.decimals),
-    contractSize: Number(row.contract_size),
-    quoteCurrency: row.quote_currency,
-    defaultSpreadPips: Number(row.default_spread_pips),
-    commissionPerLotUSD: Number(row.commission_per_lot_usd),
-    minLot: Number(row.min_lot),
-    maxLot: Number(row.max_lot),
-    stepLot: Number(row.step_lot),
-    providerSymbol: row.provider_symbol ?? undefined,
-    enabled: Boolean(row.enabled),
-    archived: Boolean(row.archived),
-    sortOrder: Number(row.sort_order ?? 0),
+    symbol: String(safeRow.symbol ?? ''),
+    displayName: typeof safeRow.display_name === 'string' ? safeRow.display_name : String(safeRow.symbol ?? ''),
+    assetClass: coerceEnum(
+      safeRow.asset_class,
+      ['forex', 'metal', 'crypto', 'index', 'commodity'] as const,
+      'forex',
+      'user_instruments',
+      'asset_class'
+    ),
+    pipSize: coerceFiniteNumber(safeRow.pip_size, 0.0001, 'user_instruments', 'pip_size'),
+    decimals: coerceFiniteNumber(safeRow.decimals, 5, 'user_instruments', 'decimals'),
+    contractSize: coerceFiniteNumber(safeRow.contract_size, 100000, 'user_instruments', 'contract_size'),
+    quoteCurrency: typeof safeRow.quote_currency === 'string' && safeRow.quote_currency ? safeRow.quote_currency : 'USD',
+    defaultSpreadPips: coerceFiniteNumber(safeRow.default_spread_pips, 1.0, 'user_instruments', 'default_spread_pips'),
+    commissionPerLotUSD: coerceFiniteNumber(safeRow.commission_per_lot_usd, 0, 'user_instruments', 'commission_per_lot_usd'),
+    minLot: coerceFiniteNumber(safeRow.min_lot, 0.01, 'user_instruments', 'min_lot'),
+    maxLot: coerceFiniteNumber(safeRow.max_lot, 100, 'user_instruments', 'max_lot'),
+    stepLot: coerceFiniteNumber(safeRow.step_lot, 0.01, 'user_instruments', 'step_lot'),
+    providerSymbol: safeRow.provider_symbol ?? undefined,
+    enabled: Boolean(safeRow.enabled),
+    archived: Boolean(safeRow.archived),
+    sortOrder: coerceFiniteNumber(safeRow.sort_order ?? 0, 0, 'user_instruments', 'sort_order'),
   };
+}
+
+export function decodeCloudInstrumentsBatch(rows: unknown): Instrument[] {
+  return decodeSafeBatch(rows, 'user_instruments', dbRecordToInstrument, DbInstrumentBaseSchema);
 }
 
 export function stripSecretsFromSettings(settings: UserSettings): UserSettings {
@@ -313,6 +376,9 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
   if (safe.notificationPreferences !== undefined) {
     preferencesMeta.notificationPreferences = safe.notificationPreferences;
   }
+  if (safe.widgetPreferences !== undefined) {
+    preferencesMeta.widgetPreferences = safe.widgetPreferences;
+  }
   if (typeof safe.onboardingCompletedVersion === 'number') {
     preferencesMeta.onboardingCompletedVersion = safe.onboardingCompletedVersion;
   }
@@ -347,7 +413,10 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
 }
 
 export function dbRecordToSettings(row: any): UserSettings {
-  const rawAi = row.ai_config && typeof row.ai_config === 'object' ? row.ai_config : null;
+  const checked = validateRowEnvelope(DbSettingsBaseSchema, row, 'user_settings');
+  const safeRow: Record<string, any> = checked || {};
+  const rawAi: Record<string, any> | null =
+    safeRow.ai_config && typeof safeRow.ai_config === 'object' ? safeRow.ai_config : null;
   const aiConfig =
     rawAi && rawAi.provider
       ? {
@@ -358,38 +427,91 @@ export function dbRecordToSettings(row: any): UserSettings {
         }
       : { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' };
 
-  const prefsMeta = row.preferences_meta && typeof row.preferences_meta === 'object' ? row.preferences_meta : {};
+  const prefsMeta = coerceRecord(safeRow.preferences_meta, 'user_settings', 'preferences_meta');
+  const sanitizedWidgets =
+    prefsMeta.widgetPreferences !== undefined
+      ? sanitizeWidgetPreferences(prefsMeta.widgetPreferences)
+      : undefined;
 
   return {
-    username: row.username ?? DEFAULT_USER_SETTINGS.username,
-    avatar: row.avatar ?? DEFAULT_USER_SETTINGS.avatar,
-    title: row.title ?? DEFAULT_USER_SETTINGS.title,
-    theme: row.theme ?? DEFAULT_USER_SETTINGS.theme,
-    layoutDensity: row.layout_density ?? DEFAULT_USER_SETTINGS.layoutDensity,
-    glowBloom: row.glow_bloom !== undefined ? Boolean(row.glow_bloom) : DEFAULT_USER_SETTINGS.glowBloom,
+    username: typeof safeRow.username === 'string' ? safeRow.username : DEFAULT_USER_SETTINGS.username,
+    avatar: typeof safeRow.avatar === 'string' ? safeRow.avatar : DEFAULT_USER_SETTINGS.avatar,
+    title: typeof safeRow.title === 'string' ? safeRow.title : DEFAULT_USER_SETTINGS.title,
+    theme: coerceEnum(
+      safeRow.theme ?? DEFAULT_USER_SETTINGS.theme,
+      SETTINGS_THEME_VALUES,
+      DEFAULT_USER_SETTINGS.theme,
+      'user_settings',
+      'theme'
+    ),
+    layoutDensity: coerceEnum(
+      safeRow.layout_density ?? DEFAULT_USER_SETTINGS.layoutDensity,
+      SETTINGS_DENSITY_VALUES,
+      DEFAULT_USER_SETTINGS.layoutDensity,
+      'user_settings',
+      'layout_density'
+    ),
+    glowBloom: safeRow.glow_bloom !== undefined ? Boolean(safeRow.glow_bloom) : DEFAULT_USER_SETTINGS.glowBloom,
     showConstellations:
-      row.show_constellations !== undefined
-        ? Boolean(row.show_constellations)
+      safeRow.show_constellations !== undefined
+        ? Boolean(safeRow.show_constellations)
         : DEFAULT_USER_SETTINGS.showConstellations,
-    activePairs: Array.isArray(row.active_pairs)
-      ? row.active_pairs
-      : Array.isArray(row.custom_pairs)
-        ? row.custom_pairs
+    activePairs: Array.isArray(safeRow.active_pairs)
+      ? sanitizeStringArray(safeRow.active_pairs, DEFAULT_USER_SETTINGS.activePairs, 'user_settings', 'active_pairs')
+      : Array.isArray(safeRow.custom_pairs)
+        ? sanitizeStringArray(safeRow.custom_pairs, DEFAULT_USER_SETTINGS.activePairs, 'user_settings', 'custom_pairs')
         : DEFAULT_USER_SETTINGS.activePairs,
-    sessionName: row.session_name ?? DEFAULT_USER_SETTINGS.sessionName,
-    sessionStartUTC: row.session_start_utc ?? DEFAULT_USER_SETTINGS.sessionStartUTC,
-    sessionEndUTC: row.session_end_utc ?? DEFAULT_USER_SETTINGS.sessionEndUTC,
+    sessionName: typeof safeRow.session_name === 'string' ? safeRow.session_name : DEFAULT_USER_SETTINGS.sessionName,
+    sessionStartUTC:
+      typeof safeRow.session_start_utc === 'string' ? safeRow.session_start_utc : DEFAULT_USER_SETTINGS.sessionStartUTC,
+    sessionEndUTC:
+      typeof safeRow.session_end_utc === 'string' ? safeRow.session_end_utc : DEFAULT_USER_SETTINGS.sessionEndUTC,
     enableNYSession:
-      row.enable_ny_session !== undefined ? Boolean(row.enable_ny_session) : DEFAULT_USER_SETTINGS.enableNYSession,
-    nySessionStartUTC: row.ny_session_start_utc ?? DEFAULT_USER_SETTINGS.nySessionStartUTC,
-    nySessionEndUTC: row.ny_session_end_utc ?? DEFAULT_USER_SETTINGS.nySessionEndUTC,
-    defaultRiskPercent: Number(row.default_risk_percent ?? DEFAULT_USER_SETTINGS.defaultRiskPercent),
-    maxDailyLosses: Number(row.max_daily_losses ?? DEFAULT_USER_SETTINGS.maxDailyLosses),
-    maxDailyTrades: Number(row.max_daily_trades ?? DEFAULT_USER_SETTINGS.maxDailyTrades),
-    minConfluenceRequired: Number(row.min_confluence_required ?? DEFAULT_USER_SETTINGS.minConfluenceRequired),
-    primaryTimeframe: row.primary_timeframe ?? DEFAULT_USER_SETTINGS.primaryTimeframe,
-    timezone: row.timezone ?? 'UTC',
-    rolloverHourUTC: row.rollover_hour_utc !== undefined && row.rollover_hour_utc !== null ? Number(row.rollover_hour_utc) : 0,
+      safeRow.enable_ny_session !== undefined ? Boolean(safeRow.enable_ny_session) : DEFAULT_USER_SETTINGS.enableNYSession,
+    nySessionStartUTC:
+      typeof safeRow.ny_session_start_utc === 'string'
+        ? safeRow.ny_session_start_utc
+        : DEFAULT_USER_SETTINGS.nySessionStartUTC,
+    nySessionEndUTC:
+      typeof safeRow.ny_session_end_utc === 'string'
+        ? safeRow.ny_session_end_utc
+        : DEFAULT_USER_SETTINGS.nySessionEndUTC,
+    defaultRiskPercent: coerceFiniteNumber(
+      safeRow.default_risk_percent ?? DEFAULT_USER_SETTINGS.defaultRiskPercent,
+      DEFAULT_USER_SETTINGS.defaultRiskPercent,
+      'user_settings',
+      'default_risk_percent'
+    ),
+    maxDailyLosses: coerceFiniteNumber(
+      safeRow.max_daily_losses ?? DEFAULT_USER_SETTINGS.maxDailyLosses,
+      DEFAULT_USER_SETTINGS.maxDailyLosses,
+      'user_settings',
+      'max_daily_losses'
+    ),
+    maxDailyTrades: coerceFiniteNumber(
+      safeRow.max_daily_trades ?? DEFAULT_USER_SETTINGS.maxDailyTrades,
+      DEFAULT_USER_SETTINGS.maxDailyTrades,
+      'user_settings',
+      'max_daily_trades'
+    ),
+    minConfluenceRequired: coerceFiniteNumber(
+      safeRow.min_confluence_required ?? DEFAULT_USER_SETTINGS.minConfluenceRequired,
+      DEFAULT_USER_SETTINGS.minConfluenceRequired,
+      'user_settings',
+      'min_confluence_required'
+    ),
+    primaryTimeframe: coerceEnum(
+      safeRow.primary_timeframe ?? DEFAULT_USER_SETTINGS.primaryTimeframe,
+      SETTINGS_TIMEFRAME_VALUES,
+      DEFAULT_USER_SETTINGS.primaryTimeframe,
+      'user_settings',
+      'primary_timeframe'
+    ),
+    timezone: typeof safeRow.timezone === 'string' ? safeRow.timezone : 'UTC',
+    rolloverHourUTC:
+      safeRow.rollover_hour_utc !== undefined && safeRow.rollover_hour_utc !== null
+        ? coerceFiniteNumber(safeRow.rollover_hour_utc, 0, 'user_settings', 'rollover_hour_utc')
+        : 0,
     aiConfig,
     ...(prefsMeta.marketDataConfig && typeof prefsMeta.marketDataConfig === 'object'
       ? {
@@ -442,6 +564,7 @@ export function dbRecordToSettings(row: any): UserSettings {
     ...(prefsMeta.notificationPreferences && typeof prefsMeta.notificationPreferences === 'object'
       ? { notificationPreferences: prefsMeta.notificationPreferences }
       : {}),
+    ...(sanitizedWidgets ? { widgetPreferences: sanitizedWidgets } : {}),
     ...(typeof prefsMeta.onboardingCompletedVersion === 'number'
       ? { onboardingCompletedVersion: prefsMeta.onboardingCompletedVersion }
       : {}),
@@ -473,25 +596,35 @@ export function backtestRunToDbRecord(run: BacktestRunRecord, userId: string) {
 }
 
 export function dbRecordToBacktestRun(row: any): BacktestRunRecord {
+  const safeRow = row && typeof row === 'object' ? row : {};
   return {
-    id: String(row.id),
-    hash: row.hash,
-    strategyId: row.strategy_id,
-    strategyName: row.strategy_name,
-    symbols: Array.isArray(row.symbols) ? row.symbols : [],
-    dateRange: row.date_range,
-    timeframe: row.timeframe,
-    sizingModel: row.sizing_model,
-    sizingValue: Number(row.sizing_value),
-    costs: row.costs,
-    metrics: row.metrics || {},
-    tradesCount: Number(row.trades_count ?? 0),
-    trades: Array.isArray(row.trades) ? row.trades : [],
-    sameBarAmbiguityCount: Number(row.same_bar_ambiguity_count ?? 0),
-    ...(row.coverage_override ? { coverageOverride: row.coverage_override } : {}),
-    ...(row.news_filter ? { newsFilter: row.news_filter } : {}),
-    createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+    id: String(safeRow.id ?? ''),
+    hash: safeRow.hash || '',
+    strategyId: safeRow.strategy_id || '',
+    strategyName: safeRow.strategy_name || 'Strategy',
+    symbols: coerceArray(safeRow.symbols, 'backtest_runs', 'symbols'),
+    dateRange: safeRow.date_range,
+    timeframe: safeRow.timeframe || '15m',
+    sizingModel: safeRow.sizing_model || 'risk_percent',
+    sizingValue: coerceFiniteNumber(safeRow.sizing_value, 1, 'backtest_runs', 'sizing_value'),
+    costs: safeRow.costs,
+    metrics: coerceRecord(safeRow.metrics, 'backtest_runs', 'metrics') as BacktestRunRecord['metrics'],
+    tradesCount: coerceFiniteNumber(safeRow.trades_count ?? 0, 0, 'backtest_runs', 'trades_count'),
+    trades: coerceArray(safeRow.trades, 'backtest_runs', 'trades'),
+    sameBarAmbiguityCount: coerceFiniteNumber(
+      safeRow.same_bar_ambiguity_count ?? 0,
+      0,
+      'backtest_runs',
+      'same_bar_ambiguity_count'
+    ),
+    ...(safeRow.coverage_override ? { coverageOverride: safeRow.coverage_override } : {}),
+    ...(safeRow.news_filter ? { newsFilter: safeRow.news_filter } : {}),
+    createdAt: coerceTimestampMs(safeRow.created_at, Date.now(), 'backtest_runs', 'created_at'),
   };
+}
+
+export function decodeCloudBacktestRunsBatch(rows: unknown): BacktestRunRecord[] {
+  return decodeSafeBatch(rows, 'backtest_runs', dbRecordToBacktestRun, DbBacktestRunBaseSchema);
 }
 
 /**
