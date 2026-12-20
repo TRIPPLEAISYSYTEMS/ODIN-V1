@@ -21,22 +21,23 @@ import { formatPriceByPair } from './lib/tradeTracker';
 import { formatSessionWindowInTimezone, NAIROBI_TIMEZONE } from './lib/tradingDay';
 import type { LegalDocTab } from './components/LegalDocumentView';
 import { QuickCommandModal } from './components/QuickCommandModal';
+import { retryLazyImport } from './lib/chunkRecovery';
 
-// Route-level code splitting
-const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
-const ChartsView = lazy(() => import('./components/ChartsView').then((m) => ({ default: m.ChartsView })));
-const MarketScreenerView = lazy(() => import('./components/MarketScreenerView').then((m) => ({ default: m.MarketScreenerView })));
-const ScoutAgentView = lazy(() => import('./components/ScoutAgentView').then((m) => ({ default: m.ScoutAgentView })));
-const AnalyticsView = lazy(() => import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView })));
-const JournalView = lazy(() => import('./components/JournalView').then((m) => ({ default: m.JournalView })));
-const BacktestingView = lazy(() => import('./components/BacktestingView').then((m) => ({ default: m.BacktestingView })));
-const RiskRulesHub = lazy(() => import('./components/RiskRulesHub').then((m) => ({ default: m.RiskRulesHub })));
-const NewsAndAiFeedView = lazy(() => import('./components/NewsAndAiFeedView').then((m) => ({ default: m.NewsAndAiFeedView })));
-const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
-const LoginPageView = lazy(() => import('./components/LoginPageView').then((m) => ({ default: m.LoginPageView })));
-const LegalDocumentView = lazy(() => import('./components/LegalDocumentView').then((m) => ({ default: m.LegalDocumentView })));
-const WidgetStandaloneView = lazy(() =>
-  import('./components/WidgetStandaloneView').then((m) => ({ default: m.WidgetStandaloneView }))
+// Route-level code splitting with stale-chunk auto-recovery across deploys
+const DashboardView = lazy(retryLazyImport(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))));
+const ChartsView = lazy(retryLazyImport(() => import('./components/ChartsView').then((m) => ({ default: m.ChartsView }))));
+const MarketScreenerView = lazy(retryLazyImport(() => import('./components/MarketScreenerView').then((m) => ({ default: m.MarketScreenerView }))));
+const ScoutAgentView = lazy(retryLazyImport(() => import('./components/ScoutAgentView').then((m) => ({ default: m.ScoutAgentView }))));
+const AnalyticsView = lazy(retryLazyImport(() => import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView }))));
+const JournalView = lazy(retryLazyImport(() => import('./components/JournalView').then((m) => ({ default: m.JournalView }))));
+const BacktestingView = lazy(retryLazyImport(() => import('./components/BacktestingView').then((m) => ({ default: m.BacktestingView }))));
+const RiskRulesHub = lazy(retryLazyImport(() => import('./components/RiskRulesHub').then((m) => ({ default: m.RiskRulesHub }))));
+const NewsAndAiFeedView = lazy(retryLazyImport(() => import('./components/NewsAndAiFeedView').then((m) => ({ default: m.NewsAndAiFeedView }))));
+const SettingsView = lazy(retryLazyImport(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))));
+const LoginPageView = lazy(retryLazyImport(() => import('./components/LoginPageView').then((m) => ({ default: m.LoginPageView }))));
+const LegalDocumentView = lazy(retryLazyImport(() => import('./components/LegalDocumentView').then((m) => ({ default: m.LegalDocumentView }))));
+const WidgetStandaloneView = lazy(
+  retryLazyImport(() => import('./components/WidgetStandaloneView').then((m) => ({ default: m.WidgetStandaloneView })))
 );
 
 const LEGAL_TABS: readonly LegalDocTab[] = ['privacy', 'terms', 'refund', 'cookies', 'legal', 'unsubscribe'];
