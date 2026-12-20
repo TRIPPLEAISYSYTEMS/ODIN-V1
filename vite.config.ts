@@ -157,6 +157,7 @@ export default defineConfig(({ command, mode }) => {
           skipWaiting: true,
           importScripts: [`${base}sw-widgets.js`],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
+          globIgnores: ['**/assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallbackDenylist: [/\/api\//, /\/auth-callback\.html/],
           runtimeCaching: [

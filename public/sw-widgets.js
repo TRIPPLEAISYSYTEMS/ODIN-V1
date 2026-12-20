@@ -23,7 +23,8 @@ async function renderOdinWidgetByTag(tag) {
 
     let templateText = '';
     try {
-      const tplRes = await fetch('/widgets/odin-card-template.json');
+      const tplUrl = new URL('widgets/odin-card-template.json', self.registration.scope).href;
+      const tplRes = await fetch(tplUrl);
       if (tplRes.ok) templateText = await tplRes.text();
     } catch {}
 
@@ -64,7 +65,10 @@ self.addEventListener('widgetclick', (event) => {
     event.waitUntil(renderOdinWidgetByTag(ODIN_WIDGET_TAG));
     return;
   }
-  const targetUrl = action === 'quick_log' ? '/?action=new-trade' : '/?mode=widget';
+  const targetUrl = new URL(
+    action === 'quick_log' ? '?action=new-trade' : '?mode=widget',
+    self.registration.scope
+  ).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

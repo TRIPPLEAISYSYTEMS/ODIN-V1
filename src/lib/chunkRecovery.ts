@@ -37,13 +37,29 @@ export function clearChunkReloadGuard(): void {
   }
 }
 
-async function refreshServiceWorkers(): Promise<void> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-  try {
-    const regs = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
-  } catch {
-    // Non-fatal
+async function refreshServiceWorkers(clearPrecache = false): Promise<void> {
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
+      if (clearPrecache) {
+        await Promise.all(regs.map((r) => r.unregister().catch(() => undefined)));
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+  if (clearPrecache && typeof caches !== 'undefined') {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((k) => k.startsWith('workbox-precache') || k.startsWith('workbox-runtime'))
+          .map((k) => caches.delete(k).catch(() => false))
+      );
+    } catch {
+      // Non-fatal
+    }
   }
 }
 
@@ -76,7 +92,7 @@ export function triggerChunkReloadOnce(options?: {
     clearChunkReloadGuard();
   }
 
-  void refreshServiceWorkers().finally(() => {
+  void refreshServiceWorkers(force).finally(() => {
     doReload();
   });
   return true;
