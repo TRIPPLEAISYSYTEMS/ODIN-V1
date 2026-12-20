@@ -136,6 +136,10 @@ import {
   resolveBackendApiUrl,
 } from '../lib/marketData/clientMarketRouter';
 import {
+  notifyFailoverFromResponse,
+  subscribeKeyFailover,
+} from '../lib/keyFailover';
+import {
   getLocalSecrets,
   setLocalSecretsInMemory,
   saveLocalSecrets,
@@ -769,6 +773,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       memAfter.aiApiKeysByProvider !== undefined
         ? memAfter.aiApiKeysByProvider[activeAiProv] || ''
         : memAfter.aiApiKey || '';
+    const resolvedInitialAiBackupKey =
+      memAfter.aiBackupApiKeysByProvider !== undefined
+        ? memAfter.aiBackupApiKeysByProvider[activeAiProv] || ''
+        : memAfter.aiBackupApiKey || '';
     const activeMarketProv = String(sanitizedSettings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
     const resolvedInitialMarketKey =
       activeMarketProv === 'NONE'
@@ -776,17 +784,25 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         : memAfter.marketApiKeysByProvider !== undefined
           ? memAfter.marketApiKeysByProvider[activeMarketProv] || ''
           : memAfter.marketApiKey || '';
+    const resolvedInitialMarketBackupKey =
+      activeMarketProv === 'NONE'
+        ? ''
+        : memAfter.marketBackupApiKeysByProvider !== undefined
+          ? memAfter.marketBackupApiKeysByProvider[activeMarketProv] || ''
+          : memAfter.marketBackupApiKey || '';
 
     return {
       ...sanitizedSettings,
       aiConfig: {
         ...sanitizedSettings.aiConfig,
         apiKey: resolvedInitialAiKey,
+        backupApiKey: resolvedInitialAiBackupKey,
       },
       marketDataConfig: sanitizedSettings.marketDataConfig
         ? {
             ...sanitizedSettings.marketDataConfig,
             apiKey: resolvedInitialMarketKey,
+            backupApiKey: resolvedInitialMarketBackupKey,
           }
         : DEFAULT_USER_SETTINGS.marketDataConfig,
       calendarConfig: sanitizedSettings.calendarConfig
@@ -1718,6 +1734,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       bundle.aiApiKeysByProvider !== undefined
         ? bundle.aiApiKeysByProvider[aiProv] || ''
         : bundle.aiApiKey || '';
+    const resolvedAiBackupKey =
+      bundle.aiBackupApiKeysByProvider !== undefined
+        ? bundle.aiBackupApiKeysByProvider[aiProv] || ''
+        : bundle.aiBackupApiKey || '';
 
     const marketProv = String(baseSettings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
     const resolvedMarketKey =
@@ -1726,17 +1746,25 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         : bundle.marketApiKeysByProvider !== undefined
           ? bundle.marketApiKeysByProvider[marketProv] || ''
           : bundle.marketApiKey || '';
+    const resolvedMarketBackupKey =
+      marketProv === 'NONE'
+        ? ''
+        : bundle.marketBackupApiKeysByProvider !== undefined
+          ? bundle.marketBackupApiKeysByProvider[marketProv] || ''
+          : bundle.marketBackupApiKey || '';
 
     return {
       ...baseSettings,
       aiConfig: {
         ...baseSettings.aiConfig,
         apiKey: baseSettings.aiConfig.apiKey || resolvedAiKey,
+        backupApiKey: baseSettings.aiConfig.backupApiKey || resolvedAiBackupKey,
       },
       marketDataConfig: baseSettings.marketDataConfig
         ? {
             ...baseSettings.marketDataConfig,
             apiKey: baseSettings.marketDataConfig.apiKey || resolvedMarketKey,
+            backupApiKey: baseSettings.marketDataConfig.backupApiKey || resolvedMarketBackupKey,
           }
         : DEFAULT_USER_SETTINGS.marketDataConfig,
       calendarConfig: baseSettings.calendarConfig
@@ -1903,6 +1931,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         const resolvedAiKey = explicitKey || nextAiMap[nextAiProv] || '';
         memPatch.aiApiKey = resolvedAiKey;
         memPatch.aiApiKeysByProvider = nextAiMap;
+
+        const nextAiBackupMap = { ...(curLocal.aiBackupApiKeysByProvider || {}) };
+        const explicitBackupKey =
+          typeof updates.aiConfig.backupApiKey === 'string' ? updates.aiConfig.backupApiKey.trim() : '';
+        if (explicitBackupKey) {
+          nextAiBackupMap[nextAiProv] = explicitBackupKey;
+        }
+        const resolvedAiBackupKey = explicitBackupKey || nextAiBackupMap[nextAiProv] || '';
+        memPatch.aiBackupApiKey = resolvedAiBackupKey;
+        memPatch.aiBackupApiKeysByProvider = nextAiBackupMap;
       }
 
       if (updates.marketDataConfig !== undefined) {
@@ -1923,6 +1961,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           nextMarketProv === 'NONE' ? '' : explicitMarketKey || nextMarketMap[nextMarketProv] || '';
         memPatch.marketApiKey = resolvedMarketKey;
         memPatch.marketApiKeysByProvider = nextMarketMap;
+
+        const nextMarketBackupMap = { ...(curLocal.marketBackupApiKeysByProvider || {}) };
+        const explicitMarketBackupKey =
+          typeof updates.marketDataConfig.backupApiKey === 'string'
+            ? updates.marketDataConfig.backupApiKey.trim()
+            : '';
+        if (explicitMarketBackupKey && nextMarketProv !== 'NONE') {
+          nextMarketBackupMap[nextMarketProv] = explicitMarketBackupKey;
+        }
+        const resolvedMarketBackupKey =
+          nextMarketProv === 'NONE'
+            ? ''
+            : explicitMarketBackupKey || nextMarketBackupMap[nextMarketProv] || '';
+        memPatch.marketBackupApiKey = resolvedMarketBackupKey;
+        memPatch.marketBackupApiKeysByProvider = nextMarketBackupMap;
       }
 
       if (updates.calendarConfig !== undefined) {
@@ -1942,7 +1995,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         nextMem.aiApiKeysByProvider !== undefined
           ? nextMem.aiApiKeysByProvider[activeAiProv] || ''
           : nextMem.aiApiKey || '';
-      merged.aiConfig = { ...merged.aiConfig, apiKey: activeAiKey };
+      const activeAiBackupKey =
+        nextMem.aiBackupApiKeysByProvider !== undefined
+          ? nextMem.aiBackupApiKeysByProvider[activeAiProv] || ''
+          : nextMem.aiBackupApiKey || '';
+      merged.aiConfig = { ...merged.aiConfig, apiKey: activeAiKey, backupApiKey: activeAiBackupKey };
 
       if (merged.marketDataConfig) {
         const activeMProv = String(merged.marketDataConfig.provider || 'NONE').trim().toUpperCase();
@@ -1952,7 +2009,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             : nextMem.marketApiKeysByProvider !== undefined
               ? nextMem.marketApiKeysByProvider[activeMProv] || ''
               : nextMem.marketApiKey || '';
-        merged.marketDataConfig = { ...merged.marketDataConfig, apiKey: activeMKey };
+        const activeMBackupKey =
+          activeMProv === 'NONE'
+            ? ''
+            : nextMem.marketBackupApiKeysByProvider !== undefined
+              ? nextMem.marketBackupApiKeysByProvider[activeMProv] || ''
+              : nextMem.marketBackupApiKey || '';
+        merged.marketDataConfig = {
+          ...merged.marketDataConfig,
+          apiKey: activeMKey,
+          backupApiKey: activeMBackupKey,
+        };
       }
       if (merged.calendarConfig) merged.calendarConfig = { ...merged.calendarConfig, apiKey: nextMem.calendarApiKey || '' };
       if (merged.webhookConfig) merged.webhookConfig = { ...merged.webhookConfig, secretToken: nextMem.webhookSecretToken || '' };
@@ -2271,14 +2338,24 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (nextKey) {
         existingMap[nextProvider] = nextKey;
       }
+      const existingBackupMap = { ...(curSecrets.aiBackupApiKeysByProvider || {}) };
+      if (payload.clearBackupKey) {
+        delete existingBackupMap[nextProvider];
+      } else if (typeof payload.backupApiKey === 'string' && payload.backupApiKey.trim()) {
+        existingBackupMap[nextProvider] = payload.backupApiKey.trim();
+      }
+      const nextBackupKey = existingBackupMap[nextProvider] || '';
       const nextMem = setLocalSecretsInMemory({
         aiApiKey: nextKey,
         aiApiKeysByProvider: existingMap,
+        aiBackupApiKey: nextBackupKey,
+        aiBackupApiKeysByProvider: existingBackupMap,
       });
       updateSettings({
         aiConfig: {
           provider: (payload.provider || settingsRef.current.aiConfig.provider) as any,
           apiKey: nextKey,
+          backupApiKey: nextBackupKey,
           model: payload.model ?? settingsRef.current.aiConfig.model,
           baseUrl: payload.baseUrl ?? '',
         },
@@ -2309,14 +2386,26 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (nextKey && nextProvNorm !== 'NONE') {
         existingMap[nextProvNorm] = nextKey;
       }
+      const existingBackupMap = { ...(curSecrets.marketBackupApiKeysByProvider || {}) };
+      if (nextProvNorm !== 'NONE') {
+        if (payload.clearBackupKey) {
+          delete existingBackupMap[nextProvNorm];
+        } else if (typeof payload.backupApiKey === 'string' && payload.backupApiKey.trim()) {
+          existingBackupMap[nextProvNorm] = payload.backupApiKey.trim();
+        }
+      }
+      const nextBackupKey = nextProvNorm === 'NONE' ? '' : existingBackupMap[nextProvNorm] || '';
       const nextMem = setLocalSecretsInMemory({
         marketApiKey: nextKey,
         marketApiKeysByProvider: existingMap,
+        marketBackupApiKey: nextBackupKey,
+        marketBackupApiKeysByProvider: existingBackupMap,
       });
       updateSettings({
         marketDataConfig: {
           provider: nextProvider,
           apiKey: nextKey,
+          backupApiKey: nextBackupKey,
           oandaAccountId: payload.accountId || '',
           oandaEnv: payload.oandaEnvironment === 'live' ? 'live' : 'practice',
         },
@@ -2430,12 +2519,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       return next;
     });
     if (kind === 'ai') {
-      setLocalSecretsInMemory({ aiApiKey: '', aiApiKeysByProvider: {} });
-      updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
+      setLocalSecretsInMemory({ aiApiKey: '', aiApiKeysByProvider: {}, aiBackupApiKey: '', aiBackupApiKeysByProvider: {} });
+      updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '', backupApiKey: '' } });
     }
     if (kind === 'marketdata') {
-      setLocalSecretsInMemory({ marketApiKey: '', marketApiKeysByProvider: {} });
-      updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
+      setLocalSecretsInMemory({ marketApiKey: '', marketApiKeysByProvider: {}, marketBackupApiKey: '', marketBackupApiKeysByProvider: {} });
+      updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '', backupApiKey: '' } });
     }
     if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
     if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
@@ -2571,6 +2660,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           headers,
           body: JSON.stringify({ userMessage: 'ODIN connection test ping' }),
         });
+        notifyFailoverFromResponse(res, 'AI', effSettings.aiConfig?.provider || 'AI', '/api/ai/chat');
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.reply) {
           return recordLocalResult(
@@ -2747,6 +2837,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       local.aiApiKeysByProvider !== undefined
         ? s.aiConfig?.apiKey || local.aiApiKeysByProvider[aiProvNorm]
         : s.aiConfig?.apiKey || local.aiApiKey;
+    const activeAiBackupSecret =
+      local.aiBackupApiKeysByProvider !== undefined
+        ? s.aiConfig?.backupApiKey || local.aiBackupApiKeysByProvider[aiProvNorm]
+        : s.aiConfig?.backupApiKey || local.aiBackupApiKey;
     const marketProvNorm = String(s.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
     const activeMarketSecret =
       marketProvNorm === 'NONE'
@@ -2754,6 +2848,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         : local.marketApiKeysByProvider !== undefined
           ? s.marketDataConfig?.apiKey || local.marketApiKeysByProvider[marketProvNorm]
           : s.marketDataConfig?.apiKey || local.marketApiKey;
+    const activeMarketBackupSecret =
+      marketProvNorm === 'NONE'
+        ? ''
+        : local.marketBackupApiKeysByProvider !== undefined
+          ? s.marketDataConfig?.backupApiKey || local.marketBackupApiKeysByProvider[marketProvNorm]
+          : s.marketDataConfig?.backupApiKey || local.marketBackupApiKey;
 
     return {
       ai: buildLocal('ai', activeAiSecret, {
@@ -2761,12 +2861,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         model: s.aiConfig?.model || '',
         baseUrl: s.aiConfig?.baseUrl || '',
         providerKeysLast4: buildLast4Map(local.aiApiKeysByProvider, aiProvNorm, activeAiSecret),
+        backupProviderKeysLast4: buildLast4Map(local.aiBackupApiKeysByProvider, aiProvNorm, activeAiBackupSecret),
       }),
       marketdata: buildLocal('marketdata', activeMarketSecret, {
         provider: s.marketDataConfig?.provider || 'NONE',
         accountId: s.marketDataConfig?.oandaAccountId || '',
         oandaEnvironment: s.marketDataConfig?.oandaEnv || 'practice',
         providerKeysLast4: buildLast4Map(local.marketApiKeysByProvider, marketProvNorm, activeMarketSecret),
+        backupProviderKeysLast4: buildLast4Map(local.marketBackupApiKeysByProvider, marketProvNorm, activeMarketBackupSecret),
       }),
       calendar: buildLocal('calendar', s.calendarConfig?.apiKey || local.calendarApiKey, {
         provider: s.calendarConfig?.providerName || '',
@@ -3056,6 +3158,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             memSecrets.aiApiKeysByProvider !== undefined
               ? memSecrets.aiApiKeysByProvider[decodedAiProv] || ''
               : memSecrets.aiApiKey || '';
+          const resolvedCloudAiBackupKey =
+            memSecrets.aiBackupApiKeysByProvider !== undefined
+              ? memSecrets.aiBackupApiKeysByProvider[decodedAiProv] || ''
+              : memSecrets.aiBackupApiKey || '';
           const decodedMarketProv = String(restoredSanitized.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
           const resolvedCloudMarketKey =
             decodedMarketProv === 'NONE'
@@ -3063,14 +3169,30 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
               : memSecrets.marketApiKeysByProvider !== undefined
                 ? memSecrets.marketApiKeysByProvider[decodedMarketProv] || ''
                 : memSecrets.marketApiKey || '';
+          const resolvedCloudMarketBackupKey =
+            decodedMarketProv === 'NONE'
+              ? ''
+              : memSecrets.marketBackupApiKeysByProvider !== undefined
+                ? memSecrets.marketBackupApiKeysByProvider[decodedMarketProv] || ''
+                : memSecrets.marketBackupApiKey || '';
 
           const hydratedWithMemSecrets: UserSettings =
             !serverVaultAvailableRef.current
               ? {
                   ...restoredSanitized,
-                  aiConfig: { ...restoredSanitized.aiConfig, apiKey: resolvedCloudAiKey },
+                  aiConfig: {
+                    ...restoredSanitized.aiConfig,
+                    apiKey: resolvedCloudAiKey,
+                    backupApiKey: resolvedCloudAiBackupKey,
+                  },
                   ...(restoredSanitized.marketDataConfig
-                    ? { marketDataConfig: { ...restoredSanitized.marketDataConfig, apiKey: resolvedCloudMarketKey } }
+                    ? {
+                        marketDataConfig: {
+                          ...restoredSanitized.marketDataConfig,
+                          apiKey: resolvedCloudMarketKey,
+                          backupApiKey: resolvedCloudMarketBackupKey,
+                        },
+                      }
                     : {}),
                   ...(restoredSanitized.calendarConfig
                     ? { calendarConfig: { ...restoredSanitized.calendarConfig, apiKey: memSecrets.calendarApiKey || '' } }
@@ -3383,9 +3505,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
               ...(loadedVault.secrets.aiApiKeysByProvider || {}),
               ...(getLocalSecrets().aiApiKeysByProvider || {}),
             },
+            aiBackupApiKeysByProvider: {
+              ...(loadedVault.secrets.aiBackupApiKeysByProvider || {}),
+              ...(getLocalSecrets().aiBackupApiKeysByProvider || {}),
+            },
             marketApiKeysByProvider: {
               ...(loadedVault.secrets.marketApiKeysByProvider || {}),
               ...(getLocalSecrets().marketApiKeysByProvider || {}),
+            },
+            marketBackupApiKeysByProvider: {
+              ...(loadedVault.secrets.marketBackupApiKeysByProvider || {}),
+              ...(getLocalSecrets().marketBackupApiKeysByProvider || {}),
             },
           });
           setLocalVaultRev((r) => r + 1);
@@ -4649,6 +4779,25 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     },
     []
   );
+
+  // Listen for automatic primary -> backup API key failovers and print in Notification Center
+  useEffect(() => {
+    return subscribeKeyFailover((event) => {
+      const kindLabel = event.kind === 'MARKET' ? 'Market Data' : 'AI Provider';
+      const bucket = Math.floor(event.timestamp / (15 * 60_000));
+      pushNotification({
+        category: 'SYSTEM',
+        severity: 'warning',
+        title: `${kindLabel} Switched to Backup Key`,
+        message: `${event.provider} hit a rate or quota limit (${event.reason}). Automatically switched to your backup API key.`,
+        dedupeKey: `key-failover:${event.kind}:${event.provider}:${bucket}`,
+        actionLabel: 'Manage Keys',
+        actionTab: 'settings',
+        actionSettingsSection: 'integrations',
+        force: true,
+      });
+    });
+  }, [pushNotification]);
 
   const markNotificationRead = useCallback((id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));

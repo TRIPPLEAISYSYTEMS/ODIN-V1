@@ -123,11 +123,14 @@ export interface ScoutSwingAnchor {
   timestamp: number;
 }
 
+export type ScoutFibZone = 'DISCOUNT' | 'EQUILIBRIUM' | 'PREMIUM';
+
 export interface ScoutFibLevel {
   ratio: number;
   label: string;
   price: number;
   isGoldenZone?: boolean;
+  zone?: ScoutFibZone;
 }
 
 export interface ScoutAlert {
@@ -163,6 +166,17 @@ export interface ScoutAlert {
   overlays: ScoutChartOverlay[];
 }
 
+export type ScoutOverlayCategory =
+  | 'BOS'
+  | 'MSS'
+  | 'OB'
+  | 'FVG'
+  | 'IFVG'
+  | 'SUPPLY_DEMAND'
+  | 'LIQUIDITY'
+  | 'PLAN'
+  | 'SWING';
+
 export type ScoutChartOverlay =
   | {
       kind: 'zone';
@@ -174,6 +188,7 @@ export type ScoutChartOverlay =
       startTs: number;
       endTs: number;
       status?: ZoneFreshnessStatus;
+      category?: ScoutOverlayCategory;
     }
   | {
       kind: 'line';
@@ -184,6 +199,7 @@ export type ScoutChartOverlay =
       startTs?: number;
       endTs?: number;
       dashed?: boolean;
+      category?: ScoutOverlayCategory;
     }
   | {
       kind: 'marker';
@@ -193,6 +209,7 @@ export type ScoutChartOverlay =
       price: number;
       timestamp: number;
       position: 'above' | 'below';
+      category?: ScoutOverlayCategory;
     }
   | {
       kind: 'fib';
@@ -217,6 +234,12 @@ export interface ScoutChartFocus {
   fibLevels?: ScoutFibLevel[];
   overlays: ScoutChartOverlay[];
   createdAt: number;
+  source?: 'SCOUT' | 'BACKTEST';
+  tradeId?: string;
+  entryTime?: number;
+  exitTime?: number;
+  exitPrice?: number;
+  entryZone?: ScoutFibZone;
 }
 
 export type ScoutCooldownMap = Record<string, number>;

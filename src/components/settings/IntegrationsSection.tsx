@@ -160,17 +160,21 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [aiModel, setAiModel] = useState<string>(settings.aiConfig?.model || DEFAULT_AI_MODELS.GEMINI);
   const [aiBaseUrl, setAiBaseUrl] = useState<string>(settings.aiConfig?.baseUrl || '');
   const [aiKeyDraft, setAiKeyDraft] = useState<string>('');
+  const [aiBackupKeyDraft, setAiBackupKeyDraft] = useState<string>('');
   const [showAiKey, setShowAiKey] = useState(false);
+  const [showAiBackupKey, setShowAiBackupKey] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [isSavingAi, setIsSavingAi] = useState(false);
   const aiInputRef = useRef<HTMLInputElement | null>(null);
+  const aiBackupInputRef = useRef<HTMLInputElement | null>(null);
 
   // 2. Market Data state
   const [marketProvider, setMarketProvider] = useState<MarketDataProviderId>(
     settings.marketDataConfig?.provider || 'NONE'
   );
   const [marketKeyDraft, setMarketKeyDraft] = useState<string>('');
+  const [marketBackupKeyDraft, setMarketBackupKeyDraft] = useState<string>('');
   const [oandaAccountId, setOandaAccountId] = useState<string>(
     settings.marketDataConfig?.oandaAccountId || ''
   );
@@ -178,10 +182,12 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     settings.marketDataConfig?.oandaEnv || 'practice'
   );
   const [showMarketKey, setShowMarketKey] = useState(false);
+  const [showMarketBackupKey, setShowMarketBackupKey] = useState(false);
   const [marketFeedback, setMarketFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isTestingMarket, setIsTestingMarket] = useState(false);
   const [isSavingMarket, setIsSavingMarket] = useState(false);
   const marketInputRef = useRef<HTMLInputElement | null>(null);
+  const marketBackupInputRef = useRef<HTMLInputElement | null>(null);
 
   // 3. Economic Calendar state
   const [calProviderName, setCalProviderName] = useState<string>(
@@ -272,7 +278,9 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
 
   const isDirty = Boolean(
     aiKeyDraft.trim() ||
+      aiBackupKeyDraft.trim() ||
       marketKeyDraft.trim() ||
+      marketBackupKeyDraft.trim() ||
       calKeyDraft.trim() ||
       webhookSecretDraft.trim() ||
       aiProvider !== (settings.aiConfig?.provider || 'GEMINI') ||
@@ -306,6 +314,20 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     [isCloudVaultMode, settings.aiConfig?.provider, settings.aiConfig?.apiKey]
   );
 
+  const getSavedAiBackupKeyForProvider = useCallback(
+    (prov: AiProvider): string => {
+      if (isCloudVaultMode) return '';
+      const local = getLocalSecrets();
+      const pNorm = String(prov || 'GEMINI').trim().toUpperCase();
+      if (local.aiBackupApiKeysByProvider !== undefined) {
+        return local.aiBackupApiKeysByProvider[pNorm] || '';
+      }
+      const ctxProv = String(settings.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+      return ctxProv === pNorm ? settings.aiConfig?.backupApiKey || local.aiBackupApiKey || '' : '';
+    },
+    [isCloudVaultMode, settings.aiConfig?.provider, settings.aiConfig?.backupApiKey]
+  );
+
   const getSavedMarketKeyForProvider = useCallback(
     (prov: MarketDataProviderId): string => {
       const pNorm = String(prov || 'NONE').trim().toUpperCase();
@@ -320,6 +342,20 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     [isCloudVaultMode, settings.marketDataConfig?.provider, settings.marketDataConfig?.apiKey]
   );
 
+  const getSavedMarketBackupKeyForProvider = useCallback(
+    (prov: MarketDataProviderId): string => {
+      const pNorm = String(prov || 'NONE').trim().toUpperCase();
+      if (isCloudVaultMode || pNorm === 'NONE') return '';
+      const local = getLocalSecrets();
+      if (local.marketBackupApiKeysByProvider !== undefined) {
+        return local.marketBackupApiKeysByProvider[pNorm] || '';
+      }
+      const ctxProv = String(settings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+      return ctxProv === pNorm ? settings.marketDataConfig?.backupApiKey || local.marketBackupApiKey || '' : '';
+    },
+    [isCloudVaultMode, settings.marketDataConfig?.provider, settings.marketDataConfig?.backupApiKey]
+  );
+
   // Allow outer SettingsPanel "Save & Apply Preferences" form submit to commit drafts safely
   const commitAllDraftsToContext = useCallback(() => {
     if (isCloudVaultMode) {
@@ -328,12 +364,14 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
         aiConfig: {
           provider: aiProvider,
           apiKey: '',
+          backupApiKey: '',
           model: aiModel.trim(),
           baseUrl: aiBaseUrl.trim(),
         },
         marketDataConfig: {
           provider: marketProvider,
           apiKey: '',
+          backupApiKey: '',
           oandaAccountId: oandaAccountId.trim(),
           oandaEnv,
         },
@@ -358,12 +396,14 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       aiConfig: {
         provider: aiProvider,
         apiKey: aiKeyDraft.trim() || getSavedAiKeyForProvider(aiProvider),
+        backupApiKey: aiBackupKeyDraft.trim() || getSavedAiBackupKeyForProvider(aiProvider),
         model: aiModel.trim(),
         baseUrl: aiBaseUrl.trim(),
       },
       marketDataConfig: {
         provider: marketProvider,
         apiKey: marketKeyDraft.trim() || getSavedMarketKeyForProvider(marketProvider),
+        backupApiKey: marketBackupKeyDraft.trim() || getSavedMarketBackupKeyForProvider(marketProvider),
         oandaAccountId: oandaAccountId.trim(),
         oandaEnv,
       },
@@ -382,20 +422,26 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       allowedAiHosts: allowedHosts,
     });
     setAiKeyDraft('');
+    setAiBackupKeyDraft('');
     setMarketKeyDraft('');
+    setMarketBackupKeyDraft('');
     setCalKeyDraft('');
     setWebhookSecretDraft('');
   }, [
     isCloudVaultMode,
     updateSettings,
     getSavedAiKeyForProvider,
+    getSavedAiBackupKeyForProvider,
     getSavedMarketKeyForProvider,
+    getSavedMarketBackupKeyForProvider,
     aiProvider,
     aiModel,
     aiBaseUrl,
     aiKeyDraft,
+    aiBackupKeyDraft,
     marketProvider,
     marketKeyDraft,
+    marketBackupKeyDraft,
     oandaAccountId,
     oandaEnv,
     calProviderName,
@@ -420,12 +466,14 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     aiConfig: {
       provider: aiProvider,
       apiKey: aiKeyDraft.trim() || getSavedAiKeyForProvider(aiProvider),
+      backupApiKey: aiBackupKeyDraft.trim() || getSavedAiBackupKeyForProvider(aiProvider),
       model: aiModel.trim(),
       baseUrl: aiBaseUrl.trim(),
     },
     marketDataConfig: {
       provider: marketProvider,
       apiKey: marketKeyDraft.trim() || getSavedMarketKeyForProvider(marketProvider),
+      backupApiKey: marketBackupKeyDraft.trim() || getSavedMarketBackupKeyForProvider(marketProvider),
       oandaAccountId: oandaAccountId.trim(),
       oandaEnv,
     },
@@ -482,12 +530,14 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     const res = await saveIntegrationSecret('ai', {
       provider: aiProvider,
       apiKey: aiKeyDraft.trim() || undefined,
+      backupApiKey: aiBackupKeyDraft.trim() || undefined,
       model: aiModel.trim(),
       baseUrl: aiBaseUrl.trim(),
     });
     setIsSavingAi(false);
     if (res.ok) {
       setAiKeyDraft('');
+      setAiBackupKeyDraft('');
       setAiFeedback({ ok: true, text: 'AI provider settings saved.' });
     } else {
       setAiFeedback({ ok: false, text: res.error || 'Failed to save AI settings.' });
@@ -509,12 +559,14 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     const res = await saveIntegrationSecret('marketdata', {
       provider: marketProvider,
       apiKey: marketKeyDraft.trim() || undefined,
+      backupApiKey: marketBackupKeyDraft.trim() || undefined,
       accountId: oandaAccountId.trim(),
       oandaEnvironment: oandaEnv,
     });
     setIsSavingMarket(false);
     if (res.ok) {
       setMarketKeyDraft('');
+      setMarketBackupKeyDraft('');
       setMarketFeedback({ ok: true, text: 'Market data configuration saved.' });
     } else {
       setMarketFeedback({ ok: false, text: res.error || 'Failed to save market data configuration.' });
@@ -666,7 +718,9 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const webhookMeta = secretsMetadata.webhook;
 
   const aiLocalMask = maskSecretValue(getSavedAiKeyForProvider(aiProvider));
+  const aiBackupLocalMask = maskSecretValue(getSavedAiBackupKeyForProvider(aiProvider));
   const marketLocalMask = maskSecretValue(getSavedMarketKeyForProvider(marketProvider));
+  const marketBackupLocalMask = maskSecretValue(getSavedMarketBackupKeyForProvider(marketProvider));
   const calLocalMask = maskSecretValue(settings.calendarConfig?.apiKey);
   const webhookLocalMask = maskSecretValue(settings.webhookConfig?.secretToken);
 
@@ -719,6 +773,19 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       lastTestStatus: matchesActive ? marketMetaRaw.lastTestStatus : null,
     };
   })();
+
+  const aiBackupLast4: string | null = isCloudVaultMode
+    ? aiMetaRaw?.meta?.backupProviderKeysLast4?.[selectedAiProviderNorm] || null
+    : aiBackupLocalMask.last4;
+  const aiBackupConfigured = isCloudVaultMode ? Boolean(aiBackupLast4) : aiBackupLocalMask.configured;
+
+  const marketBackupLast4: string | null = isCloudVaultMode
+    ? selectedMarketProviderNorm !== 'NONE'
+      ? marketMetaRaw?.meta?.backupProviderKeysLast4?.[selectedMarketProviderNorm] || null
+      : null
+    : marketBackupLocalMask.last4;
+  const marketBackupConfigured =
+    selectedMarketProviderNorm !== 'NONE' && (isCloudVaultMode ? Boolean(marketBackupLast4) : marketBackupLocalMask.configured);
 
   return (
     <div className="space-y-5">
@@ -976,6 +1043,81 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             </div>
           </div>
 
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label htmlFor="settings-ai-backup-apikey" className="text-xs font-medium text-slate-300">
+                  {aiProvider} Backup API Key (Auto-Failover)
+                </label>
+                {aiBackupConfigured && (
+                  <span className="text-[11px] font-mono text-emerald-300">
+                    {aiBackupLast4 ? `Configured ••••${aiBackupLast4}` : 'Configured'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiBackupKeyDraft('');
+                    aiBackupInputRef.current?.focus();
+                  }}
+                  className="text-xs text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>Rotate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setAiBackupKeyDraft('');
+                    const res = await saveIntegrationSecret('ai', {
+                      provider: aiProvider,
+                      model: aiModel.trim(),
+                      baseUrl: aiBaseUrl.trim(),
+                      clearBackupKey: true,
+                    });
+                    setAiFeedback({
+                      ok: res.ok,
+                      text: res.ok ? 'Backup AI API key cleared.' : res.error || 'Failed to clear backup AI key.',
+                    });
+                  }}
+                  className="text-xs text-rose-300 hover:text-rose-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Clear Backup</span>
+                </button>
+              </div>
+            </div>
+            <div className="relative flex items-center">
+              <input
+                ref={aiBackupInputRef}
+                id="settings-ai-backup-apikey"
+                type={showAiBackupKey ? 'text' : 'password'}
+                value={aiBackupKeyDraft}
+                onChange={(e) => setAiBackupKeyDraft(e.target.value)}
+                autoComplete="new-password"
+                placeholder={
+                  aiBackupConfigured
+                    ? `Configured ••••${aiBackupLast4 || '••••'} (auto-switches on rate limit)`
+                    : `Optional backup ${aiProvider} key used when primary hits rate limits...`
+                }
+                className="w-full pl-3.5 pr-10 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                aria-label={showAiBackupKey ? 'Hide backup AI API key' : 'Show backup AI API key'}
+                onClick={() => setShowAiBackupKey((v) => !v)}
+                className="absolute right-3 text-slate-400 hover:text-white cursor-pointer"
+              >
+                {showAiBackupKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Automatically activates if the primary key returns a 429 rate-limit or quota error and logs a notice in Notification Center.
+            </p>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label htmlFor="settings-ai-model" className="text-xs font-medium text-slate-300">
@@ -1150,6 +1292,85 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             </div>
           )}
         </div>
+
+        {marketProvider !== 'NONE' && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label htmlFor="settings-market-backup-apikey" className="text-xs font-medium text-slate-300">
+                  {marketProvider} Backup API Key (Auto-Failover)
+                </label>
+                {marketBackupConfigured && (
+                  <span className="text-[11px] font-mono text-emerald-300">
+                    {marketBackupLast4 ? `Configured ••••${marketBackupLast4}` : 'Configured'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMarketBackupKeyDraft('');
+                    marketBackupInputRef.current?.focus();
+                  }}
+                  className="text-xs text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>Rotate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setMarketBackupKeyDraft('');
+                    const res = await saveIntegrationSecret('marketdata', {
+                      provider: marketProvider,
+                      accountId: oandaAccountId.trim(),
+                      oandaEnvironment: oandaEnv,
+                      clearBackupKey: true,
+                    });
+                    setMarketFeedback({
+                      ok: res.ok,
+                      text: res.ok
+                        ? 'Backup market data key cleared.'
+                        : res.error || 'Failed to clear backup market key.',
+                    });
+                  }}
+                  className="text-xs text-rose-300 hover:text-rose-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Clear Backup</span>
+                </button>
+              </div>
+            </div>
+            <div className="relative flex items-center">
+              <input
+                ref={marketBackupInputRef}
+                id="settings-market-backup-apikey"
+                type={showMarketBackupKey ? 'text' : 'password'}
+                value={marketBackupKeyDraft}
+                onChange={(e) => setMarketBackupKeyDraft(e.target.value)}
+                autoComplete="new-password"
+                placeholder={
+                  marketBackupConfigured
+                    ? `Configured ••••${marketBackupLast4 || '••••'} (auto-switches on rate limit)`
+                    : `Optional backup ${marketProvider} key used when primary hits rate limits...`
+                }
+                className="w-full pl-3.5 pr-10 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                aria-label={showMarketBackupKey ? 'Hide backup market API key' : 'Show backup market API key'}
+                onClick={() => setShowMarketBackupKey((v) => !v)}
+                className="absolute right-3 text-slate-400 hover:text-white cursor-pointer"
+              >
+                {showMarketBackupKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Automatically switches when {marketProvider} hits credit or rate limits and logs a notice in Notification Center.
+            </p>
+          </div>
+        )}
 
         {marketProvider === 'OANDA' && (
           <div className="space-y-3 pt-2 border-t border-white/10">

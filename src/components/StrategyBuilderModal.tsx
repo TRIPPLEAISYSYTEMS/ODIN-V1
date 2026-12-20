@@ -23,6 +23,7 @@ import {
 
 import { getAiHeaders, getAiHeadersAsync } from '../lib/aiClient';
 import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
+import { notifyFailoverFromResponse } from '../lib/keyFailover';
 import { storeMediaFile, resolveMediaDataUrl, removeMediaUrl } from '../lib/mediaStorage';
 import { ResolvedMediaImage, ResolvedMediaLink } from './MediaElements';
 import { useFocusTrap } from '../lib/useFocusTrap';
@@ -185,6 +186,7 @@ export const StrategyBuilderModal: React.FC = () => {
           mimeType: derivedMimeType,
         }),
       });
+      notifyFailoverFromResponse(response, 'AI', settings.aiConfig?.provider || 'AI', '/api/strategy/parse-document');
 
       if (!response.ok) {
         let errJson: any = null;

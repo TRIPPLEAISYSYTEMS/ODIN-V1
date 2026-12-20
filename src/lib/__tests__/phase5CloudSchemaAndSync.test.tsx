@@ -527,6 +527,7 @@ describe('Phase 5: Cloud Schema, Mappers & Merge Sync (C1-C3)', () => {
       aiConfig: fc.record({
         provider: fc.constantFrom('GEMINI', 'OPENAI'),
         apiKey: fc.constant(''),
+        backupApiKey: fc.constant(''),
         model: fc.constant('gemini-2.5-flash'),
         baseUrl: fc.constant(''),
       }),

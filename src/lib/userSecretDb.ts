@@ -15,10 +15,12 @@ export interface UserVaultNonSecretMetadata {
   aiModel?: string;
   aiBaseUrl?: string;
   aiKeysLast4ByProvider?: Record<string, string>;
+  aiBackupKeysLast4ByProvider?: Record<string, string>;
   marketProvider?: string;
   oandaAccountId?: string;
   oandaEnv?: 'practice' | 'live';
   marketKeysLast4ByProvider?: Record<string, string>;
+  marketBackupKeysLast4ByProvider?: Record<string, string>;
   calendarProvider?: string;
   calendarUrl?: string;
   webhookUrl?: string;
@@ -192,6 +194,23 @@ export function buildUserVaultKeyMetadata(
     }
   }
 
+  const aiBackupLast4Map: Record<string, string> = {};
+  if (secrets.aiBackupApiKeysByProvider) {
+    for (const [provider, val] of Object.entries(secrets.aiBackupApiKeysByProvider)) {
+      const m = maskSecretValue(val);
+      if (m.configured) {
+        aiBackupLast4Map[provider.toUpperCase()] = m.last4 || '••••';
+      }
+    }
+  }
+  if (secrets.aiBackupApiKey && settings?.aiConfig?.provider) {
+    const p = settings.aiConfig.provider.toUpperCase();
+    const m = maskSecretValue(secrets.aiBackupApiKey);
+    if (m.configured && !aiBackupLast4Map[p]) {
+      aiBackupLast4Map[p] = m.last4 || '••••';
+    }
+  }
+
   const marketLast4Map: Record<string, string> = {};
   if (secrets.marketApiKeysByProvider) {
     for (const [provider, val] of Object.entries(secrets.marketApiKeysByProvider)) {
@@ -209,6 +228,23 @@ export function buildUserVaultKeyMetadata(
     }
   }
 
+  const marketBackupLast4Map: Record<string, string> = {};
+  if (secrets.marketBackupApiKeysByProvider) {
+    for (const [provider, val] of Object.entries(secrets.marketBackupApiKeysByProvider)) {
+      const m = maskSecretValue(val);
+      if (m.configured) {
+        marketBackupLast4Map[provider.toUpperCase()] = m.last4 || '••••';
+      }
+    }
+  }
+  if (secrets.marketBackupApiKey && settings?.marketDataConfig?.provider && settings.marketDataConfig.provider !== 'NONE') {
+    const p = settings.marketDataConfig.provider.toUpperCase();
+    const m = maskSecretValue(secrets.marketBackupApiKey);
+    if (m.configured && !marketBackupLast4Map[p]) {
+      marketBackupLast4Map[p] = m.last4 || '••••';
+    }
+  }
+
   return {
     ...(settings?.aiConfig
       ? {
@@ -218,6 +254,7 @@ export function buildUserVaultKeyMetadata(
         }
       : {}),
     ...(Object.keys(aiLast4Map).length > 0 ? { aiKeysLast4ByProvider: aiLast4Map } : {}),
+    ...(Object.keys(aiBackupLast4Map).length > 0 ? { aiBackupKeysLast4ByProvider: aiBackupLast4Map } : {}),
     ...(settings?.marketDataConfig
       ? {
           marketProvider: settings.marketDataConfig.provider,
@@ -226,6 +263,7 @@ export function buildUserVaultKeyMetadata(
         }
       : {}),
     ...(Object.keys(marketLast4Map).length > 0 ? { marketKeysLast4ByProvider: marketLast4Map } : {}),
+    ...(Object.keys(marketBackupLast4Map).length > 0 ? { marketBackupKeysLast4ByProvider: marketBackupLast4Map } : {}),
     ...(settings?.calendarConfig
       ? {
           calendarProvider: settings.calendarConfig.providerName || '',

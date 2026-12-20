@@ -7,6 +7,7 @@ import {
   computeFibRetracementLevels,
   getPriceDecimalsForPair,
 } from '../lib/scout/scoutEngine';
+import { classifyPriceDiscountPremium } from '../lib/charting/tradeMarkups';
 import {
   Maximize2,
   Minimize2,
@@ -179,15 +180,78 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     return activeScoutForPair?.fibLevels ?? [];
   }, [fibHighInput, fibLowInput, fibDirection, decimals, activeScoutForPair]);
 
-  const scoutLineOverlays = useMemo(() => {
-    if (!activeScoutForPair) return [];
-    return activeScoutForPair.overlays.filter((ov) => ov.kind === 'line');
+  const categorizedMarkups = useMemo(() => {
+    const empty = {
+      bosMss: [] as Array<{ id: string; label: string; price: number; color: string; isBos: boolean }>,
+      orderBlocks: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
+      fvgs: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
+      ifvgs: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
+      supplyDemand: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
+      liquidity: [] as Array<{ id: string; label: string; price: number }>,
+      plan: [] as Array<{ id: string; label: string; price: number }>,
+    };
+    if (!activeScoutForPair) return empty;
+
+    for (const ov of activeScoutForPair.overlays) {
+      if (ov.kind === 'line') {
+        const lowerLabel = ov.label.toLowerCase();
+        if (ov.category === 'BOS' || ov.category === 'MSS' || ov.id.includes('mss') || ov.id.includes('bos')) {
+          empty.bosMss.push({
+            id: ov.id,
+            label: ov.label,
+            price: ov.price,
+            color: ov.color,
+            isBos: ov.category === 'BOS' || ov.id.includes('bos'),
+          });
+        } else if (ov.category === 'LIQUIDITY' || ov.id.includes('liq') || lowerLabel.includes('sweep')) {
+          empty.liquidity.push({ id: ov.id, label: ov.label, price: ov.price });
+        } else if (
+          ov.category === 'PLAN' ||
+          ov.id === 'ov-entry' ||
+          ov.id === 'ov-sl' ||
+          ov.id === 'ov-tp' ||
+          ov.id === 'ov-exit'
+        ) {
+          empty.plan.push({ id: ov.id, label: ov.label, price: ov.price });
+        }
+      } else if (ov.kind === 'zone') {
+        const lowerLabel = ov.label.toLowerCase();
+        if (ov.category === 'IFVG' || lowerLabel.includes('ifvg')) {
+          empty.ifvgs.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+        } else if (ov.category === 'FVG' || lowerLabel.includes('fvg')) {
+          empty.fvgs.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+        } else if (ov.category === 'OB' || lowerLabel.includes('order block') || lowerLabel.includes(' ob')) {
+          empty.orderBlocks.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+        } else if (
+          ov.category === 'SUPPLY_DEMAND' ||
+          lowerLabel.includes('supply') ||
+          lowerLabel.includes('demand')
+        ) {
+          empty.supplyDemand.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+        }
+      } else if (ov.kind === 'marker' && (ov.category === 'LIQUIDITY' || ov.label.toLowerCase().includes('sweep'))) {
+        empty.liquidity.push({ id: ov.id, label: ov.label, price: ov.price });
+      }
+    }
+
+    return empty;
   }, [activeScoutForPair]);
 
-  const scoutZoneOverlays = useMemo(() => {
-    if (!activeScoutForPair) return [];
-    return activeScoutForPair.overlays.filter((ov) => ov.kind === 'zone');
-  }, [activeScoutForPair]);
+  const fibRangeBounds = useMemo(() => {
+    const hi = Number.parseFloat(fibHighInput);
+    const lo = Number.parseFloat(fibLowInput);
+    if (Number.isFinite(hi) && Number.isFinite(lo) && hi > 0 && lo > 0 && hi !== lo) {
+      const high = Math.max(hi, lo);
+      const low = Math.min(hi, lo);
+      return { high, low, eq: (high + low) / 2 };
+    }
+    if (activeScoutForPair?.swingHigh && activeScoutForPair?.swingLow) {
+      const high = Math.max(activeScoutForPair.swingHigh.price, activeScoutForPair.swingLow.price);
+      const low = Math.min(activeScoutForPair.swingHigh.price, activeScoutForPair.swingLow.price);
+      return { high, low, eq: (high + low) / 2 };
+    }
+    return null;
+  }, [fibHighInput, fibLowInput, activeScoutForPair]);
 
   const handleCopyPrice = (id: string, value: number | string) => {
     const text = String(value);
@@ -476,7 +540,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             <span>Fib &amp; Swings</span>
             {activeScoutForPair && (
               <span className="ml-0.5 px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-200 text-[10px] font-mono">
-                SCOUT
+                {activeScoutForPair.source === 'BACKTEST' ? 'BACKTEST' : 'SCOUT'}
               </span>
             )}
           </button>
@@ -681,11 +745,13 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                 {scoutChartFocus && (
                   <button
                     type="button"
-                    onClick={() => setActiveTab('scout')}
+                    onClick={() =>
+                      setActiveTab(scoutChartFocus.source === 'BACKTEST' ? 'backtest' : 'scout')
+                    }
                     className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
                   >
                     <ArrowLeft className="w-3 h-3" aria-hidden="true" />
-                    <span>Scout</span>
+                    <span>{scoutChartFocus.source === 'BACKTEST' ? 'Backtest' : 'Scout'}</span>
                   </button>
                 )}
                 <button
@@ -719,13 +785,28 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   <p className="text-[11px] text-slate-200 font-medium truncate">
                     {activeScoutForPair.primaryLabel}
                   </p>
-                  <button
-                    type="button"
-                    onClick={clearScoutChartFocus}
-                    className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer shrink-0"
-                  >
-                    Clear
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {activeScoutForPair.entryZone && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold border ${
+                          activeScoutForPair.entryZone === 'DISCOUNT'
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                            : activeScoutForPair.entryZone === 'PREMIUM'
+                              ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                              : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                        }`}
+                      >
+                        {activeScoutForPair.entryZone}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={clearScoutChartFocus}
+                      className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer shrink-0"
+                    >
+                      Clear
+                    </button>
+                  </div>
                 </div>
 
                 {/* Marked Swing High (SH) & Swing Low (SL) */}
@@ -793,65 +874,246 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   </div>
                 )}
 
-                {/* Scout Key Zone & Order Coordinates */}
-                {(scoutZoneOverlays.length > 0 || scoutLineOverlays.length > 0) && (
-                  <div className="space-y-1 pt-1">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                      Marked Zone &amp; Trade Plan Levels
-                    </div>
-                    {scoutZoneOverlays.slice(0, 2).map((z) =>
-                      z.kind === 'zone' ? (
+                {/* Categorized Full ICT/SMC Trade Markup Coordinates */}
+                <div className="space-y-2 pt-1">
+                  {/* Trade Plan Levels */}
+                  {categorizedMarkups.plan.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">
+                        Trade Plan Levels
+                      </div>
+                      {categorizedMarkups.plan.map((ov) => (
                         <div
-                          key={z.id}
+                          key={ov.id}
                           className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-white/10 text-[11px] font-mono"
                         >
-                          <span className="text-slate-300 truncate">{z.label}</span>
-                          <span className="text-amber-300 tabular-nums shrink-0 ml-2">
-                            {z.bottom.toFixed(decimals)} – {z.top.toFixed(decimals)}
-                          </span>
-                        </div>
-                      ) : null
-                    )}
-                    {scoutLineOverlays
-                      .filter(
-                        (ov) =>
-                          ov.id === 'ov-entry' ||
-                          ov.id === 'ov-sl' ||
-                          ov.id === 'ov-tp' ||
-                          ov.id.startsWith('ov-htf-mss') ||
-                          ov.id.startsWith('ov-ltf-mss')
-                      )
-                      .slice(0, 4)
-                      .map((ov) =>
-                        ov.kind === 'line' ? (
-                          <div
-                            key={ov.id}
-                            className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-white/10 text-[11px] font-mono"
+                          <span className="text-slate-300 truncate">{ov.label}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPrice(ov.id, ov.price.toFixed(decimals))}
+                            className="inline-flex items-center gap-1 text-white hover:text-amber-300 tabular-nums shrink-0 cursor-pointer"
                           >
-                            <span className="text-slate-300 truncate">{ov.label}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyPrice(ov.id, ov.price.toFixed(decimals))}
-                              className="inline-flex items-center gap-1 text-white hover:text-amber-300 tabular-nums shrink-0 cursor-pointer"
-                            >
-                              <span>{ov.price.toFixed(decimals)}</span>
-                              {copiedId === ov.id ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
-                              ) : (
-                                <Copy className="w-3 h-3 text-slate-400" />
-                              )}
-                            </button>
-                          </div>
-                        ) : null
-                      )}
+                            <span>{ov.price.toFixed(decimals)}</span>
+                            {copiedId === ov.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 1. Break of Structure (BOS) & MSS */}
+                  <div className="space-y-1" data-testid="markup-section-bos">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold">
+                      BOS &amp; MSS Lines ({categorizedMarkups.bosMss.length})
+                    </div>
+                    {categorizedMarkups.bosMss.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No confirmed BOS/MSS in window.</div>
+                    ) : (
+                      categorizedMarkups.bosMss.slice(0, 4).map((ov) => (
+                        <div
+                          key={ov.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-cyan-500/20 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-200 truncate">{ov.label}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPrice(ov.id, ov.price.toFixed(decimals))}
+                            className="inline-flex items-center gap-1 text-cyan-200 hover:text-white tabular-nums shrink-0 cursor-pointer"
+                          >
+                            <span>{ov.price.toFixed(decimals)}</span>
+                            {copiedId === ov.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))
+                    )}
                   </div>
-                )}
+
+                  {/* 2. Order Blocks (OB) */}
+                  <div className="space-y-1" data-testid="markup-section-ob">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-bold">
+                      Order Blocks (OB) ({categorizedMarkups.orderBlocks.length})
+                    </div>
+                    {categorizedMarkups.orderBlocks.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No active order blocks in window.</div>
+                    ) : (
+                      categorizedMarkups.orderBlocks.slice(0, 3).map((z) => (
+                        <div
+                          key={z.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-sky-500/20 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPrice(z.id, `${z.bottom.toFixed(decimals)}-${z.top.toFixed(decimals)}`)
+                            }
+                            className="inline-flex items-center gap-1 text-sky-200 hover:text-white tabular-nums shrink-0 ml-2 cursor-pointer"
+                          >
+                            <span>
+                              {z.bottom.toFixed(decimals)}–{z.top.toFixed(decimals)}
+                            </span>
+                            {copiedId === z.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* 3. Fair Value Gaps (FVG) */}
+                  <div className="space-y-1" data-testid="markup-section-fvg">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-bold">
+                      Fair Value Gaps (FVG) ({categorizedMarkups.fvgs.length})
+                    </div>
+                    {categorizedMarkups.fvgs.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No active FVGs in window.</div>
+                    ) : (
+                      categorizedMarkups.fvgs.slice(0, 3).map((z) => (
+                        <div
+                          key={z.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-emerald-500/20 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPrice(z.id, `${z.bottom.toFixed(decimals)}-${z.top.toFixed(decimals)}`)
+                            }
+                            className="inline-flex items-center gap-1 text-emerald-200 hover:text-white tabular-nums shrink-0 ml-2 cursor-pointer"
+                          >
+                            <span>
+                              {z.bottom.toFixed(decimals)}–{z.top.toFixed(decimals)}
+                            </span>
+                            {copiedId === z.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* 4. Inverse Fair Value Gaps (IFVG) */}
+                  <div className="space-y-1" data-testid="markup-section-ifvg">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-fuchsia-300 font-bold">
+                      Inverse FVGs (IFVG) ({categorizedMarkups.ifvgs.length})
+                    </div>
+                    {categorizedMarkups.ifvgs.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No inverted FVGs in window.</div>
+                    ) : (
+                      categorizedMarkups.ifvgs.slice(0, 3).map((z) => (
+                        <div
+                          key={z.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-fuchsia-500/20 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPrice(z.id, `${z.bottom.toFixed(decimals)}-${z.top.toFixed(decimals)}`)
+                            }
+                            className="inline-flex items-center gap-1 text-fuchsia-200 hover:text-white tabular-nums shrink-0 ml-2 cursor-pointer"
+                          >
+                            <span>
+                              {z.bottom.toFixed(decimals)}–{z.top.toFixed(decimals)}
+                            </span>
+                            {copiedId === z.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* 5. Supply & Demand Zones */}
+                  <div className="space-y-1" data-testid="markup-section-sd">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300 font-bold">
+                      Supply &amp; Demand Zones ({categorizedMarkups.supplyDemand.length})
+                    </div>
+                    {categorizedMarkups.supplyDemand.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No active S&amp;D zones in window.</div>
+                    ) : (
+                      categorizedMarkups.supplyDemand.slice(0, 3).map((z) => (
+                        <div
+                          key={z.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-rose-500/20 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyPrice(z.id, `${z.bottom.toFixed(decimals)}-${z.top.toFixed(decimals)}`)
+                            }
+                            className="inline-flex items-center gap-1 text-rose-200 hover:text-white tabular-nums shrink-0 ml-2 cursor-pointer"
+                          >
+                            <span>
+                              {z.bottom.toFixed(decimals)}–{z.top.toFixed(decimals)}
+                            </span>
+                            {copiedId === z.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* 6. Liquidity Pools & Sweeps */}
+                  <div className="space-y-1" data-testid="markup-section-liquidity">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-teal-300 font-bold">
+                      Liquidity Pools / Sweeps ({categorizedMarkups.liquidity.length})
+                    </div>
+                    {categorizedMarkups.liquidity.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No liquidity levels in window.</div>
+                    ) : (
+                      categorizedMarkups.liquidity.slice(0, 4).map((ov) => (
+                        <div
+                          key={ov.id}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-teal-500/20 text-[11px] font-mono"
+                        >
+                          <span className="text-slate-200 truncate">{ov.label}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPrice(ov.id, ov.price.toFixed(decimals))}
+                            className="inline-flex items-center gap-1 text-teal-200 hover:text-white tabular-nums shrink-0 cursor-pointer"
+                          >
+                            <span>{ov.price.toFixed(decimals)}</span>
+                            {copiedId === ov.id ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               </div>
             ) : (
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 Enter Swing High &amp; Swing Low coordinates below—or click{' '}
-                <strong className="text-amber-300">Open Chart at Zone</strong> from Scout Agent—to auto-mark swings and
-                compute Fib Retracement levels for TradingView&apos;s left-rail Fib tool.
+                <strong className="text-amber-300">Open Chart at Zone</strong> from Scout Agent or{' '}
+                <strong className="text-amber-300">View Chart</strong> in Backtesting Lab—to sync all ICT/SMC markups
+                and Discount/Premium Fib coordinates beside TradingView.
               </p>
             )}
 
@@ -927,35 +1189,77 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                 </button>
               )}
 
-              {computedFibLevels.length > 0 ? (
-                <div className="space-y-1 max-h-56 overflow-y-auto pr-0.5">
-                  {computedFibLevels.map((lvl) => (
-                    <div
-                      key={lvl.label}
-                      className={`flex items-center justify-between px-2 py-1 rounded-lg font-mono text-[11px] border ${
-                        lvl.isGoldenZone
-                          ? 'bg-amber-500/15 border-amber-400/40 text-amber-100'
-                          : 'bg-black/40 border-white/5 text-slate-300'
-                      }`}
-                    >
-                      <span className={lvl.isGoldenZone ? 'font-bold text-amber-300' : 'text-slate-400'}>
-                        {lvl.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyPrice(`fib-${lvl.label}`, lvl.price.toFixed(decimals))}
-                        className="inline-flex items-center gap-1.5 font-bold text-white hover:text-amber-300 tabular-nums cursor-pointer"
-                        title="Click to copy exact price for TradingView"
-                      >
-                        <span>{lvl.price.toFixed(decimals)}</span>
-                        {copiedId === `fib-${lvl.label}` ? (
-                          <Check className="w-3 h-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3 h-3 text-slate-400" />
-                        )}
-                      </button>
+              {fibRangeBounds && (
+                <div
+                  data-testid="markup-section-fib-zones"
+                  className="grid grid-cols-2 gap-1.5 text-[10px] font-mono"
+                >
+                  <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2 py-1 text-rose-200">
+                    <div className="font-bold uppercase">Premium (&gt;50%)</div>
+                    <div className="tabular-nums text-white">
+                      {fibRangeBounds.eq.toFixed(decimals)}–{fibRangeBounds.high.toFixed(decimals)}
                     </div>
-                  ))}
+                  </div>
+                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2 py-1 text-emerald-200">
+                    <div className="font-bold uppercase">Discount (&lt;50%)</div>
+                    <div className="tabular-nums text-white">
+                      {fibRangeBounds.low.toFixed(decimals)}–{fibRangeBounds.eq.toFixed(decimals)}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {computedFibLevels.length > 0 ? (
+                <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
+                  {computedFibLevels.map((lvl) => {
+                    const zoneTag =
+                      lvl.zone ??
+                      (fibRangeBounds
+                        ? classifyPriceDiscountPremium(lvl.price, fibRangeBounds.high, fibRangeBounds.low)
+                        : undefined);
+                    return (
+                      <div
+                        key={lvl.label}
+                        className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg font-mono text-[11px] border ${
+                          lvl.isGoldenZone
+                            ? 'bg-amber-500/15 border-amber-400/40 text-amber-100'
+                            : 'bg-black/40 border-white/5 text-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={lvl.isGoldenZone ? 'font-bold text-amber-300 truncate' : 'text-slate-400 truncate'}>
+                            {lvl.label}
+                          </span>
+                          {zoneTag && (
+                            <span
+                              className={`text-[9px] px-1 rounded font-bold shrink-0 ${
+                                zoneTag === 'PREMIUM'
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : zoneTag === 'DISCOUNT'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-amber-500/20 text-amber-200'
+                              }`}
+                            >
+                              {zoneTag === 'EQUILIBRIUM' ? 'EQ' : zoneTag}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPrice(`fib-${lvl.label}`, lvl.price.toFixed(decimals))}
+                          className="inline-flex items-center gap-1.5 font-bold text-white hover:text-amber-300 tabular-nums shrink-0 cursor-pointer"
+                          title="Click to copy exact price for TradingView"
+                        >
+                          <span>{lvl.price.toFixed(decimals)}</span>
+                          {copiedId === `fib-${lvl.label}` ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-slate-400" />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-[11px] text-slate-400 font-mono text-center py-2">
@@ -964,8 +1268,8 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               )}
 
               <p className="text-[10px] text-slate-400 leading-snug">
-                Tip: TradingView&apos;s left-rail <strong className="text-slate-200">Fib Retracement</strong> tool is
-                active on the chart. Click any level above to copy exact coordinates.
+                TradingView runs in an external chart frame, so BOS, OB, FVG, IFVG, S&amp;D, Liquidity, and
+                Discount/Premium Fib coordinates stay synced here with one-click copy.
               </p>
 
               {onSwitchToLightweight && (

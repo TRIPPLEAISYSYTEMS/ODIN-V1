@@ -4,7 +4,7 @@ import { Candle } from '../../lib/marketData/qualityReport';
 import { detectFairValueGap, detectSwings } from '../../lib/detectors';
 import { calculateEMA } from '../../lib/indicators';
 import { formatUtcDateTime, formatUtcAxisTick } from '../../lib/backtest/formatters';
-import { X } from 'lucide-react';
+import { X, CandlestickChart } from 'lucide-react';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 
 interface TradeReplayModalProps {
@@ -13,6 +13,7 @@ interface TradeReplayModalProps {
   timeframe: string;
   executedAt?: number;
   onClose: () => void;
+  onOpenTradingView?: (trade: BacktestTrade) => void;
 }
 
 export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
@@ -21,6 +22,7 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
   timeframe,
   executedAt,
   onClose,
+  onOpenTradingView,
 }) => {
   const [showFvg, setShowFvg] = useState(true);
   const [showEma, setShowEma] = useState(true);
@@ -347,6 +349,16 @@ export const TradeReplayModal: React.FC<TradeReplayModalProps> = ({
               <input type="checkbox" checked={showEma} onChange={(e) => setShowEma(e.target.checked)} />
               <span>EMA 20</span>
             </label>
+            {onOpenTradingView && (
+              <button
+                type="button"
+                onClick={() => onOpenTradingView(trade)}
+                className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <CandlestickChart className="w-3.5 h-3.5 text-amber-400" />
+                <span>View on TradingView</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

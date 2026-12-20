@@ -43,6 +43,11 @@ import { GroundingSourceChunk, verifyNewsItemAgainstGrounding } from './groundin
 import { evaluateAlertsBatch } from '../alerts/alertEvaluator.js';
 import { deliverSignedWebhook, buildAlertWebhookPayload } from './alertService.js';
 import {
+  KEY_FAILOVER_HEADER,
+  encodeKeyFailoverHeader,
+  isRateLimitOrQuotaError,
+} from '../keyFailover.js';
+import {
   SecretsVault,
   SecretStore,
   SecretKind,
@@ -494,71 +499,137 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
-  async function resolveRequestMarketProvider(req: Request): Promise<MarketDataProvider | null> {
+  async function resolveRequestMarketProviders(req: Request): Promise<{
+    primary: MarketDataProvider | null;
+    backup: MarketDataProvider | null;
+    providerName: string;
+  }> {
     if (options.marketProvider !== undefined) {
-      return options.marketProvider;
+      return {
+        primary: options.marketProvider,
+        backup: null,
+        providerName: options.marketProvider?.name || 'MARKET',
+      };
     }
+
+    const instantiateProvider = (
+      rawProvider: string,
+      key: string,
+      accountId: string,
+      oandaEnvironment: 'practice' | 'live',
+      cloudFlag: boolean
+    ): MarketDataProvider | null => {
+      const cleanKey = key.trim();
+      if (!cleanKey) return null;
+      if (rawProvider === 'OANDA') {
+        return new OandaProvider(cleanKey, accountId, {
+          fetchImpl: options.fetchImpl,
+          lookupImpl: options.lookupImpl,
+          isCloudMode: cloudFlag,
+          oandaEnvironment,
+        });
+      }
+      if (!rawProvider || rawProvider === 'TWELVEDATA') {
+        return new TwelveDataProvider(cleanKey, {
+          fetchImpl: options.fetchImpl,
+          lookupImpl: options.lookupImpl,
+          isCloudMode: cloudFlag,
+        });
+      }
+      return null;
+    };
 
     if (isCloudMode && vault) {
       const userId = (req as any).user?.id as string | undefined;
-      if (!userId) return null;
+      if (!userId) return { primary: null, backup: null, providerName: '' };
       const secret = await vault.getSecret(userId, 'marketdata');
-      if (!secret) return null;
+      if (!secret) return { primary: null, backup: null, providerName: '' };
       const rawProvider = String(secret.payload.provider || '').trim().toUpperCase();
       const cleanApiKey = String(secret.payload.apiKey || '').trim();
-      const { accountId, oandaEnvironment } = secret.payload;
-      if (!cleanApiKey) return null;
-      if (rawProvider === 'OANDA') {
-        return new OandaProvider(cleanApiKey, accountId || '', {
-          fetchImpl: options.fetchImpl,
-          lookupImpl: options.lookupImpl,
-          isCloudMode: true,
-          oandaEnvironment: oandaEnvironment === 'live' ? 'live' : 'practice',
-        });
-      }
-      if (rawProvider === 'TWELVEDATA') {
-        return new TwelveDataProvider(cleanApiKey, {
-          fetchImpl: options.fetchImpl,
-          lookupImpl: options.lookupImpl,
-          isCloudMode: true,
-        });
-      }
-      return null;
+      const rawBackupKey = String(
+        secret.payload.backupApiKey ||
+          secret.payload.backupKeysByProvider?.[rawProvider] ||
+          ''
+      ).trim();
+      const cleanBackupKey = rawBackupKey && rawBackupKey !== cleanApiKey ? rawBackupKey : '';
+      const accountId = String(secret.payload.accountId || '').trim();
+      const oandaEnv: 'practice' | 'live' =
+        secret.payload.oandaEnvironment === 'live' ? 'live' : 'practice';
+      return {
+        primary:
+          instantiateProvider(rawProvider, cleanApiKey, accountId, oandaEnv, true) ||
+          instantiateProvider(rawProvider, cleanBackupKey, accountId, oandaEnv, true),
+        backup:
+          cleanApiKey && cleanBackupKey
+            ? instantiateProvider(rawProvider, cleanBackupKey, accountId, oandaEnv, true)
+            : null,
+        providerName: rawProvider || 'TWELVEDATA',
+      };
     }
 
     if (isCloudMode && !vault && !options.allowMissingVaultConfig) {
-      return null;
+      return { primary: null, backup: null, providerName: '' };
     }
 
     const headerProvider = (req.headers['x-market-provider'] || '').toString().trim().toUpperCase();
     const headerKey = (req.headers['x-market-api-key'] || '').toString().trim();
-    if (headerKey) {
-      if (headerProvider === 'OANDA') {
-        const accountId = (req.headers['x-oanda-account-id'] || '').toString().trim();
-        const rawEnv = (req.headers['x-oanda-env'] || '').toString().trim().toLowerCase();
-        const oandaEnvironment = rawEnv === 'live' ? 'live' : 'practice';
-        return new OandaProvider(headerKey, accountId, {
-          fetchImpl: options.fetchImpl,
-          lookupImpl: options.lookupImpl,
-          isCloudMode,
-          oandaEnvironment,
-        });
-      }
-      if (!headerProvider || headerProvider === 'TWELVEDATA') {
-        return new TwelveDataProvider(headerKey, {
-          fetchImpl: options.fetchImpl,
-          lookupImpl: options.lookupImpl,
-          isCloudMode,
-        });
-      }
-    }
+    const rawHeaderBackup = (req.headers['x-market-backup-api-key'] || '').toString().trim();
+    const headerBackupKey = rawHeaderBackup && rawHeaderBackup !== headerKey ? rawHeaderBackup : '';
+    const accountId = (req.headers['x-oanda-account-id'] || '').toString().trim();
+    const oandaEnv: 'practice' | 'live' =
+      (req.headers['x-oanda-env'] || '').toString().trim().toLowerCase() === 'live'
+        ? 'live'
+        : 'practice';
 
-    return null;
+    return {
+      primary:
+        instantiateProvider(headerProvider, headerKey, accountId, oandaEnv, isCloudMode) ||
+        instantiateProvider(headerProvider, headerBackupKey, accountId, oandaEnv, isCloudMode),
+      backup:
+        headerKey && headerBackupKey
+          ? instantiateProvider(headerProvider, headerBackupKey, accountId, oandaEnv, isCloudMode)
+          : null,
+      providerName: headerProvider || 'TWELVEDATA',
+    };
+  }
+
+  async function resolveRequestMarketProvider(req: Request): Promise<MarketDataProvider | null> {
+    return (await resolveRequestMarketProviders(req)).primary;
+  }
+
+  async function executeMarketWithFailover<T>(
+    req: Request,
+    res: Response,
+    fn: (provider: MarketDataProvider) => Promise<T>
+  ): Promise<{ value: T; usedBackupKey: boolean } | null> {
+    const { primary, backup, providerName } = await resolveRequestMarketProviders(req);
+    if (!primary) return null;
+    try {
+      const value = await fn(primary);
+      return { value, usedBackupKey: false };
+    } catch (err: any) {
+      const errMsg = sanitizeSnippet(err?.message, 'Market provider error', 180);
+      const errStatus = inferUpstreamStatusFromError(err, 502);
+      if (backup && isRateLimitOrQuotaError(errStatus, errMsg)) {
+        res.setHeader(
+          KEY_FAILOVER_HEADER,
+          encodeKeyFailoverHeader({
+            kind: 'MARKET',
+            provider: providerName || primary.name || 'TWELVEDATA',
+            reason: errMsg,
+          })
+        );
+        const value = await fn(backup);
+        return { value, usedBackupKey: true };
+      }
+      throw err;
+    }
   }
 
   async function resolveRequestAiConfig(req: Request): Promise<{
     provider: string;
     apiKey: string;
+    backupApiKey?: string;
     model: string;
     baseUrl: string;
   }> {
@@ -569,7 +640,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       }
       const record = await vault.getSecret(userId, 'ai');
       if (!record) {
-        return { provider: 'GEMINI', apiKey: '', model: '', baseUrl: '' };
+        return { provider: 'GEMINI', apiKey: '', backupApiKey: '', model: '', baseUrl: '' };
       }
       const provider = String(record.payload.provider || 'GEMINI').toUpperCase();
       const rawBaseUrl = String(record.payload.baseUrl || '').trim();
@@ -585,9 +656,17 @@ export function createApp(options: CreateAppOptions = {}): Express {
           throw new HttpStatusError(400, sanitizeSnippet(err?.message, 'Invalid AI base URL configuration', 160));
         }
       }
+      const primaryKey = String(record.payload.apiKey || '').trim();
+      const rawBackupKey = String(
+        record.payload.backupApiKey ||
+          record.payload.backupKeysByProvider?.[provider] ||
+          ''
+      ).trim();
+      const backupApiKey = rawBackupKey && rawBackupKey !== primaryKey ? rawBackupKey : '';
       return {
         provider,
-        apiKey: String(record.payload.apiKey || '').trim(),
+        apiKey: primaryKey,
+        backupApiKey,
         model: String(record.payload.model || '').trim(),
         baseUrl: validatedBaseUrl,
       };
@@ -973,9 +1052,40 @@ export function createApp(options: CreateAppOptions = {}): Express {
     enableSearch?: boolean;
     inlineData?: { mimeType: string; data: string };
     req: Request;
-  }): Promise<{ text: string; groundingSources?: GroundingSourceChunk[] }> {
+  }): Promise<{ text: string; groundingSources?: GroundingSourceChunk[]; usedBackupKey?: boolean }> {
     const config = await resolveRequestAiConfig(params.req);
-    return executeAiWithConfig({ ...params, config });
+    const primaryKey = config.apiKey || '';
+    const backupKey = config.backupApiKey && config.backupApiKey !== primaryKey ? config.backupApiKey : '';
+
+    if (!primaryKey && backupKey) {
+      return {
+        ...(await executeAiWithConfig({ ...params, config: { ...config, apiKey: backupKey } })),
+        usedBackupKey: true,
+      };
+    }
+
+    try {
+      return await executeAiWithConfig({ ...params, config });
+    } catch (err: any) {
+      const status = err instanceof HttpStatusError ? err.statusCode : err instanceof SafeFetchError ? err.statusCode : undefined;
+      const errMsg = sanitizeSnippet(err?.message, 'AI rate limit reached', 180);
+      if (backupKey && isRateLimitOrQuotaError(status, errMsg)) {
+        params.req.res?.setHeader(
+          KEY_FAILOVER_HEADER,
+          encodeKeyFailoverHeader({
+            kind: 'AI',
+            provider: config.provider || 'AI',
+            reason: errMsg,
+          })
+        );
+        const retryResult = await executeAiWithConfig({
+          ...params,
+          config: { ...config, apiKey: backupKey },
+        });
+        return { ...retryResult, usedBackupKey: true };
+      }
+      throw err;
+    }
   }
 
   // Dedicated tight rate limiter for encrypted secrets management endpoints
@@ -1211,6 +1321,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
             providerKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
           }
         }
+        const prevBackupKeysMap: Record<string, string> =
+          existing?.payload?.backupKeysByProvider && typeof existing.payload.backupKeysByProvider === 'object'
+            ? { ...existing.payload.backupKeysByProvider }
+            : {};
+        if (data.clearBackupKey) {
+          delete prevBackupKeysMap[data.provider];
+        } else if (typeof data.backupApiKey === 'string' && data.backupApiKey.trim()) {
+          prevBackupKeysMap[data.provider] = data.backupApiKey.trim();
+        }
+        const effectiveBackupKey = prevBackupKeysMap[data.provider] || '';
+        const backupProviderKeysLast4: Record<string, string> = {};
+        for (const [prov, keyVal] of Object.entries(prevBackupKeysMap)) {
+          const cleanVal = String(keyVal || '').trim();
+          if (cleanVal) {
+            backupProviderKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
+          }
+        }
         let validatedBaseUrl = '';
         if (data.baseUrl) {
           validatedBaseUrl =
@@ -1230,7 +1357,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
           secretPayload: {
             provider: data.provider,
             apiKey: effectiveKey,
+            backupApiKey: effectiveBackupKey,
             keysByProvider: prevKeysMap,
+            backupKeysByProvider: prevBackupKeysMap,
             model: data.model,
             baseUrl: validatedBaseUrl,
           },
@@ -1240,6 +1369,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
             model: data.model,
             baseUrl: validatedBaseUrl,
             providerKeysLast4,
+            backupProviderKeysLast4,
           },
         });
         return res.json({ secret: metadata });
@@ -1272,6 +1402,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
         if (effectiveKey) {
           prevKeysMap[data.provider] = effectiveKey;
         }
+        const prevBackupKeysMap: Record<string, string> =
+          existing?.payload?.backupKeysByProvider && typeof existing.payload.backupKeysByProvider === 'object'
+            ? { ...existing.payload.backupKeysByProvider }
+            : {};
+        if (data.clearBackupKey) {
+          delete prevBackupKeysMap[data.provider];
+        } else if (typeof data.backupApiKey === 'string' && data.backupApiKey.trim()) {
+          prevBackupKeysMap[data.provider] = data.backupApiKey.trim();
+        }
+        const effectiveBackupKey = prevBackupKeysMap[data.provider] || '';
         const providerKeysLast4: Record<string, string> = {};
         for (const [prov, keyVal] of Object.entries(prevKeysMap)) {
           const cleanVal = String(keyVal || '').trim();
@@ -1279,16 +1419,30 @@ export function createApp(options: CreateAppOptions = {}): Express {
             providerKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
           }
         }
+        const backupProviderKeysLast4: Record<string, string> = {};
+        for (const [prov, keyVal] of Object.entries(prevBackupKeysMap)) {
+          const cleanVal = String(keyVal || '').trim();
+          if (cleanVal) {
+            backupProviderKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
+          }
+        }
         const metadata = await vault.saveSecret({
           userId,
           kind: 'marketdata',
-          secretPayload: { ...data, apiKey: effectiveKey, keysByProvider: prevKeysMap },
+          secretPayload: {
+            ...data,
+            apiKey: effectiveKey,
+            backupApiKey: effectiveBackupKey,
+            keysByProvider: prevKeysMap,
+            backupKeysByProvider: prevBackupKeysMap,
+          },
           primarySecretForLast4: effectiveKey,
           meta: {
             provider: data.provider,
             accountId: data.accountId || '',
             oandaEnvironment: data.oandaEnvironment,
             providerKeysLast4,
+            backupProviderKeysLast4,
           },
         });
         return res.json({ secret: metadata });
@@ -2269,38 +2423,38 @@ Respond strictly as JSON matching the schema.`;
       let rawText = '';
       let usedProvider = provider;
 
-      if (provider === 'GEMINI' && effectiveGeminiKey) {
-        const geminiClient = options.geminiClientFactory
-          ? options.geminiClientFactory(effectiveGeminiKey)
-          : new GoogleGenAI({
-              apiKey: effectiveGeminiKey,
-              httpOptions: {
-                timeout: aiRouteTimeoutMs,
-                headers: {
-                  'User-Agent': 'ODIN-Trading-System/1.0',
-                },
-              },
-            });
-
+      if (provider === 'GEMINI' && (effectiveGeminiKey || aiConfig.backupApiKey)) {
         const selectedModel = (aiConfig.model || DEFAULT_AI_MODELS.GEMINI || 'gemini-4-hydrogen').trim();
         const promptInput = `<user_data_input>\n${userData}\n</user_data_input>\nProduce a concise structured JSON briefing using ONLY the provided setup facts.`;
+        const invokeGeminiBrief = async (keyToUse: string): Promise<string> => {
+          const geminiClient = options.geminiClientFactory
+            ? options.geminiClientFactory(keyToUse)
+            : new GoogleGenAI({
+                apiKey: keyToUse,
+                httpOptions: {
+                  timeout: aiRouteTimeoutMs,
+                  headers: {
+                    'User-Agent': 'ODIN-Trading-System/1.0',
+                  },
+                },
+              });
 
-        if (typeof (geminiClient as any).interactions?.create === 'function') {
-          const interaction = await withAiTimeout(
-            (geminiClient as any).interactions.create({
-              model: selectedModel,
-              input: promptInput,
-              system_instruction: systemInstruction,
-              store: false,
-              response_format: {
-                type: 'text',
-                mime_type: 'application/json',
-                schema: briefSchema,
-              },
-            })
-          );
-          rawText = String((interaction as any)?.output_text || '');
-        } else {
+          if (typeof (geminiClient as any).interactions?.create === 'function') {
+            const interaction = await withAiTimeout(
+              (geminiClient as any).interactions.create({
+                model: selectedModel,
+                input: promptInput,
+                system_instruction: systemInstruction,
+                store: false,
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: briefSchema,
+                },
+              })
+            );
+            return String((interaction as any)?.output_text || '');
+          }
           const legacyRes = await withAiTimeout(
             geminiClient.models.generateContent({
               model: selectedModel,
@@ -2311,7 +2465,35 @@ Respond strictly as JSON matching the schema.`;
               },
             })
           );
-          rawText = String((legacyRes as any)?.text || '');
+          return String((legacyRes as any)?.text || '');
+        };
+
+        const backupGeminiKey =
+          aiConfig.backupApiKey && aiConfig.backupApiKey !== effectiveGeminiKey
+            ? aiConfig.backupApiKey
+            : '';
+        if (effectiveGeminiKey) {
+          try {
+            rawText = await invokeGeminiBrief(effectiveGeminiKey);
+          } catch (gemErr: any) {
+            const gemStatus = gemErr?.status ?? gemErr?.statusCode;
+            const gemMsg = sanitizeSnippet(gemErr?.message, 'Gemini rate limit reached', 180);
+            if (backupGeminiKey && isRateLimitOrQuotaError(gemStatus, gemMsg)) {
+              res.setHeader(
+                KEY_FAILOVER_HEADER,
+                encodeKeyFailoverHeader({
+                  kind: 'AI',
+                  provider: 'GEMINI',
+                  reason: gemMsg,
+                })
+              );
+              rawText = await invokeGeminiBrief(backupGeminiKey);
+            } else {
+              throw gemErr;
+            }
+          }
+        } else {
+          rawText = await invokeGeminiBrief(backupGeminiKey);
         }
         usedProvider = `GEMINI (${selectedModel})`;
       } else {
@@ -2367,15 +2549,16 @@ Respond strictly as JSON matching the schema.`;
       });
     }
 
-    const provider = await resolveRequestMarketProvider(req);
-    if (!provider) {
-      return res.status(501).json({ error: 'No market data provider configured. Set Market Data API Key in Settings or use CSV import.' });
-    }
-
     const { symbol, interval, start, end } = queryParse.data;
 
     try {
-      const result = await provider.fetchCandles({ symbol, interval, start, end });
+      const outcome = await executeMarketWithFailover(req, res, (provider) =>
+        provider.fetchCandles({ symbol, interval, start, end })
+      );
+      if (!outcome) {
+        return res.status(501).json({ error: 'No market data provider configured. Set Market Data API Key in Settings or use CSV import.' });
+      }
+      const result = outcome.value;
       return res.json({
         success: true,
         provider: result.provider,
@@ -2388,6 +2571,7 @@ Respond strictly as JSON matching the schema.`;
         firstTimestamp: result.candles[0]?.timestamp || 0,
         lastTimestamp: result.candles[result.candles.length - 1]?.timestamp || 0,
         candles: result.candles,
+        ...(outcome.usedBackupKey ? { usedBackupKey: true } : {}),
       });
     } catch (err: any) {
       const status = inferUpstreamStatusFromError(err, 502);
@@ -2405,21 +2589,20 @@ Respond strictly as JSON matching the schema.`;
       });
     }
 
-    const provider = await resolveRequestMarketProvider(req);
-    if (!provider) {
-      return res.json({
-        symbols: [
-          { symbol: 'EUR/USD', name: 'Euro / US Dollar' },
-          { symbol: 'GBP/USD', name: 'British Pound / US Dollar' },
-          { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen' },
-          { symbol: 'XAU/USD', name: 'Gold / US Dollar' },
-          { symbol: 'XAG/USD', name: 'Silver / US Dollar' },
-        ],
-      });
-    }
     try {
-      const symbols = await provider.fetchSymbols();
-      return res.json({ symbols });
+      const outcome = await executeMarketWithFailover(req, res, (provider) => provider.fetchSymbols());
+      if (!outcome) {
+        return res.json({
+          symbols: [
+            { symbol: 'EUR/USD', name: 'Euro / US Dollar' },
+            { symbol: 'GBP/USD', name: 'British Pound / US Dollar' },
+            { symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen' },
+            { symbol: 'XAU/USD', name: 'Gold / US Dollar' },
+            { symbol: 'XAG/USD', name: 'Silver / US Dollar' },
+          ],
+        });
+      }
+      return res.json({ symbols: outcome.value });
     } catch (err: any) {
       const status = inferUpstreamStatusFromError(err, 502);
       return res.status(status).json({ error: sanitizeSnippet(err?.message, 'Failed to fetch symbols', 160) });
@@ -2436,17 +2619,44 @@ Respond strictly as JSON matching the schema.`;
       });
     }
 
-    const provider = await resolveRequestMarketProvider(req);
-    if (!provider) {
+    const providers = await resolveRequestMarketProviders(req);
+    if (!providers.primary) {
       return res.status(503).json({ error: 'No market data provider configured. Configure Market Data API Key in Settings.' });
     }
     try {
       const symbols = queryParse.data.symbols
         ? queryParse.data.symbols.split(',').map((s) => s.trim()).filter(Boolean)
         : ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'XAG/USD'];
+      let activeProvider: MarketDataProvider = providers.primary;
+      let usingBackup = false;
+      let notifiedFailover = false;
+
       const settled = await runWithConcurrency(symbols, 4, async (sym) => {
-        const { candles } = await provider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
-        return { sym, candles };
+        try {
+          const { candles } = await activeProvider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
+          return { sym, candles };
+        } catch (err: any) {
+          const errMsg = sanitizeSnippet(err?.message, 'Upstream error', 180);
+          const errStatus = inferUpstreamStatusFromError(err, 502);
+          if (!usingBackup && providers.backup && isRateLimitOrQuotaError(errStatus, errMsg)) {
+            usingBackup = true;
+            activeProvider = providers.backup;
+            if (!notifiedFailover) {
+              notifiedFailover = true;
+              res.setHeader(
+                KEY_FAILOVER_HEADER,
+                encodeKeyFailoverHeader({
+                  kind: 'MARKET',
+                  provider: providers.providerName || activeProvider.name || 'TWELVEDATA',
+                  reason: errMsg,
+                })
+              );
+            }
+            const { candles } = await activeProvider.fetchCandles({ symbol: sym, interval: '1m', limit: 5 });
+            return { sym, candles };
+          }
+          throw err;
+        }
       });
       const quotes: any[] = [];
       const errors: Record<string, string> = {};
@@ -2478,6 +2688,7 @@ Respond strictly as JSON matching the schema.`;
       return res.json({
         quotes,
         ...(Object.keys(errors).length > 0 ? { errors } : {}),
+        ...(usingBackup ? { usedBackupKey: true } : {}),
       });
     } catch (err: any) {
       const status = inferUpstreamStatusFromError(err, 503);

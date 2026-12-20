@@ -126,6 +126,7 @@ export function validateAiBaseUrl(
 export function getAiConfigFromReq(req: Request, options: { isCloudMode?: boolean } = {}) {
   const provider = (req.headers['x-ai-provider'] || req.body?.aiConfig?.provider || 'GEMINI').toString().toUpperCase();
   const rawKey = (req.headers['x-ai-api-key'] || req.body?.aiConfig?.apiKey || '').toString().trim();
+  const rawBackupKey = (req.headers['x-ai-backup-api-key'] || req.body?.aiConfig?.backupApiKey || '').toString().trim();
   const rawModel = (req.headers['x-ai-model'] || req.body?.aiConfig?.model || '').toString().trim();
   const rawBaseUrl = (req.headers['x-ai-base-url'] || req.body?.aiConfig?.baseUrl || '').toString().trim();
   const userAllowedHosts = parseAllowedAiHostsHeader(req.headers['x-ai-allowed-hosts']);
@@ -141,6 +142,7 @@ export function getAiConfigFromReq(req: Request, options: { isCloudMode?: boolea
   return {
     provider,
     apiKey: rawKey,
+    backupApiKey: rawBackupKey && rawBackupKey !== rawKey ? rawBackupKey : '',
     model: rawModel,
     baseUrl: validatedBaseUrl || '',
   };
@@ -373,6 +375,8 @@ export const MarketQuotesQuerySchema = z.object({
 export const VaultAiSecretSchema = z.object({
   provider: z.enum(['GEMINI', 'ANTHROPIC', 'OPENAI', 'OPENROUTER', 'DEEPSEEK', 'GROQ', 'NVIDIA', 'CUSTOM']),
   apiKey: z.string().trim().max(512).optional().default(''),
+  backupApiKey: z.string().trim().max(512).optional(),
+  clearBackupKey: z.boolean().optional(),
   model: z.string().trim().min(1, 'AI model is required').max(128),
   baseUrl: z.string().trim().max(512).optional().default(''),
 }).strict();
@@ -380,6 +384,8 @@ export const VaultAiSecretSchema = z.object({
 export const VaultMarketDataSecretSchema = z.object({
   provider: z.enum(['TWELVEDATA', 'OANDA']),
   apiKey: z.string().trim().max(512).optional(),
+  backupApiKey: z.string().trim().max(512).optional(),
+  clearBackupKey: z.boolean().optional(),
   accountId: z.string().trim().max(128).optional().default(''),
   oandaEnvironment: z.enum(['practice', 'live']).optional().default('practice'),
 }).strict();

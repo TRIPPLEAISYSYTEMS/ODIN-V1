@@ -19,8 +19,12 @@ const PBKDF2_ITERATIONS = 120_000;
 export interface LocalSecretsBundle {
   aiApiKey?: string;
   aiApiKeysByProvider?: Record<string, string>;
+  aiBackupApiKey?: string;
+  aiBackupApiKeysByProvider?: Record<string, string>;
   marketApiKey?: string;
   marketApiKeysByProvider?: Record<string, string>;
+  marketBackupApiKey?: string;
+  marketBackupApiKeysByProvider?: Record<string, string>;
   calendarApiKey?: string;
   webhookSecretToken?: string;
   supabaseAnonKey?: string;
@@ -105,9 +109,15 @@ function normalizeBundle(input: Partial<LocalSecretsBundle>): LocalSecretsBundle
   if (input.aiApiKey?.trim()) next.aiApiKey = input.aiApiKey.trim();
   const normAiMap = normalizeProviderKeyMap(input.aiApiKeysByProvider);
   if (normAiMap) next.aiApiKeysByProvider = normAiMap;
+  if (input.aiBackupApiKey?.trim()) next.aiBackupApiKey = input.aiBackupApiKey.trim();
+  const normAiBackupMap = normalizeProviderKeyMap(input.aiBackupApiKeysByProvider);
+  if (normAiBackupMap) next.aiBackupApiKeysByProvider = normAiBackupMap;
   if (input.marketApiKey?.trim()) next.marketApiKey = input.marketApiKey.trim();
   const normMarketMap = normalizeProviderKeyMap(input.marketApiKeysByProvider);
   if (normMarketMap) next.marketApiKeysByProvider = normMarketMap;
+  if (input.marketBackupApiKey?.trim()) next.marketBackupApiKey = input.marketBackupApiKey.trim();
+  const normMarketBackupMap = normalizeProviderKeyMap(input.marketBackupApiKeysByProvider);
+  if (normMarketBackupMap) next.marketBackupApiKeysByProvider = normMarketBackupMap;
   if (input.calendarApiKey?.trim()) next.calendarApiKey = input.calendarApiKey.trim();
   if (input.webhookSecretToken?.trim()) next.webhookSecretToken = input.webhookSecretToken.trim();
   if (input.supabaseAnonKey?.trim()) next.supabaseAnonKey = input.supabaseAnonKey.trim();
@@ -348,15 +358,25 @@ function mergeBundle(base: Partial<LocalSecretsBundle>, patch: Partial<LocalSecr
     patch.aiApiKeysByProvider !== undefined
       ? patch.aiApiKeysByProvider
       : base.aiApiKeysByProvider;
+  const mergedAiBackupMap =
+    patch.aiBackupApiKeysByProvider !== undefined
+      ? patch.aiBackupApiKeysByProvider
+      : base.aiBackupApiKeysByProvider;
   const mergedMarketMap =
     patch.marketApiKeysByProvider !== undefined
       ? patch.marketApiKeysByProvider
       : base.marketApiKeysByProvider;
+  const mergedMarketBackupMap =
+    patch.marketBackupApiKeysByProvider !== undefined
+      ? patch.marketBackupApiKeysByProvider
+      : base.marketBackupApiKeysByProvider;
   return normalizeBundle({
     ...base,
     ...patch,
     ...(mergedAiMap ? { aiApiKeysByProvider: mergedAiMap } : {}),
+    ...(mergedAiBackupMap ? { aiBackupApiKeysByProvider: mergedAiBackupMap } : {}),
     ...(mergedMarketMap ? { marketApiKeysByProvider: mergedMarketMap } : {}),
+    ...(mergedMarketBackupMap ? { marketBackupApiKeysByProvider: mergedMarketBackupMap } : {}),
   });
 }
 
@@ -364,8 +384,12 @@ export function hasAnySecretInBundle(bundle: LocalSecretsBundle): boolean {
   return Boolean(
     bundle.aiApiKey ||
       (bundle.aiApiKeysByProvider && Object.keys(bundle.aiApiKeysByProvider).length > 0) ||
+      bundle.aiBackupApiKey ||
+      (bundle.aiBackupApiKeysByProvider && Object.keys(bundle.aiBackupApiKeysByProvider).length > 0) ||
       bundle.marketApiKey ||
       (bundle.marketApiKeysByProvider && Object.keys(bundle.marketApiKeysByProvider).length > 0) ||
+      bundle.marketBackupApiKey ||
+      (bundle.marketBackupApiKeysByProvider && Object.keys(bundle.marketBackupApiKeysByProvider).length > 0) ||
       bundle.calendarApiKey ||
       bundle.webhookSecretToken ||
       bundle.supabaseAnonKey
@@ -440,9 +464,17 @@ export async function hydrateDeviceSecrets(): Promise<LocalSecretsBundle | null>
         ...(normalized.aiApiKeysByProvider || {}),
         ...(memorySecrets.aiApiKeysByProvider || {}),
       },
+      aiBackupApiKeysByProvider: {
+        ...(normalized.aiBackupApiKeysByProvider || {}),
+        ...(memorySecrets.aiBackupApiKeysByProvider || {}),
+      },
       marketApiKeysByProvider: {
         ...(normalized.marketApiKeysByProvider || {}),
         ...(memorySecrets.marketApiKeysByProvider || {}),
+      },
+      marketBackupApiKeysByProvider: {
+        ...(normalized.marketBackupApiKeysByProvider || {}),
+        ...(memorySecrets.marketBackupApiKeysByProvider || {}),
       },
     });
     return { ...memorySecrets };

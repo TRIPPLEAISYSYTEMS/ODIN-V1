@@ -519,5 +519,6 @@ export function detectCausalLiquiditySweeps(
 
 export * from './patterns';
 export * from './supplyDemand';
+export * from './structure';
 
 

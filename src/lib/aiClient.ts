@@ -67,9 +67,25 @@ export function getAiHeaders(settings?: UserSettings, authToken?: string): Recor
           (!hasMappedKeys ? localSecrets.aiApiKey : '') ||
           ''
         );
+    const mappedBackupAiKey = localSecrets.aiBackupApiKeysByProvider?.[provider];
+    const hasMappedBackupAiKeys = Boolean(
+      localSecrets.aiBackupApiKeysByProvider &&
+        Object.keys(localSecrets.aiBackupApiKeysByProvider).length > 0
+    );
+    const effectiveAiBackupKey = omitClientSecret
+      ? ''
+      : (
+          settings.aiConfig.backupApiKey?.trim() ||
+          mappedBackupAiKey ||
+          (!hasMappedBackupAiKeys ? localSecrets.aiBackupApiKey : '') ||
+          ''
+        );
 
     headers['x-ai-provider'] = provider;
     headers['x-ai-api-key'] = effectiveAiKey;
+    if (effectiveAiBackupKey && effectiveAiBackupKey !== effectiveAiKey) {
+      headers['x-ai-backup-api-key'] = effectiveAiBackupKey;
+    }
     headers['x-ai-model'] = (settings.aiConfig.model || '').trim();
     headers['x-ai-base-url'] = (settings.aiConfig.baseUrl || '').trim();
   }
@@ -112,10 +128,28 @@ export function getMarketHeaders(settings?: UserSettings, authToken?: string): R
         (!hasMappedKeys ? localSecrets.marketApiKey : '') ||
         ''
       );
+  const mappedBackupKey = provider ? localSecrets.marketBackupApiKeysByProvider?.[provider] : undefined;
+  const hasMappedBackupKeys = Boolean(
+    localSecrets.marketBackupApiKeysByProvider &&
+      Object.keys(localSecrets.marketBackupApiKeysByProvider).length > 0
+  );
+  const effectiveBackupKey = omitClientSecret
+    ? ''
+    : (
+        md?.backupApiKey?.trim() ||
+        mappedBackupKey ||
+        (!hasMappedBackupKeys ? localSecrets.marketBackupApiKey : '') ||
+        ''
+      );
 
-  if (!omitClientSecret && md && md.provider && md.provider !== 'NONE' && effectiveKey) {
+  if (!omitClientSecret && md && md.provider && md.provider !== 'NONE' && (effectiveKey || effectiveBackupKey)) {
     headers['x-market-provider'] = md.provider;
-    headers['x-market-api-key'] = effectiveKey;
+    if (effectiveKey) {
+      headers['x-market-api-key'] = effectiveKey;
+    }
+    if (effectiveBackupKey && effectiveBackupKey !== effectiveKey) {
+      headers['x-market-backup-api-key'] = effectiveBackupKey;
+    }
     if (md.provider === 'OANDA') {
       if (md.oandaAccountId?.trim()) {
         headers['x-oanda-account-id'] = md.oandaAccountId.trim();

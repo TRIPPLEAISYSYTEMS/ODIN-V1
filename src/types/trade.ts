@@ -361,6 +361,7 @@ export type AiProvider = AiProviderId;
 export interface AiProviderConfig {
   provider: AiProvider;
   apiKey: string;
+  backupApiKey?: string;
   model: string;
   baseUrl?: string;
 }
@@ -370,6 +371,7 @@ export type MarketDataProviderId = 'NONE' | 'TWELVEDATA' | 'OANDA';
 export interface MarketDataConfig {
   provider: MarketDataProviderId;
   apiKey: string;
+  backupApiKey?: string;
   oandaAccountId?: string;
   oandaEnv?: 'practice' | 'live';
 }
@@ -453,7 +455,8 @@ export type NotificationCategory =
   | 'RISK'
   | 'PRICE_ALERT'
   | 'COACH'
-  | 'SCOUT';
+  | 'SCOUT'
+  | 'SYSTEM';
 
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
 

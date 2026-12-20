@@ -9,6 +9,11 @@ import {
   detectSupplyDemandZones,
   evaluateZoneFreshness,
 } from '../detectors';
+import {
+  classifyPriceDiscountPremium,
+  computeDiscountPremiumFibLevels,
+  computeFullTradeMarkups,
+} from '../charting/tradeMarkups';
 import { calculateATR, calculateEMA, type CandleData } from '../indicators';
 import { classifyTradeSession } from '../tradingDay';
 import type { POIType, Timeframe, Trade, UserSettings } from '../../types/trade';
@@ -543,37 +548,13 @@ function buildGeometry(
   };
 }
 
-const STANDARD_FIB_RATIOS: ReadonlyArray<{ ratio: number; label: string; isGoldenZone?: boolean }> = [
-  { ratio: 0, label: '0.0%' },
-  { ratio: 0.236, label: '23.6%' },
-  { ratio: 0.382, label: '38.2%' },
-  { ratio: 0.5, label: '50.0% EQ' },
-  { ratio: 0.618, label: '61.8% Golden', isGoldenZone: true },
-  { ratio: 0.705, label: '70.5% OTE', isGoldenZone: true },
-  { ratio: 0.786, label: '78.6% OTE', isGoldenZone: true },
-  { ratio: 1, label: '100.0%' },
-  { ratio: -0.272, label: '-27.2% Ext' },
-];
-
 export function computeFibRetracementLevels(
   swingHighPrice: number,
   swingLowPrice: number,
   direction: 'BULLISH' | 'BEARISH',
   decimals: number = 5
 ): ScoutFibLevel[] {
-  const high = Math.max(swingHighPrice, swingLowPrice);
-  const low = Math.min(swingHighPrice, swingLowPrice);
-  const range = Math.max(0, high - low);
-  return STANDARD_FIB_RATIOS.map(({ ratio, label, isGoldenZone }) => {
-    const rawPrice =
-      direction === 'BULLISH' ? high - range * ratio : low + range * ratio;
-    return {
-      ratio,
-      label,
-      price: roundPrice(rawPrice, decimals),
-      ...(isGoldenZone ? { isGoldenZone: true } : {}),
-    };
-  });
+  return computeDiscountPremiumFibLevels(swingHighPrice, swingLowPrice, direction, decimals);
 }
 
 export function detectMajorSwingHighLow(
@@ -644,9 +625,12 @@ function buildOverlaysForAlert(
   for (const ev of evidence.slice(0, 6)) {
     const color = getFamilyColor(ev.family, ev.direction);
     if (ev.family === 'fvg' || ev.family === 'supplyDemand' || ev.family === 'orderBlock') {
+      const category =
+        ev.family === 'fvg' ? 'FVG' : ev.family === 'orderBlock' ? 'OB' : 'SUPPLY_DEMAND';
       overlays.push({
         kind: 'zone',
         id: `ov-${ev.id}`,
+        category,
         label: ev.label,
         color,
         top: ev.priceTop,
@@ -659,6 +643,7 @@ function buildOverlaysForAlert(
       overlays.push({
         kind: 'line',
         id: `ov-${ev.id}`,
+        category: 'MSS',
         label: ev.label,
         color,
         price: ev.direction === 'BULLISH' ? ev.priceBottom : ev.priceTop,
@@ -670,6 +655,7 @@ function buildOverlaysForAlert(
       overlays.push({
         kind: 'marker',
         id: `ov-${ev.id}`,
+        category: ev.family === 'liquiditySweep' ? 'LIQUIDITY' : undefined,
         label: ev.label,
         color,
         price: ev.direction === 'BULLISH' ? ev.priceBottom : ev.priceTop,
@@ -744,6 +730,7 @@ function buildOverlaysForAlert(
     {
       kind: 'line',
       id: 'ov-entry',
+      category: 'PLAN',
       label: `Entry ${geometry.entryPrice}`,
       color: '#f59e0b',
       price: geometry.entryPrice,
@@ -752,6 +739,7 @@ function buildOverlaysForAlert(
     {
       kind: 'line',
       id: 'ov-sl',
+      category: 'PLAN',
       label: `SL ${geometry.stopLossPrice}`,
       color: '#f43f5e',
       price: geometry.stopLossPrice,
@@ -761,6 +749,7 @@ function buildOverlaysForAlert(
     {
       kind: 'line',
       id: 'ov-tp',
+      category: 'PLAN',
       label: `TP ${geometry.takeProfitPrice}`,
       color: '#10b981',
       price: geometry.takeProfitPrice,
@@ -845,14 +834,32 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
 
     const decimals = getPriceDecimalsForPair(pair, lastBar.close);
     const geometry = buildGeometry(pair, dir, anchor, ltfCandles, minTargetRR);
+    const fullMarkups = computeFullTradeMarkups({
+      pair,
+      candles: ltfCandles,
+      direction: dir,
+      decimals,
+      minFvgAtr: config.minFvgAtr,
+      minImpulseAtr: config.minImpulseAtr,
+    });
     const majorSwings = detectMajorSwingHighLow(ltfCandles, decimals);
-    const swingHigh = majorSwings?.swingHigh;
-    const swingLow = majorSwings?.swingLow;
+    const swingHigh = fullMarkups.swingHigh ?? majorSwings?.swingHigh;
+    const swingLow = fullMarkups.swingLow ?? majorSwings?.swingLow;
     const fibLevels =
-      swingHigh && swingLow
-        ? computeFibRetracementLevels(swingHigh.price, swingLow.price, dir, decimals)
-        : undefined;
-    const overlays = buildOverlaysForAlert(ltfMatches, geometry, ltfCandles, swingHigh, swingLow, fibLevels, dir);
+      fullMarkups.fibLevels.length > 0
+        ? fullMarkups.fibLevels
+        : swingHigh && swingLow
+          ? computeFibRetracementLevels(swingHigh.price, swingLow.price, dir, decimals)
+          : undefined;
+    const alertOverlays = buildOverlaysForAlert(ltfMatches, geometry, ltfCandles, swingHigh, swingLow, fibLevels, dir);
+    const seenIds = new Set(alertOverlays.map((o) => o.id));
+    const overlays: ScoutChartOverlay[] = [...alertOverlays];
+    for (const mk of fullMarkups.overlays) {
+      if (!seenIds.has(mk.id)) {
+        overlays.push(mk);
+        seenIds.add(mk.id);
+      }
+    }
 
     // Gate 1: Kill Zone / Session window only
     let gateResult: ScoutGateResult = 'PASSED';
@@ -1023,6 +1030,8 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     );
   }
 
+  const entryZone = classifyPriceDiscountPremium(alert.geometry.entryPrice, swingHigh.price, swingLow.price);
+
   return {
     alertId: alert.id,
     pair: alert.pair,
@@ -1036,6 +1045,8 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     fibLevels,
     overlays: baseOverlays,
     createdAt: Date.now(),
+    source: 'SCOUT',
+    entryZone,
   };
 }
 

@@ -310,6 +310,7 @@ export function stripSecretsFromSettings(settings: UserSettings): UserSettings {
     aiConfig: {
       provider: aiConfig?.provider || DEFAULT_USER_SETTINGS.aiConfig.provider,
       apiKey: '',
+      backupApiKey: '',
       model: aiConfig?.model || DEFAULT_USER_SETTINGS.aiConfig.model,
       baseUrl: aiConfig?.baseUrl || '',
     },
@@ -318,6 +319,7 @@ export function stripSecretsFromSettings(settings: UserSettings): UserSettings {
           marketDataConfig: {
             provider: marketDataConfig.provider || 'NONE',
             apiKey: '',
+            backupApiKey: '',
             oandaAccountId: marketDataConfig.oandaAccountId || '',
             oandaEnv: marketDataConfig.oandaEnv || 'practice',
           },
@@ -422,10 +424,11 @@ export function dbRecordToSettings(row: any): UserSettings {
       ? {
           provider: rawAi.provider,
           apiKey: '',
+          backupApiKey: '',
           model: String(rawAi.model ?? ''),
           baseUrl: String(rawAi.baseUrl ?? ''),
         }
-      : { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' };
+      : { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '', backupApiKey: '' };
 
   const prefsMeta = coerceRecord(safeRow.preferences_meta, 'user_settings', 'preferences_meta');
   const sanitizedWidgets =
@@ -518,6 +521,7 @@ export function dbRecordToSettings(row: any): UserSettings {
           marketDataConfig: {
             provider: prefsMeta.marketDataConfig.provider || 'NONE',
             apiKey: '',
+            backupApiKey: '',
             oandaAccountId: prefsMeta.marketDataConfig.oandaAccountId || '',
             oandaEnv: prefsMeta.marketDataConfig.oandaEnv === 'live' ? 'live' : 'practice',
           },

@@ -7,6 +7,7 @@ import {
 } from '../lib/postTradeCoach';
 import { getAiHeadersAsync, getAuthHeadersAsync } from '../lib/aiClient';
 import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
+import { notifyFailoverFromResponse } from '../lib/keyFailover';
 import {
   Brain,
   ShieldAlert,
@@ -145,6 +146,7 @@ export const AiPostTradeCoach: React.FC<AiPostTradeCoachProps> = ({ trades }) =>
         headers: { 'Content-Type': 'application/json', ...authHeaders, ...aiHeaders },
         body: JSON.stringify(payload),
       });
+      notifyFailoverFromResponse(res, 'AI', settings.aiConfig?.provider || 'AI', '/api/ai/coach');
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || `AI Coach request failed (HTTP ${res.status})`);

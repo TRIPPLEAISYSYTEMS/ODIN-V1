@@ -1,6 +1,11 @@
 import { UserSettings } from '../../types/trade';
 import { getMarketHeadersAsync } from '../aiClient';
 import { getLocalSecrets } from '../localVault';
+import {
+  emitKeyFailoverEvent,
+  isRateLimitOrQuotaError,
+  notifyFailoverFromResponse,
+} from '../keyFailover';
 import type { Candle } from './qualityReport';
 
 const TD_INTERVAL_MAP: Record<string, string> = {
@@ -28,6 +33,7 @@ export interface MarketQuotesResult {
   status: number;
   quotes: MarketQuoteItem[];
   source: 'backend' | 'twelvedata-direct';
+  usedBackupKey?: boolean;
   error?: string;
 }
 
@@ -40,6 +46,7 @@ export interface MarketCandlesResult {
   interval: string;
   truncated: boolean;
   source: 'backend' | 'twelvedata-direct';
+  usedBackupKey?: boolean;
   error?: string;
 }
 
@@ -92,12 +99,35 @@ function formatUtcDatetime(tsMs: number): string {
 function resolveDirectMarketCredentials(settings?: UserSettings): {
   provider: string;
   apiKey: string;
+  backupApiKey: string;
 } {
   const md = settings?.marketDataConfig;
   const localSecrets = getLocalSecrets();
   const provider = String(md?.provider || 'NONE').trim().toUpperCase();
-  const apiKey = (md?.apiKey?.trim() || localSecrets.marketApiKey || '').trim();
-  return { provider, apiKey };
+  const mappedKey = provider && provider !== 'NONE' ? localSecrets.marketApiKeysByProvider?.[provider] : undefined;
+  const hasMappedKeys = Boolean(
+    localSecrets.marketApiKeysByProvider && Object.keys(localSecrets.marketApiKeysByProvider).length > 0
+  );
+  const apiKey = (
+    md?.apiKey?.trim() ||
+    mappedKey ||
+    (!hasMappedKeys ? localSecrets.marketApiKey : '') ||
+    ''
+  ).trim();
+  const mappedBackup =
+    provider && provider !== 'NONE' ? localSecrets.marketBackupApiKeysByProvider?.[provider] : undefined;
+  const hasMappedBackups = Boolean(
+    localSecrets.marketBackupApiKeysByProvider &&
+      Object.keys(localSecrets.marketBackupApiKeysByProvider).length > 0
+  );
+  const rawBackup = (
+    md?.backupApiKey?.trim() ||
+    mappedBackup ||
+    (!hasMappedBackups ? localSecrets.marketBackupApiKey : '') ||
+    ''
+  ).trim();
+  const backupApiKey = rawBackup && rawBackup !== apiKey ? rawBackup : '';
+  return { provider, apiKey, backupApiKey };
 }
 
 function parseTwelveDataValues(values: any[]): Candle[] {
@@ -190,6 +220,12 @@ export async function requestMarketQuotes(
 
   try {
     const res = await fetch(resolveBackendApiUrl(queryPath), { headers });
+    const didFailover = notifyFailoverFromResponse(
+      res,
+      'MARKET',
+      settings?.marketDataConfig?.provider || 'TWELVEDATA',
+      '/api/market/quotes'
+    );
     const data: any = await res.json().catch(() => ({}));
 
     if (res.ok) {
@@ -198,6 +234,7 @@ export async function requestMarketQuotes(
         status: res.status,
         quotes: normalizeQuotesArray(data?.quotes),
         source: 'backend',
+        ...(didFailover ? { usedBackupKey: true } : {}),
       };
     }
 
@@ -225,7 +262,7 @@ export async function requestMarketQuotes(
   }
 
   // Missing backend or unauthenticated local TwelveData mode: route TwelveData directly over HTTPS CORS
-  const { provider, apiKey } = resolveDirectMarketCredentials(settings);
+  const { provider, apiKey, backupApiKey } = resolveDirectMarketCredentials(settings);
   if (provider === 'NONE') {
     return {
       ok: false,
@@ -244,7 +281,7 @@ export async function requestMarketQuotes(
       error: 'Backend /api/market/quotes not available on this host. OANDA v20 requires the Node server (npm run dev / Docker); TwelveData works directly in browser mode.',
     };
   }
-  if (!apiKey) {
+  if (!apiKey && !backupApiKey) {
     return {
       ok: false,
       status: 400,
@@ -254,21 +291,39 @@ export async function requestMarketQuotes(
     };
   }
 
+  let usingBackup = !apiKey && Boolean(backupApiKey);
   const quotes: MarketQuoteItem[] = [];
   for (const sym of cleanSymbols) {
     try {
-      const direct = await fetchTwelveDataDirectCandles({
-        apiKey,
+      const activeKey = usingBackup ? backupApiKey : apiKey;
+      let direct = await fetchTwelveDataDirectCandles({
+        apiKey: activeKey,
         symbol: sym,
         interval: '1m',
         limit: 5,
       });
+      if (!direct.ok && !usingBackup && backupApiKey && isRateLimitOrQuotaError(direct.status, direct.error)) {
+        usingBackup = true;
+        emitKeyFailoverEvent({
+          kind: 'MARKET',
+          provider: 'TWELVEDATA',
+          reason: direct.error || `HTTP ${direct.status} rate limit reached`,
+          endpoint: 'twelvedata-direct/quotes',
+        });
+        direct = await fetchTwelveDataDirectCandles({
+          apiKey: backupApiKey,
+          symbol: sym,
+          interval: '1m',
+          limit: 5,
+        });
+      }
       if (!direct.ok) {
         return {
           ok: false,
           status: direct.status,
           quotes: [],
           source: 'twelvedata-direct',
+          ...(usingBackup ? { usedBackupKey: true } : {}),
           error: direct.error || `TwelveData check failed (HTTP ${direct.status}).`,
         };
       }
@@ -301,6 +356,7 @@ export async function requestMarketQuotes(
     status: 200,
     quotes,
     source: 'twelvedata-direct',
+    ...(usingBackup ? { usedBackupKey: true } : {}),
   };
 }
 
@@ -325,6 +381,12 @@ export async function requestMarketCandles(
 
   try {
     const res = await fetch(resolveBackendApiUrl(apiPath), { headers });
+    const didFailover = notifyFailoverFromResponse(
+      res,
+      'MARKET',
+      settings?.marketDataConfig?.provider || 'TWELVEDATA',
+      '/api/market/candles'
+    );
     const data: any = await res.json().catch(() => ({}));
     if (res.ok) {
       return {
@@ -336,6 +398,7 @@ export async function requestMarketCandles(
         interval: String(data?.interval || params.interval),
         truncated: Boolean(data?.truncated),
         source: 'backend',
+        ...(didFailover ? { usedBackupKey: true } : {}),
       };
     }
     if (!shouldFallbackToTwelveDataDirect(res, data, settings)) {
@@ -368,8 +431,8 @@ export async function requestMarketCandles(
     }
   }
 
-  const { provider, apiKey } = resolveDirectMarketCredentials(settings);
-  if (provider !== 'TWELVEDATA' || !apiKey) {
+  const { provider, apiKey, backupApiKey } = resolveDirectMarketCredentials(settings);
+  if (provider !== 'TWELVEDATA' || (!apiKey && !backupApiKey)) {
     return {
       ok: false,
       status: 404,
@@ -387,13 +450,31 @@ export async function requestMarketCandles(
   }
 
   try {
-    const direct = await fetchTwelveDataDirectCandles({
-      apiKey,
+    let usedBackupKey = !apiKey && Boolean(backupApiKey);
+    let direct = await fetchTwelveDataDirectCandles({
+      apiKey: usedBackupKey ? backupApiKey : apiKey,
       symbol: params.symbol,
       interval: params.interval,
       start: params.start,
       end: params.end,
     });
+
+    if (!direct.ok && !usedBackupKey && backupApiKey && isRateLimitOrQuotaError(direct.status, direct.error)) {
+      usedBackupKey = true;
+      emitKeyFailoverEvent({
+        kind: 'MARKET',
+        provider: 'TWELVEDATA',
+        reason: direct.error || `HTTP ${direct.status} rate limit reached`,
+        endpoint: 'twelvedata-direct/candles',
+      });
+      direct = await fetchTwelveDataDirectCandles({
+        apiKey: backupApiKey,
+        symbol: params.symbol,
+        interval: params.interval,
+        start: params.start,
+        end: params.end,
+      });
+    }
 
     if (!direct.ok) {
       return {
@@ -405,6 +486,7 @@ export async function requestMarketCandles(
         interval: params.interval,
         truncated: false,
         source: 'twelvedata-direct',
+        ...(usedBackupKey ? { usedBackupKey: true } : {}),
         error: direct.error || `TwelveData returned HTTP ${direct.status}`,
       };
     }
@@ -418,6 +500,7 @@ export async function requestMarketCandles(
       interval: params.interval,
       truncated: direct.candles.length >= 5000,
       source: 'twelvedata-direct',
+      ...(usedBackupKey ? { usedBackupKey: true } : {}),
     };
   } catch (err: any) {
     return {

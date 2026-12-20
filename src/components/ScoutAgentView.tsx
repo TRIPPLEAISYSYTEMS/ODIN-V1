@@ -20,6 +20,7 @@ import { useTrading } from '../context/TradingContext';
 import { getAllUserDatasetsFromIDB } from '../lib/db';
 import { getAiHeadersAsync } from '../lib/aiClient';
 import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
+import { notifyFailoverFromResponse } from '../lib/keyFailover';
 import { classifyTradeSession } from '../lib/tradingDay';
 import {
   buildChartFocusFromScoutAlert,
@@ -417,6 +418,7 @@ export const ScoutAgentView: React.FC = () => {
           },
         }),
       });
+      notifyFailoverFromResponse(res, 'AI', settings.aiConfig?.provider || 'AI', '/api/ai/scout-brief');
       const data: any = await res.json().catch(() => ({}));
       if (!res.ok || !data?.brief) {
         setBriefError(

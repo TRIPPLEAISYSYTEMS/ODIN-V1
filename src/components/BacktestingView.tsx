@@ -36,6 +36,8 @@ import { BacktestAnalyticsPanel } from './backtest/BacktestAnalyticsPanel';
 import { MonteCarloPanel } from './backtest/MonteCarloPanel';
 import { WalkForwardPanel } from './backtest/WalkForwardPanel';
 import { RunComparisonPanel } from './backtest/RunComparisonPanel';
+import { buildTradeChartFocus } from '../lib/charting/tradeMarkups';
+import type { Timeframe } from '../types/trade';
 import {
   Play,
   RotateCw,
@@ -48,6 +50,7 @@ import {
   SlidersHorizontal,
   FileSpreadsheet,
   Settings,
+  CandlestickChart,
 } from 'lucide-react';
 
 type EntryTriggerType =
@@ -204,8 +207,38 @@ function buildEntryCondition(
 }
 
 export const BacktestingView: React.FC = () => {
-  const { settings, batchAddTrades, activeAccount, setActiveTab, openSettingsSection, hasMarketDataConfigured } = useTrading();
+  const {
+    settings,
+    batchAddTrades,
+    activeAccount,
+    setActiveTab,
+    openSettingsSection,
+    hasMarketDataConfigured,
+    openScoutChartFocus,
+  } = useTrading();
   const { activeInstruments, getInstrumentBySymbol } = useInstruments();
+
+  const handleViewTradeOnTradingView = (trade: BacktestTrade) => {
+    const validTfs: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1D'];
+    const tf: Timeframe = validTfs.includes(timeframe as Timeframe) ? (timeframe as Timeframe) : '15m';
+    const focus = buildTradeChartFocus({
+      id: `bt-${trade.id}`,
+      source: 'BACKTEST',
+      tradeId: trade.id,
+      pair: trade.symbol,
+      timeframe: tf,
+      direction: trade.direction === 'BUY' ? 'BULLISH' : 'BEARISH',
+      candles: lastCandles,
+      entryPrice: trade.entryPrice,
+      stopLossPrice: trade.initialStopPrice ?? trade.stopLossPrice,
+      takeProfitPrice: trade.takeProfitPrice,
+      exitPrice: trade.exitPrice,
+      entryTime: trade.entryTime,
+      exitTime: trade.exitTime,
+      primaryLabel: `Backtest ${trade.direction} · ${trade.exitReason} (${trade.realizedR}R)`,
+    });
+    openScoutChartFocus(focus);
+  };
 
   const hasMarketKey = hasMarketDataConfigured;
 
@@ -1676,7 +1709,7 @@ export const BacktestingView: React.FC = () => {
                               <th className="p-2.5 font-medium text-right">Net P&amp;L</th>
                               <th className="p-2.5 font-medium text-right">R</th>
                               <th className="p-2.5 font-medium">Exit Reason</th>
-                              <th className="p-2.5 font-medium text-center">Replay</th>
+                              <th className="p-2.5 font-medium text-center">Chart / Replay</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800">
@@ -1706,15 +1739,27 @@ export const BacktestingView: React.FC = () => {
                                 </td>
                                 <td className="p-2.5 text-right font-mono tabular-nums">{t.realizedR}R</td>
                                 <td className="p-2.5 text-[11px] font-mono text-slate-400 whitespace-nowrap">{t.exitReason}</td>
-                                <td className="p-2.5 text-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedTradeForReplay(t)}
-                                    className="p-1.5 hover:bg-slate-800 text-amber-400 rounded-md cursor-pointer"
-                                    title="Replay trade on candles"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </button>
+                                <td className="p-2.5 text-center whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleViewTradeOnTradingView(t)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 text-[11px] font-semibold rounded-md cursor-pointer"
+                                      title="Open trade on TradingView with full BOS, OB, FVG, IFVG, S&D, Liquidity & Fib markups"
+                                    >
+                                      <CandlestickChart className="w-3 h-3" />
+                                      <span>View Chart</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedTradeForReplay(t)}
+                                      className="p-1.5 hover:bg-slate-800 text-slate-300 hover:text-amber-300 rounded-md cursor-pointer"
+                                      title="Replay trade on candles"
+                                      aria-label={`Replay ${t.symbol} trade`}
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             ))}
@@ -1774,6 +1819,10 @@ export const BacktestingView: React.FC = () => {
           timeframe={timeframe}
           executedAt={runExecutedAt ?? undefined}
           onClose={() => setSelectedTradeForReplay(null)}
+          onOpenTradingView={(tr) => {
+            setSelectedTradeForReplay(null);
+            handleViewTradeOnTradingView(tr);
+          }}
         />
       )}
 
