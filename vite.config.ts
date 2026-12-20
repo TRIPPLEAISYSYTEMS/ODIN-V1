@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -18,6 +19,7 @@ export default defineConfig(({ command, mode }) => {
   const base = resolvePublicBasePath();
   const isVitest = Boolean(process.env.VITEST);
   const env = loadEnv(mode, rootDir, '');
+  const sentryAuthToken = (env.SENTRY_AUTH_TOKEN || process.env.SENTRY_AUTH_TOKEN || '').trim();
 
   const staticSupabaseUrl = (
     env.SUPABASE_URL ||
@@ -200,6 +202,15 @@ export default defineConfig(({ command, mode }) => {
           type: 'module',
         },
       }),
+      ...(command === 'build' && !isVitest && sentryAuthToken
+        ? [
+            sentryVitePlugin({
+              org: 'trippleaisystems',
+              project: 'odin',
+              authToken: sentryAuthToken,
+            }),
+          ]
+        : []),
     ],
     resolve: {
       alias: {

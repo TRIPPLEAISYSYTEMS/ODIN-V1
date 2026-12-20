@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import * as Sentry from '@sentry/react';
 import { AlertCircle, RotateCcw } from 'lucide-react';
 import { isDynamicImportError, triggerChunkReloadOnce } from '../lib/chunkRecovery';
 
@@ -23,6 +24,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Uncaught Error Boundary Exception:', error, errorInfo);
+    Sentry.captureException(error, {
+      extra: {
+        componentStack: errorInfo.componentStack,
+        isChunkError: isDynamicImportError(error),
+      },
+    });
     if (isDynamicImportError(error)) {
       triggerChunkReloadOnce();
     }

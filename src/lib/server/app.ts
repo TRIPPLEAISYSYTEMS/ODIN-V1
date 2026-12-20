@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { createClient } from '@supabase/supabase-js';
 import { GoogleGenAI } from '@google/genai';
+import * as Sentry from '@sentry/node';
 import {
   MarketDataProvider,
   TwelveDataProvider,
@@ -301,8 +302,21 @@ export function createApp(options: CreateAppOptions = {}): Express {
   }
 
   const connectSrc = supabaseOrigin
-    ? ["'self'", supabaseOrigin, 'https://api.twelvedata.com']
-    : ["'self'", 'https://api.twelvedata.com'];
+    ? [
+        "'self'",
+        supabaseOrigin,
+        'https://api.twelvedata.com',
+        'https://*.ingest.de.sentry.io',
+        'https://*.ingest.sentry.io',
+        'https://*.sentry.io',
+      ]
+    : [
+        "'self'",
+        'https://api.twelvedata.com',
+        'https://*.ingest.de.sentry.io',
+        'https://*.ingest.sentry.io',
+        'https://*.sentry.io',
+      ];
   const imgSrc = supabaseOrigin
     ? ["'self'", 'data:', 'blob:', supabaseOrigin, 'https://*.googleusercontent.com']
     : ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com'];
@@ -310,6 +324,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const scriptSrc = options.isViteDev
     ? ["'self'", "'unsafe-inline'", 'https://s3.tradingview.com']
     : ["'self'", 'https://s3.tradingview.com'];
+
+  // Enable Chromium JS Self-Profiling API for Sentry Browser Profiling
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Document-Policy', 'js-profiling');
+    next();
+  });
 
   app.use(
     helmet({
@@ -1056,20 +1076,69 @@ export function createApp(options: CreateAppOptions = {}): Express {
     const config = await resolveRequestAiConfig(params.req);
     const primaryKey = config.apiKey || '';
     const backupKey = config.backupApiKey && config.backupApiKey !== primaryKey ? config.backupApiKey : '';
+    const providerTag = String(config.provider || 'UNKNOWN').toUpperCase();
+    const modelTag = String(config.model || 'default');
+    const startedAt = Date.now();
 
     if (!primaryKey && backupKey) {
-      return {
-        ...(await executeAiWithConfig({ ...params, config: { ...config, apiKey: backupKey } })),
-        usedBackupKey: true,
-      };
+      try {
+        const result = await executeAiWithConfig({ ...params, config: { ...config, apiKey: backupKey } });
+        const durationMs = Date.now() - startedAt;
+        Sentry.metrics.count('ai.requests', 1, {
+          attributes: { provider: providerTag, model: modelTag, status: 'ok', used_backup: true },
+        });
+        Sentry.metrics.distribution('ai.latency_ms', durationMs, {
+          unit: 'millisecond',
+          attributes: { provider: providerTag, model: modelTag },
+        });
+        Sentry.logger.info('AI completion succeeded via backup key', {
+          provider: providerTag,
+          model: modelTag,
+          durationMs,
+        });
+        return { ...result, usedBackupKey: true };
+      } catch (err: any) {
+        const status = err instanceof HttpStatusError ? err.statusCode : err instanceof SafeFetchError ? err.statusCode : 500;
+        Sentry.metrics.count('ai.requests', 1, {
+          attributes: { provider: providerTag, model: modelTag, status: String(status), used_backup: true },
+        });
+        Sentry.logger.error('AI completion failed on backup key', {
+          provider: providerTag,
+          model: modelTag,
+          status,
+        });
+        throw err;
+      }
     }
 
     try {
-      return await executeAiWithConfig({ ...params, config });
+      const result = await executeAiWithConfig({ ...params, config });
+      const durationMs = Date.now() - startedAt;
+      Sentry.metrics.count('ai.requests', 1, {
+        attributes: { provider: providerTag, model: modelTag, status: 'ok', used_backup: false },
+      });
+      Sentry.metrics.distribution('ai.latency_ms', durationMs, {
+        unit: 'millisecond',
+        attributes: { provider: providerTag, model: modelTag },
+      });
+      Sentry.logger.info('AI completion succeeded', {
+        provider: providerTag,
+        model: modelTag,
+        durationMs,
+      });
+      return result;
     } catch (err: any) {
       const status = err instanceof HttpStatusError ? err.statusCode : err instanceof SafeFetchError ? err.statusCode : undefined;
       const errMsg = sanitizeSnippet(err?.message, 'AI rate limit reached', 180);
       if (backupKey && isRateLimitOrQuotaError(status, errMsg)) {
+        Sentry.metrics.count('ai.key_failovers', 1, {
+          attributes: { provider: providerTag, model: modelTag },
+        });
+        Sentry.logger.warn('AI primary key rate-limited; failing over to backup key', {
+          provider: providerTag,
+          model: modelTag,
+          status: status ?? 429,
+        });
         params.req.res?.setHeader(
           KEY_FAILOVER_HEADER,
           encodeKeyFailoverHeader({
@@ -1082,8 +1151,24 @@ export function createApp(options: CreateAppOptions = {}): Express {
           ...params,
           config: { ...config, apiKey: backupKey },
         });
+        const durationMs = Date.now() - startedAt;
+        Sentry.metrics.count('ai.requests', 1, {
+          attributes: { provider: providerTag, model: modelTag, status: 'ok', used_backup: true },
+        });
+        Sentry.metrics.distribution('ai.latency_ms', durationMs, {
+          unit: 'millisecond',
+          attributes: { provider: providerTag, model: modelTag },
+        });
         return { ...retryResult, usedBackupKey: true };
       }
+      Sentry.metrics.count('ai.requests', 1, {
+        attributes: { provider: providerTag, model: modelTag, status: String(status ?? 500), used_backup: false },
+      });
+      Sentry.logger.error('AI completion failed', {
+        provider: providerTag,
+        model: modelTag,
+        status: status ?? 500,
+      });
       throw err;
     }
   }

@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
-    "start": "NODE_ENV=production tsx server.ts",
+    "dev": "tsx --import ./instrument.node.mjs server.ts",
+    "start": "NODE_ENV=production tsx --import ./instrument.node.mjs server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -14,6 +14,10 @@
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
+    "@sentry/bundler-plugins": "^11.28.0",
+    "@sentry/node": "^11.28.0",
+    "@sentry/profiling-node": "^11.28.0",
+    "@sentry/react": "^11.28.0",
     "@supabase/supabase-js": "^2.118.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-virtual": "^3.15.4",

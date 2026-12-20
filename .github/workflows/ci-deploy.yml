@@ -47,7 +47,7 @@ jobs:
 
       - name: Production server /healthz smoke check
         run: |
-          PORT=3100 NODE_ENV=production ./node_modules/.bin/tsx server.ts > /tmp/odin-server.log 2>&1 &
+          PORT=3100 NODE_ENV=production ./node_modules/.bin/tsx --import ./instrument.node.mjs server.ts > /tmp/odin-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
@@ -106,6 +106,7 @@ jobs:
           PUBLIC_BASE_PATH: ${{ steps.pages_base.outputs.base_path }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL || 'https://ejauqxthugjlwwfunmyz.supabase.co' }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY || 'sb_publishable_2M7RMHwRCD6GGOVs-3llig_GSkIVwQU' }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           npm run build
           cp dist/index.html dist/404.html
