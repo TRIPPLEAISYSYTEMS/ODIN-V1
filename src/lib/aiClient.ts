@@ -2,7 +2,8 @@ import { UserSettings } from '../types/trade';
 import * as supabaseMod from './supabase';
 import { getLocalSecrets } from './localVault';
 
-let serverVaultEnabled = true;
+let serverVaultEnabled = false;
+let activeVaultProbePromise: Promise<unknown> | null = null;
 
 export function setServerVaultEnabled(enabled: boolean): void {
   serverVaultEnabled = enabled;
@@ -10,6 +11,18 @@ export function setServerVaultEnabled(enabled: boolean): void {
 
 export function getServerVaultEnabled(): boolean {
   return serverVaultEnabled;
+}
+
+export function registerServerVaultProbe(probe: Promise<unknown> | null): void {
+  activeVaultProbePromise = probe;
+}
+
+export async function waitForServerVaultCheck(): Promise<void> {
+  if (activeVaultProbePromise) {
+    try {
+      await activeVaultProbePromise;
+    } catch {}
+  }
 }
 
 export async function getSupabaseAccessToken(): Promise<string | undefined> {
@@ -41,10 +54,22 @@ export function getAiHeaders(settings?: UserSettings, authToken?: string): Recor
   const omitClientSecret = Boolean(authToken && serverVaultEnabled);
 
   if (settings && settings.aiConfig) {
-    headers['x-ai-provider'] = settings.aiConfig.provider || 'GEMINI';
-    headers['x-ai-api-key'] = omitClientSecret
+    const provider = String(settings.aiConfig.provider || 'GEMINI').trim().toUpperCase();
+    const mappedKey = localSecrets.aiApiKeysByProvider?.[provider];
+    const hasMappedKeys = Boolean(
+      localSecrets.aiApiKeysByProvider && Object.keys(localSecrets.aiApiKeysByProvider).length > 0
+    );
+    const effectiveAiKey = omitClientSecret
       ? ''
-      : (settings.aiConfig.apiKey?.trim() || localSecrets.aiApiKey || '');
+      : (
+          settings.aiConfig.apiKey?.trim() ||
+          mappedKey ||
+          (!hasMappedKeys ? localSecrets.aiApiKey : '') ||
+          ''
+        );
+
+    headers['x-ai-provider'] = provider;
+    headers['x-ai-api-key'] = effectiveAiKey;
     headers['x-ai-model'] = (settings.aiConfig.model || '').trim();
     headers['x-ai-base-url'] = (settings.aiConfig.baseUrl || '').trim();
   }
@@ -61,6 +86,7 @@ export function getAiHeaders(settings?: UserSettings, authToken?: string): Recor
 }
 
 export async function getAiHeadersAsync(settings?: UserSettings): Promise<Record<string, string>> {
+  await waitForServerVaultCheck();
   const token = await getSupabaseAccessToken();
   return getAiHeaders(settings, token);
 }
@@ -72,8 +98,20 @@ export function getMarketHeaders(settings?: UserSettings, authToken?: string): R
   const headers: Record<string, string> = {};
   const localSecrets = getLocalSecrets();
   const md = settings?.marketDataConfig;
+  const provider = String(md?.provider || '').trim().toUpperCase();
   const omitClientSecret = Boolean(authToken && serverVaultEnabled);
-  const effectiveKey = omitClientSecret ? '' : (md?.apiKey?.trim() || localSecrets.marketApiKey || '');
+  const mappedKey = provider ? localSecrets.marketApiKeysByProvider?.[provider] : undefined;
+  const hasMappedKeys = Boolean(
+    localSecrets.marketApiKeysByProvider && Object.keys(localSecrets.marketApiKeysByProvider).length > 0
+  );
+  const effectiveKey = omitClientSecret
+    ? ''
+    : (
+        md?.apiKey?.trim() ||
+        mappedKey ||
+        (!hasMappedKeys ? localSecrets.marketApiKey : '') ||
+        ''
+      );
 
   if (!omitClientSecret && md && md.provider && md.provider !== 'NONE' && effectiveKey) {
     headers['x-market-provider'] = md.provider;
@@ -94,6 +132,7 @@ export function getMarketHeaders(settings?: UserSettings, authToken?: string): R
 }
 
 export async function getMarketHeadersAsync(settings?: UserSettings): Promise<Record<string, string>> {
+  await waitForServerVaultCheck();
   const token = await getSupabaseAccessToken();
   return getMarketHeaders(settings, token);
 }
@@ -124,6 +163,7 @@ export function getCalendarHeaders(settings?: UserSettings, authToken?: string):
 }
 
 export async function getCalendarHeadersAsync(settings?: UserSettings): Promise<Record<string, string>> {
+  await waitForServerVaultCheck();
   const token = await getSupabaseAccessToken();
   return getCalendarHeaders(settings, token);
 }

@@ -58,7 +58,34 @@ import { MarketScreenerView } from '../../components/MarketScreenerView';
 import { SettingsPanel } from '../../components/SettingsPanel';
 import { WidgetStandaloneView } from '../../components/WidgetStandaloneView';
 import { createApp } from '../server/app';
-import type { Trade } from '../../types/trade';
+import { WidgetRegistry } from '../server/widgetRegistry';
+import { BackgroundAlertManager } from '../server/backgroundAlertLoop';
+import {
+  coerceArray,
+  coerceEnum,
+  coerceFiniteNumber,
+  coerceOptionalFiniteNumber,
+  coerceRecord,
+  coerceTimestampMs,
+  DbAccountBaseSchema,
+  DbTradeBaseSchema,
+  decodeSafeBatch,
+  decodeValidatedRows,
+  getDbSanitizationReport,
+  resetDbSanitizationStats,
+  sanitizeStringArray,
+  sanitizeWidgetPreferences,
+} from '../validation/dbRowSchemas';
+import {
+  buildWidgetSnapshot,
+  filterSnapshotByFeatures,
+  resolveWidgetPreferences,
+} from '../widgets/widgetSnapshot';
+import {
+  DEFAULT_USER_SETTINGS,
+  type Trade,
+  type TradingAccount,
+} from '../../types/trade';
 
 async function startTestServer(opts: Parameters<typeof createApp>[0] = {}) {
   const app = createApp(opts);
@@ -428,5 +455,195 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
     expect(await screen.findByTestId('odin-standalone-widget')).toBeTruthy();
     expect(screen.queryByText(/Session/i)).toBeNull();
     expect(screen.getByRole('button', { name: /\+ Log Setup/i })).toBeTruthy();
+  });
+
+  it('validates & quarantines malformed DB rows via dbRowSchemas without throwing', () => {
+    resetDbSanitizationStats();
+
+    expect(coerceFiniteNumber('not-a-num', 42, 'trades', 'entry')).toBe(42);
+    expect(coerceOptionalFiniteNumber('bad', 'trades', 'pnl')).toBeUndefined();
+    expect(coerceOptionalFiniteNumber('')).toBeUndefined();
+    expect(coerceTimestampMs('2026-12-20T00:00:00Z', 0)).toBeGreaterThan(0);
+    expect(coerceTimestampMs('invalid-date', 999, 'trades', 'created')).toBe(999);
+    expect(coerceEnum('BAD', ['BUY', 'SELL'] as const, 'BUY', 'trades', 'dir')).toBe('BUY');
+    expect(coerceRecord(['bad'], 'settings', 'ai')).toEqual({});
+    expect(coerceArray('bad', 'trades', 'tags')).toEqual([]);
+    expect(sanitizeStringArray([1, 'valid', ''], [], 'trades', 'tags')).toEqual(['valid']);
+    expect(sanitizeStringArray('bad', ['fallback'], 'trades', 'tags')).toEqual(['fallback']);
+
+    const prefs = sanitizeWidgetPreferences({
+      enabledFeatures: ['account_equity', 'unknown_feature'],
+      platformTarget: 'android',
+      compactDensity: true,
+      refreshSeconds: 120,
+    });
+    expect(prefs?.preferredPlatform).toBe('android');
+    expect(prefs?.enabledFeatures).toEqual(['account_equity']);
+    expect(prefs?.compactMode).toBe(true);
+    expect(prefs?.refreshIntervalSec).toBe(120);
+    expect(sanitizeWidgetPreferences(null)).toBeUndefined();
+
+    const decoded = decodeValidatedRows(
+      [
+        { id: 't1', entry_price: '1.085', stop_loss_price: '1.080', take_profit_price: '1.095' },
+        { id: '', entry_price: '1.085' },
+        'corrupt-string',
+      ],
+      DbTradeBaseSchema,
+      'trades'
+    );
+    expect(decoded.items).toHaveLength(1);
+    expect(decoded.quarantinedCount).toBe(2);
+
+    const safeBatch = decodeSafeBatch(
+      [
+        { id: 'a1', initial_balance: '100000', current_balance: 'bad' },
+        { id: null },
+      ],
+      'accounts',
+      (row) => row,
+      DbAccountBaseSchema
+    );
+    expect(safeBatch).toHaveLength(1);
+    expect(safeBatch[0].initial_balance).toBe(100000);
+    expect(safeBatch[0].current_balance).toBe(50000);
+
+    const report = getDbSanitizationReport();
+    expect(report.totalQuarantined).toBeGreaterThanOrEqual(3);
+    expect(report.totalRepaired).toBeGreaterThanOrEqual(5);
+  });
+
+  it('builds prop-firm widget snapshots, filters all features, and runs WidgetRegistry + BackgroundAlertManager cycles', async () => {
+    const propAccount: TradingAccount = {
+      id: 'acc-prop-vitest',
+      name: 'FTMO 100K',
+      type: 'PROP_FIRM',
+      initialBalance: 100000,
+      currentBalance: 103500,
+      currency: 'USD',
+      propFirmConfig: {
+        propFirmName: 'FTMO 100K',
+        targetEquity: 110000,
+        targetProfitPct: 10,
+        maxTotalDrawdownPct: 10,
+        maxDailyLossPct: 5,
+        trailingDrawdown: false,
+        status: 'ACTIVE',
+      },
+      transactions: [],
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_000_000,
+    };
+
+    const snap = buildWidgetSnapshot({
+      activeAccount: propAccount,
+      trades: [
+        { ...makeSampleTrade(0), accountId: 'acc-prop-vitest', status: 'OPEN', date: '2026-12-20' },
+        { ...makeSampleTrade(1), accountId: 'acc-prop-vitest', status: 'WIN', pnlUSD: 1500, date: '2026-12-20' },
+      ],
+      settings: DEFAULT_USER_SETTINGS,
+      alerts: [
+        {
+          id: 'al-1',
+          symbol: 'EUR/USD',
+          targetPrice: 1.09,
+          condition: 'ABOVE',
+          message: 'Alert',
+          createdAt: 1,
+          isTriggered: false,
+          isPersistent: false,
+        },
+      ],
+      now: new Date('2026-12-20T07:30:00Z'),
+    });
+    expect(snap.propCushionPct).toBe(13.5);
+    expect(snap.openTradesCount).toBe(1);
+    expect(snap.armedAlertsCount).toBe(1);
+
+    const allFiltered = filterSnapshotByFeatures(snap, [
+      'account_equity',
+      'prop_cushion',
+      'kill_zone',
+      'open_trades',
+      'price_alerts',
+      'quick_log',
+    ]);
+    expect(allFiltered.propCushionFormatted).toBe('13.50% DD Cushion');
+    expect(allFiltered.alertsSummary).toBe('1 Armed · 0 Triggered');
+    expect(allFiltered.openTradesCount).toBe(1);
+
+    const resolved = resolveWidgetPreferences(DEFAULT_USER_SETTINGS);
+    expect(resolved.preferredPlatform).toBe('windows');
+
+    const reg = new WidgetRegistry();
+    const tok = reg.issueToken('user-cov');
+    expect(reg.getTokenMetadata('user-cov').configured).toBe(true);
+    expect(reg.resolveUserIdByToken(tok.token)).toBe('user-cov');
+    reg.revokeToken('user-cov');
+    expect(reg.getTokenMetadata('user-cov').configured).toBe(false);
+
+    const loop = new BackgroundAlertManager({
+      intervalMs: 60_000,
+      resolveProviderForUser: async () => ({
+        name: 'MockFeed',
+        fetchSymbols: async () => [],
+        fetchCandles: async ({ symbol }) => ({
+          provider: 'MockFeed',
+          symbol,
+          interval: '1m',
+          truncated: false,
+          windowsFetched: 1,
+          cacheHits: 0,
+          candles: [
+            { timestamp: 1, open: 1.08, high: 1.085, low: 1.079, close: 1.081, volume: 5 },
+            { timestamp: 2, open: 1.081, high: 1.095, low: 1.08, close: 1.092, volume: 8 },
+          ],
+        }),
+      }),
+      resolveWebhookForUser: async () => null,
+    });
+    loop.upsertMonitor({
+      userId: 'user-cov',
+      enabled: true,
+      alerts: [
+        {
+          id: 'al-loop',
+          symbol: 'EUR/USD',
+          targetPrice: 1.09,
+          condition: 'ABOVE',
+          message: 'Fired',
+          createdAt: 1,
+          isTriggered: false,
+          isPersistent: false,
+        },
+      ],
+    });
+    const cycleRes = await loop.runCycleNow();
+    expect(cycleRes.triggeredTotal).toBe(1);
+    expect(loop.getStatus('user-cov').activeAlertCount).toBe(0);
+    loop.clearMonitor('user-cov');
+    expect(loop.getStatus('user-cov').enabled).toBe(false);
+    loop.stop();
+  });
+
+  it('supports interactive Fib Retracement inputs and Bearish flip inside TradingView Markup Dock', async () => {
+    render(
+      <ConsentProvider>
+        <TradingProvider>
+          <ChartsView />
+        </TradingProvider>
+      </ConsentProvider>
+    );
+
+    const fibBtn = await screen.findByRole('button', { name: /Fib & Swings/i });
+    fireEvent.click(fibBtn);
+    expect(await screen.findByTestId('tv-scout-markup-dock')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(/Fib Swing High/i), { target: { value: '2700' } });
+    fireEvent.change(screen.getByLabelText(/Fib Swing Low/i), { target: { value: '2600' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Bear$/i }));
+
+    expect(screen.getByText(/61\.8% Golden/i)).toBeTruthy();
+    expect(screen.getByText(/2661\.80000|2661\.80/)).toBeTruthy();
   });
 });

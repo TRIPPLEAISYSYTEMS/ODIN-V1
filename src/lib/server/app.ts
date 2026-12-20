@@ -808,6 +808,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'ODIN-Trading-System/1.0',
             'x-api-key': apiKey,
             'anthropic-version': '2023-06-01',
           },
@@ -856,7 +858,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           normalizedBaseUrl = `${parsedBase.origin}/api/v1`;
         }
       } else if (provider === 'GROQ' && parsedBase.hostname.toLowerCase() === 'api.groq.com') {
-        if (cleanPath === '' || cleanPath === '/openai') {
+        if (cleanPath === '' || cleanPath === '/openai' || cleanPath === '/v1') {
           normalizedBaseUrl = `${parsedBase.origin}/openai/v1`;
         }
       } else if (cleanPath === '' && !normalizedBaseUrl.endsWith('/v1')) {
@@ -902,6 +904,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'User-Agent': 'ODIN-Trading-System/1.0',
       'Authorization': `Bearer ${apiKey}`,
     };
 
@@ -1102,6 +1106,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           'trading_accounts',
           'user_instruments',
           'user_price_alerts',
+          'user_client_vault',
           'user_settings',
         ];
         for (const tbl of userIdTables) {
@@ -1178,13 +1183,32 @@ export function createApp(options: CreateAppOptions = {}): Express {
           return res.status(400).json({ error: 'Invalid AI configuration', details: parsed.error.format() });
         }
         const data = parsed.data;
+        const existing = await vault.getSecret(userId, 'ai');
+        const prevKeysMap: Record<string, string> =
+          existing?.payload?.keysByProvider && typeof existing.payload.keysByProvider === 'object'
+            ? { ...existing.payload.keysByProvider }
+            : {};
+        if (existing?.payload?.provider && existing?.payload?.apiKey && !prevKeysMap[existing.payload.provider]) {
+          prevKeysMap[String(existing.payload.provider).toUpperCase()] = String(existing.payload.apiKey);
+        }
         let effectiveKey = data.apiKey;
         if (!effectiveKey && data.provider !== 'CUSTOM') {
-          const existing = await vault.getSecret(userId, 'ai');
-          if (existing?.payload?.apiKey && existing.payload.provider === data.provider) {
+          if (prevKeysMap[data.provider]) {
+            effectiveKey = String(prevKeysMap[data.provider]);
+          } else if (existing?.payload?.apiKey && existing.payload.provider === data.provider) {
             effectiveKey = String(existing.payload.apiKey);
           } else {
             return res.status(400).json({ error: `API key is required for ${data.provider}.` });
+          }
+        }
+        if (effectiveKey) {
+          prevKeysMap[data.provider] = effectiveKey;
+        }
+        const providerKeysLast4: Record<string, string> = {};
+        for (const [prov, keyVal] of Object.entries(prevKeysMap)) {
+          const cleanVal = String(keyVal || '').trim();
+          if (cleanVal) {
+            providerKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
           }
         }
         let validatedBaseUrl = '';
@@ -1206,11 +1230,17 @@ export function createApp(options: CreateAppOptions = {}): Express {
           secretPayload: {
             provider: data.provider,
             apiKey: effectiveKey,
+            keysByProvider: prevKeysMap,
             model: data.model,
             baseUrl: validatedBaseUrl,
           },
           primarySecretForLast4: effectiveKey || data.model,
-          meta: { provider: data.provider, model: data.model, baseUrl: validatedBaseUrl },
+          meta: {
+            provider: data.provider,
+            model: data.model,
+            baseUrl: validatedBaseUrl,
+            providerKeysLast4,
+          },
         });
         return res.json({ secret: metadata });
       }
@@ -1221,24 +1251,44 @@ export function createApp(options: CreateAppOptions = {}): Express {
           return res.status(400).json({ error: 'Invalid market data configuration', details: parsed.error.format() });
         }
         const data = parsed.data;
+        const existing = await vault.getSecret(userId, 'marketdata');
+        const prevKeysMap: Record<string, string> =
+          existing?.payload?.keysByProvider && typeof existing.payload.keysByProvider === 'object'
+            ? { ...existing.payload.keysByProvider }
+            : {};
+        if (existing?.payload?.provider && existing?.payload?.apiKey && !prevKeysMap[existing.payload.provider]) {
+          prevKeysMap[String(existing.payload.provider).toUpperCase()] = String(existing.payload.apiKey);
+        }
         let effectiveKey = (data.apiKey || '').trim();
         if (!effectiveKey) {
-          const existing = await vault.getSecret(userId, 'marketdata');
-          if (existing?.payload?.apiKey && existing.payload.provider === data.provider) {
+          if (prevKeysMap[data.provider]) {
+            effectiveKey = String(prevKeysMap[data.provider]);
+          } else if (existing?.payload?.apiKey && existing.payload.provider === data.provider) {
             effectiveKey = String(existing.payload.apiKey);
           } else {
             return res.status(400).json({ error: `Market data API key is required for ${data.provider}.` });
           }
         }
+        if (effectiveKey) {
+          prevKeysMap[data.provider] = effectiveKey;
+        }
+        const providerKeysLast4: Record<string, string> = {};
+        for (const [prov, keyVal] of Object.entries(prevKeysMap)) {
+          const cleanVal = String(keyVal || '').trim();
+          if (cleanVal) {
+            providerKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
+          }
+        }
         const metadata = await vault.saveSecret({
           userId,
           kind: 'marketdata',
-          secretPayload: { ...data, apiKey: effectiveKey },
+          secretPayload: { ...data, apiKey: effectiveKey, keysByProvider: prevKeysMap },
           primarySecretForLast4: effectiveKey,
           meta: {
             provider: data.provider,
             accountId: data.accountId || '',
             oandaEnvironment: data.oandaEnvironment,
+            providerKeysLast4,
           },
         });
         return res.json({ secret: metadata });
@@ -1402,8 +1452,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
         const savedProvider = String(existing?.payload?.provider || '').trim().toUpperCase();
         const provider = String(draft?.provider || savedProvider || 'GEMINI').trim().toUpperCase();
         const draftKey = typeof draft?.apiKey === 'string' ? draft.apiKey.trim() : '';
+        const savedProviderMapKey =
+          existing?.payload?.keysByProvider && typeof existing.payload.keysByProvider === 'object'
+            ? String(existing.payload.keysByProvider[provider] || '').trim()
+            : '';
         const savedKey =
-          existing && savedProvider === provider ? String(existing.payload.apiKey || '').trim() : '';
+          savedProviderMapKey ||
+          (existing && savedProvider === provider ? String(existing.payload.apiKey || '').trim() : '');
         const apiKey = draftKey || savedKey;
 
         const draftModel = typeof draft?.model === 'string' ? draft.model.trim() : undefined;
@@ -1456,8 +1511,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
         }
 
         const draftKey = typeof draft?.apiKey === 'string' ? draft.apiKey.trim() : '';
+        const savedProviderMapKey =
+          existing?.payload?.keysByProvider && typeof existing.payload.keysByProvider === 'object'
+            ? String(existing.payload.keysByProvider[rawProvider] || '').trim()
+            : '';
         const savedKey =
-          existing && savedProvider === rawProvider ? String(existing.payload.apiKey || '').trim() : '';
+          savedProviderMapKey ||
+          (existing && savedProvider === rawProvider ? String(existing.payload.apiKey || '').trim() : '');
         const apiKey = draftKey || savedKey;
         if (!apiKey) {
           throw new HttpStatusError(400, `API key is required to test ${rawProvider}.`);
@@ -2216,6 +2276,9 @@ Respond strictly as JSON matching the schema.`;
               apiKey: effectiveGeminiKey,
               httpOptions: {
                 timeout: aiRouteTimeoutMs,
+                headers: {
+                  'User-Agent': 'ODIN-Trading-System/1.0',
+                },
               },
             });
 
@@ -2788,8 +2851,9 @@ Respond strictly as JSON matching the schema.`;
 
     const headerProvider = (req.headers['x-market-provider'] || '').toString().trim().toUpperCase();
     const headerKey = (req.headers['x-market-api-key'] || '').toString().trim();
+    const allowByoHeaders = !vault && (!isCloudMode || Boolean(options.allowMissingVaultConfig));
     const localMarketHint: UserLocalMarketHint | undefined =
-      !isCloudMode && headerKey
+      allowByoHeaders && headerKey
         ? {
             provider: headerProvider === 'OANDA' ? 'OANDA' : 'TWELVEDATA',
             apiKey: headerKey,
@@ -2806,7 +2870,7 @@ Respond strictly as JSON matching the schema.`;
       enabled: parseResult.data.enabled,
       alerts: parseResult.data.alerts as PriceAlert[],
       localMarketHint,
-      webhookHint: !isCloudMode ? parseResult.data.webhookConfig : undefined,
+      webhookHint: allowByoHeaders ? parseResult.data.webhookConfig : undefined,
     });
 
     await syncAlertsToSupabase(userId, parseResult.data.alerts as PriceAlert[], parseResult.data.enabled);
@@ -2949,7 +3013,10 @@ Respond strictly as JSON matching the schema.`;
 
     if (feedUrl) {
       try {
-        const requestHeaders: Record<string, string> = {};
+        const requestHeaders: Record<string, string> = {
+          'User-Agent': 'ODIN-Trading-System/1.0',
+          'Accept': 'application/json',
+        };
         if (apiKey) {
           requestHeaders['Authorization'] = `Bearer ${apiKey}`;
         }

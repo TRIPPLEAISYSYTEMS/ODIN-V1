@@ -11,7 +11,7 @@ import {
   NewsFeedConfigItem,
   UserSettings,
 } from '../../types/trade';
-import { maskSecretValue } from '../../lib/localVault';
+import { getLocalSecrets, maskSecretValue } from '../../lib/localVault';
 import { AI_PROVIDER_PRESETS, DEFAULT_AI_MODELS, PROVIDER_BASE_URL_DEFAULTS } from '../../lib/config/defaults';
 export { AI_PROVIDER_PRESETS };
 import {
@@ -132,6 +132,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   registerCommitHandler,
 }) => {
   const {
+    user,
     settings,
     updateSettings,
     isCloudVaultMode,
@@ -226,29 +227,38 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [newHostInput, setNewHostInput] = useState('');
   const [hostFeedback, setHostFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Keep non-secret metadata in sync when the specific integration slice loads from cloud/context
+  // Keep non-secret metadata in sync when the specific integration slice loads from cloud/context.
+  // Depend on primitive fields so unrelated updateSettings object churn never discards an unsaved provider switch.
   useEffect(() => {
     setAiProvider(settings.aiConfig?.provider || 'GEMINI');
     setAiModel(settings.aiConfig?.model || DEFAULT_AI_MODELS.GEMINI);
     setAiBaseUrl(settings.aiConfig?.baseUrl || '');
-  }, [settings.aiConfig]);
+  }, [settings.aiConfig?.provider, settings.aiConfig?.model, settings.aiConfig?.baseUrl]);
 
   useEffect(() => {
     setMarketProvider(settings.marketDataConfig?.provider || 'NONE');
     setOandaAccountId(settings.marketDataConfig?.oandaAccountId || '');
     setOandaEnv(settings.marketDataConfig?.oandaEnv || 'practice');
-  }, [settings.marketDataConfig]);
+  }, [
+    settings.marketDataConfig?.provider,
+    settings.marketDataConfig?.oandaAccountId,
+    settings.marketDataConfig?.oandaEnv,
+  ]);
 
   useEffect(() => {
     setCalProviderName(settings.calendarConfig?.providerName || '');
     setCalFeedUrl(settings.calendarConfig?.feedUrl || '');
-  }, [settings.calendarConfig]);
+  }, [settings.calendarConfig?.providerName, settings.calendarConfig?.feedUrl]);
 
   useEffect(() => {
     setWebhookUrl(settings.webhookConfig?.defaultWebhookUrl || '');
     setWebhookRetries(settings.webhookConfig?.retryCount ?? 3);
     setWebhookEnabled(settings.webhookConfig?.isEnabled ?? true);
-  }, [settings.webhookConfig]);
+  }, [
+    settings.webhookConfig?.defaultWebhookUrl,
+    settings.webhookConfig?.retryCount,
+    settings.webhookConfig?.isEnabled,
+  ]);
 
   useEffect(() => {
     setNewsFeeds(
@@ -281,6 +291,34 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   useEffect(() => {
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
+
+  const getSavedAiKeyForProvider = useCallback(
+    (prov: AiProvider): string => {
+      if (isCloudVaultMode) return '';
+      const local = getLocalSecrets();
+      const pNorm = String(prov || 'GEMINI').trim().toUpperCase();
+      if (local.aiApiKeysByProvider !== undefined) {
+        return local.aiApiKeysByProvider[pNorm] || '';
+      }
+      const ctxProv = String(settings.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+      return ctxProv === pNorm ? settings.aiConfig?.apiKey || local.aiApiKey || '' : '';
+    },
+    [isCloudVaultMode, settings.aiConfig?.provider, settings.aiConfig?.apiKey]
+  );
+
+  const getSavedMarketKeyForProvider = useCallback(
+    (prov: MarketDataProviderId): string => {
+      const pNorm = String(prov || 'NONE').trim().toUpperCase();
+      if (isCloudVaultMode || pNorm === 'NONE') return '';
+      const local = getLocalSecrets();
+      if (local.marketApiKeysByProvider !== undefined) {
+        return local.marketApiKeysByProvider[pNorm] || '';
+      }
+      const ctxProv = String(settings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+      return ctxProv === pNorm ? settings.marketDataConfig?.apiKey || local.marketApiKey || '' : '';
+    },
+    [isCloudVaultMode, settings.marketDataConfig?.provider, settings.marketDataConfig?.apiKey]
+  );
 
   // Allow outer SettingsPanel "Save & Apply Preferences" form submit to commit drafts safely
   const commitAllDraftsToContext = useCallback(() => {
@@ -319,13 +357,13 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     updateSettings({
       aiConfig: {
         provider: aiProvider,
-        apiKey: aiKeyDraft.trim() || settings.aiConfig?.apiKey || '',
+        apiKey: aiKeyDraft.trim() || getSavedAiKeyForProvider(aiProvider),
         model: aiModel.trim(),
         baseUrl: aiBaseUrl.trim(),
       },
       marketDataConfig: {
         provider: marketProvider,
-        apiKey: marketKeyDraft.trim() || settings.marketDataConfig?.apiKey || '',
+        apiKey: marketKeyDraft.trim() || getSavedMarketKeyForProvider(marketProvider),
         oandaAccountId: oandaAccountId.trim(),
         oandaEnv,
       },
@@ -350,6 +388,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   }, [
     isCloudVaultMode,
     updateSettings,
+    getSavedAiKeyForProvider,
+    getSavedMarketKeyForProvider,
     aiProvider,
     aiModel,
     aiBaseUrl,
@@ -379,13 +419,13 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const buildLocalDraftOverride = (): Partial<UserSettings> => ({
     aiConfig: {
       provider: aiProvider,
-      apiKey: aiKeyDraft.trim() || (isCloudVaultMode ? '' : settings.aiConfig?.apiKey || ''),
+      apiKey: aiKeyDraft.trim() || getSavedAiKeyForProvider(aiProvider),
       model: aiModel.trim(),
       baseUrl: aiBaseUrl.trim(),
     },
     marketDataConfig: {
       provider: marketProvider,
-      apiKey: marketKeyDraft.trim() || (isCloudVaultMode ? '' : settings.marketDataConfig?.apiKey || ''),
+      apiKey: marketKeyDraft.trim() || getSavedMarketKeyForProvider(marketProvider),
       oandaAccountId: oandaAccountId.trim(),
       oandaEnv,
     },
@@ -620,15 +660,65 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     updateSettings({ allowedAiHosts: next });
   };
 
-  const aiMeta = secretsMetadata.ai;
-  const marketMeta = secretsMetadata.marketdata;
+  const aiMetaRaw = secretsMetadata.ai;
+  const marketMetaRaw = secretsMetadata.marketdata;
   const calMeta = secretsMetadata.calendar;
   const webhookMeta = secretsMetadata.webhook;
 
-  const aiLocalMask = maskSecretValue(settings.aiConfig?.apiKey);
-  const marketLocalMask = maskSecretValue(settings.marketDataConfig?.apiKey);
+  const aiLocalMask = maskSecretValue(getSavedAiKeyForProvider(aiProvider));
+  const marketLocalMask = maskSecretValue(getSavedMarketKeyForProvider(marketProvider));
   const calLocalMask = maskSecretValue(settings.calendarConfig?.apiKey);
   const webhookLocalMask = maskSecretValue(settings.webhookConfig?.secretToken);
+
+  const selectedAiProviderNorm = String(aiProvider || 'GEMINI').trim().toUpperCase();
+  const aiMetaForSelected: CloudSecretMetadata | undefined = (() => {
+    if (!aiMetaRaw) return undefined;
+    const savedMetaProvider = String(aiMetaRaw.meta?.provider || '').trim().toUpperCase();
+    const providerLast4 = aiMetaRaw.meta?.providerKeysLast4?.[selectedAiProviderNorm];
+    const matchesActive = savedMetaProvider === selectedAiProviderNorm;
+    if (isCloudVaultMode) {
+      const configured = Boolean(providerLast4 || (matchesActive && aiMetaRaw.configured));
+      return {
+        ...aiMetaRaw,
+        configured,
+        last4: configured ? providerLast4 || (matchesActive ? aiMetaRaw.last4 : null) : null,
+        lastTestStatus: matchesActive ? aiMetaRaw.lastTestStatus : null,
+      };
+    }
+    return {
+      ...aiMetaRaw,
+      configured: aiLocalMask.configured,
+      last4: aiLocalMask.last4,
+      lastTestStatus: matchesActive ? aiMetaRaw.lastTestStatus : null,
+    };
+  })();
+
+  const selectedMarketProviderNorm = String(marketProvider || 'NONE').trim().toUpperCase();
+  const marketMetaForSelected: CloudSecretMetadata | undefined = (() => {
+    if (!marketMetaRaw) return undefined;
+    const savedMetaProvider = String(marketMetaRaw.meta?.provider || '').trim().toUpperCase();
+    const providerLast4 =
+      selectedMarketProviderNorm !== 'NONE'
+        ? marketMetaRaw.meta?.providerKeysLast4?.[selectedMarketProviderNorm]
+        : undefined;
+    const matchesActive = savedMetaProvider === selectedMarketProviderNorm;
+    if (isCloudVaultMode) {
+      const configured =
+        selectedMarketProviderNorm !== 'NONE' && Boolean(providerLast4 || (matchesActive && marketMetaRaw.configured));
+      return {
+        ...marketMetaRaw,
+        configured,
+        last4: configured ? providerLast4 || (matchesActive ? marketMetaRaw.last4 : null) : null,
+        lastTestStatus: matchesActive ? marketMetaRaw.lastTestStatus : null,
+      };
+    }
+    return {
+      ...marketMetaRaw,
+      configured: marketLocalMask.configured,
+      last4: marketLocalMask.last4,
+      lastTestStatus: matchesActive ? marketMetaRaw.lastTestStatus : null,
+    };
+  })();
 
   return (
     <div className="space-y-5">
@@ -669,7 +759,9 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             <p className="text-[11px] text-slate-400">
               {isCloudVaultMode
                 ? 'Secrets are encrypted server-side with AES-256-GCM and stay linked to your account across updates and logouts.'
-                : 'Saved keys are encrypted on this device and stay saved across refreshes, app updates, and logouts. Optional passphrase lock below.'}
+                : user
+                  ? 'Saved keys are encrypted per account in your cloud database and on this device so they stay restored across logins, refreshes, and updates.'
+                  : 'Saved keys are encrypted on this device and stay saved across refreshes, app updates, and logouts. Optional passphrase lock below.'}
             </p>
           </div>
 
@@ -785,7 +877,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             </p>
           </div>
           <SecretStatusLine
-            metadata={aiMeta}
+            metadata={aiMetaForSelected}
             fallbackConfigured={aiLocalMask.configured}
             fallbackLast4={aiLocalMask.last4}
           />
@@ -867,8 +959,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
                 onChange={(e) => setAiKeyDraft(e.target.value)}
                 autoComplete="new-password"
                 placeholder={
-                  aiMeta?.configured
-                    ? `Configured ••••${aiMeta.last4 || '••••'} (enter new key to rotate)`
+                  aiMetaForSelected?.configured
+                    ? `Configured ••••${aiMetaForSelected.last4 || '••••'} (enter new key to rotate)`
                     : `Enter ${aiProvider} API key...`
                 }
                 className="w-full pl-3.5 pr-10 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
@@ -972,7 +1064,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             </p>
           </div>
           <SecretStatusLine
-            metadata={marketMeta}
+            metadata={marketMetaForSelected}
             fallbackConfigured={marketLocalMask.configured}
             fallbackLast4={marketLocalMask.last4}
           />
@@ -1040,8 +1132,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
                   onChange={(e) => setMarketKeyDraft(e.target.value)}
                   autoComplete="new-password"
                   placeholder={
-                    marketMeta?.configured
-                      ? `Configured ••••${marketMeta.last4 || '••••'} (enter new key to rotate)`
+                    marketMetaForSelected?.configured
+                      ? `Configured ••••${marketMetaForSelected.last4 || '••••'} (enter new key to rotate)`
                       : `Enter your ${marketProvider} API key...`
                   }
                   className="w-full pl-3.5 pr-10 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"

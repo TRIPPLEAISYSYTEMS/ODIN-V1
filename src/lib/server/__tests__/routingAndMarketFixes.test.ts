@@ -388,4 +388,91 @@ describe('TwelveData API Key, NVIDIA NIM Routing, Vault Draft Testing & IPv4 Pin
       }
     );
   });
+
+  it('routes Groq endpoints (/openai/v1, /v1, bare origin) with User-Agent/Accept headers and supports BYO monitor registration when vault is absent', async () => {
+    const fakeSupabase = makeFakeSupabase({ 'tok-groq': { id: 'user-groq' } });
+    const capturedGroqRequests: Array<{ url: string; auth: string | null; ua: string | null; accept: string | null }> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      const headers = new Headers(init?.headers);
+      if (url.startsWith('https://api.groq.com/')) {
+        capturedGroqRequests.push({
+          url,
+          auth: headers.get('Authorization'),
+          ua: headers.get('User-Agent'),
+          accept: headers.get('Accept'),
+        });
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'Groq routed OK' } }],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'unexpected url' }), { status: 404 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        allowMissingVaultConfig: true,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['104.18.10.20'],
+      },
+      async (baseUrl) => {
+        // Default Groq route (no baseUrl provided)
+        const r1 = await fetch(`${baseUrl}/api/ai/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-groq',
+            'x-ai-provider': 'GROQ',
+            'x-ai-api-key': 'gsk_groq_route_test_1',
+            'x-ai-model': 'llama-3.3-70b-versatile',
+          },
+          body: JSON.stringify({ userMessage: 'ping groq' }),
+        });
+        expect(r1.status).toBe(200);
+
+        // User pasted https://api.groq.com/v1 (missing /openai) — server normalizes to /openai/v1/chat/completions
+        const r2 = await fetch(`${baseUrl}/api/ai/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-groq',
+            'x-ai-provider': 'GROQ',
+            'x-ai-api-key': 'gsk_groq_route_test_2',
+            'x-ai-model': 'llama-3.3-70b-versatile',
+            'x-ai-base-url': 'https://api.groq.com/v1',
+          },
+          body: JSON.stringify({ userMessage: 'ping groq v1' }),
+        });
+        expect(r2.status).toBe(200);
+
+        expect(capturedGroqRequests).toHaveLength(2);
+        expect(capturedGroqRequests[0].url).toBe('https://api.groq.com/openai/v1/chat/completions');
+        expect(capturedGroqRequests[0].auth).toBe('Bearer gsk_groq_route_test_1');
+        expect(capturedGroqRequests[0].ua).toBe('ODIN-Trading-System/1.0');
+        expect(capturedGroqRequests[0].accept).toBe('application/json');
+        expect(capturedGroqRequests[1].url).toBe('https://api.groq.com/openai/v1/chat/completions');
+
+        // Monitor sync with BYO market key when serverVaultEnabled is false
+        const monitorRes = await fetch(`${baseUrl}/api/alerts/monitor`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-groq',
+            'x-market-provider': 'TWELVEDATA',
+            'x-market-api-key': 'td-byo-monitor-key',
+          },
+          body: JSON.stringify({ enabled: true, alerts: [], webhookConfig: { retryCount: 2, isEnabled: true } }),
+        });
+        expect(monitorRes.status).toBe(200);
+        const monJson: any = await monitorRes.json();
+        expect(monJson.ok).toBe(true);
+      }
+    );
+  });
 });
+

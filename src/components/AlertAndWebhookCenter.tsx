@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { PriceAlert, WebhookExecutionLog } from '../types/charting';
 import { useTrading } from '../context/TradingContext';
 import { getAuthHeadersAsync, getMarketHeadersAsync } from '../lib/aiClient';
+import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
 import { requestMarketQuotes } from '../lib/marketData/clientMarketRouter';
 import { maskSecretValue } from '../lib/localVault';
 import {
@@ -198,7 +199,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
         getAuthHeadersAsync(),
         getMarketHeadersAsync(settings),
       ]);
-      const res = await fetch('/api/alerts/monitor', {
+      const res = await fetch(resolveBackendApiUrl('/api/alerts/monitor'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders, ...marketHeaders },
         body: JSON.stringify({
@@ -233,7 +234,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
     const pullMonitorStatus = async () => {
       try {
         const authHeaders = await getAuthHeadersAsync();
-        const res = await fetch('/api/alerts/monitor', { headers: authHeaders });
+        const res = await fetch(resolveBackendApiUrl('/api/alerts/monitor'), { headers: authHeaders });
         if (!res.ok || cancelled) return;
         const data = await res.json().catch(() => ({}));
         const mon = data?.monitor;
@@ -364,7 +365,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
         getAuthHeadersAsync(),
         getMarketHeadersAsync(settings),
       ]);
-      const res = await fetch('/api/alerts/evaluate', {
+      const res = await fetch(resolveBackendApiUrl('/api/alerts/evaluate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders, ...marketHeaders },
         body: JSON.stringify({
@@ -443,7 +444,7 @@ export const AlertAndWebhookCenter: React.FC<AlertAndWebhookCenterProps> = ({
 
     try {
       const authHeaders = await getAuthHeadersAsync();
-      const response = await fetch('/api/alerts/webhook-test', {
+      const response = await fetch(resolveBackendApiUrl('/api/alerts/webhook-test'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({

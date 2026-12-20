@@ -6,6 +6,7 @@ import {
   AiCoachResponse,
 } from '../lib/postTradeCoach';
 import { getAiHeadersAsync, getAuthHeadersAsync } from '../lib/aiClient';
+import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
 import {
   Brain,
   ShieldAlert,
@@ -139,7 +140,7 @@ export const AiPostTradeCoach: React.FC<AiPostTradeCoachProps> = ({ trades }) =>
         ...(customQuestion.trim() ? { question: customQuestion.trim() } : {}),
       };
 
-      const res = await fetch('/api/ai/coach', {
+      const res = await fetch(resolveBackendApiUrl('/api/ai/coach'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders, ...aiHeaders },
         body: JSON.stringify(payload),

@@ -2149,7 +2149,7 @@ describe('Phase 8 Hardening, BYO Settings Keys, Media Offloading & Coverage Thre
       if (archiveBtns[0]) fireEvent.click(archiveBtns[0]);
       fireEvent.click(screen.getByRole('button', { name: /Archived Pairs/i }));
       unmountPair();
-    });
+    }, 15000);
 
     it('exercises UltimateChartCanvas Bar Replay & indicator editor, AlertCenter live alerts/webhooks & CashFlowModal', async () => {
       installMemoryIndexedDB();

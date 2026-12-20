@@ -18,7 +18,9 @@ const PBKDF2_ITERATIONS = 120_000;
 
 export interface LocalSecretsBundle {
   aiApiKey?: string;
+  aiApiKeysByProvider?: Record<string, string>;
   marketApiKey?: string;
+  marketApiKeysByProvider?: Record<string, string>;
   calendarApiKey?: string;
   webhookSecretToken?: string;
   supabaseAnonKey?: string;
@@ -85,10 +87,27 @@ function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
+function normalizeProviderKeyMap(raw?: Record<string, string>): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const cleanKey = typeof v === 'string' ? v.trim() : '';
+    const cleanProv = String(k || '').trim().toUpperCase();
+    if (cleanProv && cleanKey) {
+      out[cleanProv] = cleanKey;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeBundle(input: Partial<LocalSecretsBundle>): LocalSecretsBundle {
   const next: LocalSecretsBundle = {};
   if (input.aiApiKey?.trim()) next.aiApiKey = input.aiApiKey.trim();
+  const normAiMap = normalizeProviderKeyMap(input.aiApiKeysByProvider);
+  if (normAiMap) next.aiApiKeysByProvider = normAiMap;
   if (input.marketApiKey?.trim()) next.marketApiKey = input.marketApiKey.trim();
+  const normMarketMap = normalizeProviderKeyMap(input.marketApiKeysByProvider);
+  if (normMarketMap) next.marketApiKeysByProvider = normMarketMap;
   if (input.calendarApiKey?.trim()) next.calendarApiKey = input.calendarApiKey.trim();
   if (input.webhookSecretToken?.trim()) next.webhookSecretToken = input.webhookSecretToken.trim();
   if (input.supabaseAnonKey?.trim()) next.supabaseAnonKey = input.supabaseAnonKey.trim();
@@ -324,6 +343,35 @@ export async function clearDeviceSecretsStore(): Promise<void> {
   }
 }
 
+function mergeBundle(base: Partial<LocalSecretsBundle>, patch: Partial<LocalSecretsBundle>): LocalSecretsBundle {
+  const mergedAiMap =
+    patch.aiApiKeysByProvider !== undefined
+      ? patch.aiApiKeysByProvider
+      : base.aiApiKeysByProvider;
+  const mergedMarketMap =
+    patch.marketApiKeysByProvider !== undefined
+      ? patch.marketApiKeysByProvider
+      : base.marketApiKeysByProvider;
+  return normalizeBundle({
+    ...base,
+    ...patch,
+    ...(mergedAiMap ? { aiApiKeysByProvider: mergedAiMap } : {}),
+    ...(mergedMarketMap ? { marketApiKeysByProvider: mergedMarketMap } : {}),
+  });
+}
+
+export function hasAnySecretInBundle(bundle: LocalSecretsBundle): boolean {
+  return Boolean(
+    bundle.aiApiKey ||
+      (bundle.aiApiKeysByProvider && Object.keys(bundle.aiApiKeysByProvider).length > 0) ||
+      bundle.marketApiKey ||
+      (bundle.marketApiKeysByProvider && Object.keys(bundle.marketApiKeysByProvider).length > 0) ||
+      bundle.calendarApiKey ||
+      bundle.webhookSecretToken ||
+      bundle.supabaseAnonKey
+  );
+}
+
 /**
  * Encrypts and persists saved credentials in IndexedDB using a non-extractable
  * device-bound AES-GCM CryptoKey so keys survive reloads, app updates, and logouts.
@@ -332,14 +380,7 @@ export async function clearDeviceSecretsStore(): Promise<void> {
 export async function persistDeviceSecrets(bundle: LocalSecretsBundle): Promise<void> {
   if (hasEncryptedLocalVault()) return;
   const normalized = normalizeBundle(bundle);
-  const hasAnySecret = Boolean(
-    normalized.aiApiKey ||
-    normalized.marketApiKey ||
-    normalized.calendarApiKey ||
-    normalized.webhookSecretToken ||
-    normalized.supabaseAnonKey
-  );
-  if (!hasAnySecret) {
+  if (!hasAnySecretInBundle(normalized)) {
     await clearDeviceSecretsStore();
     return;
   }
@@ -393,7 +434,17 @@ export async function hydrateDeviceSecrets(): Promise<LocalSecretsBundle | null>
     );
     const parsed = JSON.parse(new TextDecoder().decode(decrypted)) as LocalSecretsBundle;
     const normalized = normalizeBundle(parsed);
-    memorySecrets = normalizeBundle({ ...normalized, ...memorySecrets });
+    memorySecrets = mergeBundle(normalized, {
+      ...memorySecrets,
+      aiApiKeysByProvider: {
+        ...(normalized.aiApiKeysByProvider || {}),
+        ...(memorySecrets.aiApiKeysByProvider || {}),
+      },
+      marketApiKeysByProvider: {
+        ...(normalized.marketApiKeysByProvider || {}),
+        ...(memorySecrets.marketApiKeysByProvider || {}),
+      },
+    });
     return { ...memorySecrets };
   } catch {
     return null;
@@ -445,7 +496,7 @@ export function getLocalSecrets(): LocalSecretsBundle {
 }
 
 export function setLocalSecretsInMemory(partial: Partial<LocalSecretsBundle>): LocalSecretsBundle {
-  memorySecrets = normalizeBundle({ ...memorySecrets, ...partial });
+  memorySecrets = mergeBundle(memorySecrets, partial);
   if (rememberEncrypted && cachedCryptoKey && cachedSaltBytes) {
     void persistEncryptedEnvelope(memorySecrets, cachedCryptoKey, cachedSaltBytes).catch(() => {});
   }
@@ -456,7 +507,7 @@ export async function saveLocalSecrets(
   partial: Partial<LocalSecretsBundle>,
   options?: { passphrase?: string; rememberEncrypted?: boolean }
 ): Promise<LocalSecretsBundle> {
-  const merged = normalizeBundle({ ...memorySecrets, ...partial });
+  const merged = mergeBundle(memorySecrets, partial);
   memorySecrets = merged;
 
   if (options?.rememberEncrypted === false) {

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 
 import { getAiHeaders, getAiHeadersAsync } from '../lib/aiClient';
+import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
 import { storeMediaFile, resolveMediaDataUrl, removeMediaUrl } from '../lib/mediaStorage';
 import { ResolvedMediaImage, ResolvedMediaLink } from './MediaElements';
 import { useFocusTrap } from '../lib/useFocusTrap';
@@ -175,7 +176,7 @@ export const StrategyBuilderModal: React.FC = () => {
         : (dataUrl.split(';')[0].replace('data:', '') || 'image/jpeg');
 
       const headers = await getAiHeadersAsync(settings);
-      const response = await fetch('/api/strategy/parse-document', {
+      const response = await fetch(resolveBackendApiUrl('/api/strategy/parse-document'), {
         method: 'POST',
         headers,
         body: JSON.stringify({

@@ -127,6 +127,7 @@ import {
   getAuthHeadersAsync,
   getAiHeadersAsync,
   getCalendarHeadersAsync,
+  registerServerVaultProbe,
   setServerVaultEnabled,
 } from '../lib/aiClient';
 import {
@@ -149,7 +150,17 @@ import {
   generateClientWebhookSecret,
   persistDeviceSecrets,
   hydrateDeviceSecrets,
+  hasAnySecretInBundle,
+  LocalSecretsBundle,
 } from '../lib/localVault';
+import {
+  syncUserSecretsToCloudDb,
+  loadUserSecretsFromCloudDb,
+  deleteUserSecretsFromCloudDb,
+  buildUserVaultKeyMetadata,
+  EncryptedUserVaultEnvelope,
+  UserVaultNonSecretMetadata,
+} from '../lib/userSecretDb';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {
   USER_SESSION_RESET_EVENT,
@@ -721,9 +732,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [settings, setSettings] = useState<UserSettings>(() => {
     const { sanitizedSettings, legacySecrets, hasAnyLegacySecrets, hasStoredSettings } = initialLegacyRef.current!;
     if (hasAnyLegacySecrets && !supabaseMod.isSupabaseConfigured) {
+      const legacyAiProv = String(legacySecrets.ai?.provider || 'GEMINI').trim().toUpperCase();
+      const legacyMarketProv = String(legacySecrets.marketdata?.provider || 'NONE').trim().toUpperCase();
       const migratedMem = setLocalSecretsInMemory({
-        ...(legacySecrets.ai?.apiKey ? { aiApiKey: legacySecrets.ai.apiKey } : {}),
-        ...(legacySecrets.marketdata?.apiKey ? { marketApiKey: legacySecrets.marketdata.apiKey } : {}),
+        ...(legacySecrets.ai?.apiKey
+          ? {
+              aiApiKey: legacySecrets.ai.apiKey,
+              aiApiKeysByProvider: { [legacyAiProv]: legacySecrets.ai.apiKey },
+            }
+          : {}),
+        ...(legacySecrets.marketdata?.apiKey && legacyMarketProv !== 'NONE'
+          ? {
+              marketApiKey: legacySecrets.marketdata.apiKey,
+              marketApiKeysByProvider: { [legacyMarketProv]: legacySecrets.marketdata.apiKey },
+            }
+          : {}),
         ...(legacySecrets.calendar?.apiKey ? { calendarApiKey: legacySecrets.calendar.apiKey } : {}),
         ...(legacySecrets.webhook?.secretToken ? { webhookSecretToken: legacySecrets.webhook.secretToken } : {}),
         ...(legacySecrets.supabase_override?.anonKey ? { supabaseAnonKey: legacySecrets.supabase_override.anonKey } : {}),
@@ -741,16 +764,29 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
 
     const memAfter = getLocalSecrets();
+    const activeAiProv = String(sanitizedSettings.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+    const resolvedInitialAiKey =
+      memAfter.aiApiKeysByProvider !== undefined
+        ? memAfter.aiApiKeysByProvider[activeAiProv] || ''
+        : memAfter.aiApiKey || '';
+    const activeMarketProv = String(sanitizedSettings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+    const resolvedInitialMarketKey =
+      activeMarketProv === 'NONE'
+        ? ''
+        : memAfter.marketApiKeysByProvider !== undefined
+          ? memAfter.marketApiKeysByProvider[activeMarketProv] || ''
+          : memAfter.marketApiKey || '';
+
     return {
       ...sanitizedSettings,
       aiConfig: {
         ...sanitizedSettings.aiConfig,
-        apiKey: memAfter.aiApiKey || '',
+        apiKey: resolvedInitialAiKey,
       },
       marketDataConfig: sanitizedSettings.marketDataConfig
         ? {
             ...sanitizedSettings.marketDataConfig,
-            apiKey: memAfter.marketApiKey || '',
+            apiKey: resolvedInitialMarketKey,
           }
         : DEFAULT_USER_SETTINGS.marketDataConfig,
       calendarConfig: sanitizedSettings.calendarConfig
@@ -1670,53 +1706,68 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [serverVaultAvailable, setServerVaultAvailable] = useState<boolean>(true);
   const serverVaultAvailableRef = useRef<boolean>(true);
   const healthzPromiseRef = useRef<Promise<void>>(Promise.resolve());
+  const cloudFallbackVaultRef = useRef<{
+    userId: string;
+    envelope: EncryptedUserVaultEnvelope;
+    metadata?: UserVaultNonSecretMetadata;
+  } | null>(null);
+
+  const resolveProviderSecretsIntoSettings = (baseSettings: UserSettings, bundle: LocalSecretsBundle): UserSettings => {
+    const aiProv = String(baseSettings.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+    const resolvedAiKey =
+      bundle.aiApiKeysByProvider !== undefined
+        ? bundle.aiApiKeysByProvider[aiProv] || ''
+        : bundle.aiApiKey || '';
+
+    const marketProv = String(baseSettings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+    const resolvedMarketKey =
+      marketProv === 'NONE'
+        ? ''
+        : bundle.marketApiKeysByProvider !== undefined
+          ? bundle.marketApiKeysByProvider[marketProv] || ''
+          : bundle.marketApiKey || '';
+
+    return {
+      ...baseSettings,
+      aiConfig: {
+        ...baseSettings.aiConfig,
+        apiKey: baseSettings.aiConfig.apiKey || resolvedAiKey,
+      },
+      marketDataConfig: baseSettings.marketDataConfig
+        ? {
+            ...baseSettings.marketDataConfig,
+            apiKey: baseSettings.marketDataConfig.apiKey || resolvedMarketKey,
+          }
+        : DEFAULT_USER_SETTINGS.marketDataConfig,
+      calendarConfig: baseSettings.calendarConfig
+        ? {
+            ...baseSettings.calendarConfig,
+            apiKey: baseSettings.calendarConfig.apiKey || bundle.calendarApiKey || '',
+          }
+        : DEFAULT_USER_SETTINGS.calendarConfig,
+      webhookConfig: baseSettings.webhookConfig
+        ? {
+            ...baseSettings.webhookConfig,
+            secretToken: baseSettings.webhookConfig.secretToken || bundle.webhookSecretToken || '',
+          }
+        : DEFAULT_USER_SETTINGS.webhookConfig,
+      supabaseOverride: baseSettings.supabaseOverride
+        ? {
+            ...baseSettings.supabaseOverride,
+            anonKey: baseSettings.supabaseOverride.anonKey || bundle.supabaseAnonKey || '',
+          }
+        : DEFAULT_USER_SETTINGS.supabaseOverride,
+    };
+  };
 
   // Automatically restore device-persisted API keys across refreshes, updates, and logouts
   useEffect(() => {
     let cancelled = false;
     void hydrateDeviceSecrets().then((bundle) => {
       if (cancelled || !bundle) return;
-      const hasAny = Boolean(
-        bundle.aiApiKey ||
-        bundle.marketApiKey ||
-        bundle.calendarApiKey ||
-        bundle.webhookSecretToken ||
-        bundle.supabaseAnonKey
-      );
-      if (!hasAny) return;
+      if (!hasAnySecretInBundle(bundle)) return;
       setLocalVaultRev((r) => r + 1);
-      const current = settingsRef.current;
-      const hydrated: UserSettings = {
-        ...current,
-        aiConfig: {
-          ...current.aiConfig,
-          apiKey: current.aiConfig.apiKey || bundle.aiApiKey || '',
-        },
-        marketDataConfig: current.marketDataConfig
-          ? {
-              ...current.marketDataConfig,
-              apiKey: current.marketDataConfig.apiKey || bundle.marketApiKey || '',
-            }
-          : DEFAULT_USER_SETTINGS.marketDataConfig,
-        calendarConfig: current.calendarConfig
-          ? {
-              ...current.calendarConfig,
-              apiKey: current.calendarConfig.apiKey || bundle.calendarApiKey || '',
-            }
-          : DEFAULT_USER_SETTINGS.calendarConfig,
-        webhookConfig: current.webhookConfig
-          ? {
-              ...current.webhookConfig,
-              secretToken: current.webhookConfig.secretToken || bundle.webhookSecretToken || '',
-            }
-          : DEFAULT_USER_SETTINGS.webhookConfig,
-        supabaseOverride: current.supabaseOverride
-          ? {
-              ...current.supabaseOverride,
-              anonKey: current.supabaseOverride.anonKey || bundle.supabaseAnonKey || '',
-            }
-          : DEFAULT_USER_SETTINGS.supabaseOverride,
-      };
+      const hydrated = resolveProviderSecretsIntoSettings(settingsRef.current, bundle);
       settingsRef.current = hydrated;
       setSettings(hydrated);
     });
@@ -1726,15 +1777,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, []);
 
   useEffect(() => {
-    setServerVaultEnabled(true);
+    setServerVaultEnabled(false);
     let cancelled = false;
     if (typeof fetch !== 'function') {
       healthzPromiseRef.current = Promise.resolve();
+      registerServerVaultProbe(null);
       return;
     }
     const p = Promise.resolve(fetch(resolveBackendApiUrl('/api/healthz')))
       .then(async (res) => {
-        if (!res) return null;
+        if (!res) return { serverVaultEnabled: false };
         if (!res.ok) {
           if (res.status === 404 || res.status === 501) {
             return { serverVaultEnabled: false };
@@ -1753,8 +1805,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           void refreshCalendar(settingsRef.current);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (cancelled) return;
+        serverVaultAvailableRef.current = false;
+        setServerVaultAvailable(false);
+        setServerVaultEnabled(false);
+      });
     healthzPromiseRef.current = p;
+    registerServerVaultProbe(p);
     return () => {
       cancelled = true;
     };
@@ -1767,6 +1825,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     String(raw || 'Unknown error')
       .replace(/\bAIza[0-9A-Za-z\-_]{8,}\b/g, '[REDACTED_KEY]')
       .replace(/\bsk-(?:ant-|proj-|live-|test-)?[0-9A-Za-z\-_]{8,}\b/gi, '[REDACTED_KEY]')
+      .replace(/\bgsk_[0-9A-Za-z\-_]{8,}\b/g, '[REDACTED_KEY]')
+      .replace(/\bxai-[0-9A-Za-z\-_]{8,}\b/gi, '[REDACTED_KEY]')
       .replace(/\bnvapi-[0-9A-Za-z\-_]{8,}\b/gi, '[REDACTED_KEY]')
       .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
       .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]{6,}/gi, '$1 [REDACTED]');
@@ -1789,9 +1849,27 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const upsertUserSettingsResilient = async (client: any, record: Record<string, any>) => {
-    const firstRes = await client.from('user_settings').upsert(record);
-    if (firstRes?.error && 'preferences_meta' in record && isMissingPreferencesMetaColumnError(firstRes.error)) {
-      const { preferences_meta: _omit, ...legacyRecord } = record;
+    let payloadToSend = record;
+    const fallbackState = cloudFallbackVaultRef.current;
+    if (
+      fallbackState &&
+      fallbackState.userId === record.user_id &&
+      record.preferences_meta &&
+      typeof record.preferences_meta === 'object'
+    ) {
+      payloadToSend = {
+        ...record,
+        preferences_meta: {
+          ...record.preferences_meta,
+          encryptedVault: fallbackState.envelope,
+          ...(fallbackState.metadata ? { encryptedVaultMeta: fallbackState.metadata } : {}),
+        },
+      };
+    }
+
+    const firstRes = await client.from('user_settings').upsert(payloadToSend);
+    if (firstRes?.error && 'preferences_meta' in payloadToSend && isMissingPreferencesMetaColumnError(firstRes.error)) {
+      const { preferences_meta: _omit, ...legacyRecord } = payloadToSend;
       console.warn(
         '[ODIN Cloud Sync] user_settings.preferences_meta is not yet migrated in Supabase; synced core settings without it. Run supabase/migrations/20261218_persistence_hardening.sql to sync extended preferences.'
       );
@@ -1803,23 +1881,104 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const updateSettings = (updates: Partial<UserSettings>) => {
     const now = Date.now();
     const activeUser = userRef.current;
-    const merged: UserSettings = { ...settingsRef.current, ...updates };
+    const prevSettings = settingsRef.current;
+    const merged: UserSettings = { ...prevSettings, ...updates };
 
     // Keep volatile local vault in sync when NOT in Server Vault mode
     if (!activeUser || !supabaseMod.isSupabaseConfigured || !serverVaultAvailableRef.current) {
-      const nextMem = setLocalSecretsInMemory({
-        ...(updates.aiConfig !== undefined ? { aiApiKey: merged.aiConfig?.apiKey || '' } : {}),
-        ...(updates.marketDataConfig !== undefined ? { marketApiKey: merged.marketDataConfig?.apiKey || '' } : {}),
-        ...(updates.calendarConfig !== undefined ? { calendarApiKey: merged.calendarConfig?.apiKey || '' } : {}),
-        ...(updates.webhookConfig !== undefined ? { webhookSecretToken: merged.webhookConfig?.secretToken || '' } : {}),
-        ...(updates.supabaseOverride !== undefined ? { supabaseAnonKey: merged.supabaseOverride?.anonKey || '' } : {}),
-      });
+      const curLocal = getLocalSecrets();
+      const memPatch: Partial<LocalSecretsBundle> = {};
+
+      if (updates.aiConfig !== undefined) {
+        const nextAiProv = String(merged.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+        const nextAiMap = { ...(curLocal.aiApiKeysByProvider || {}) };
+        if (Object.keys(nextAiMap).length === 0 && curLocal.aiApiKey?.trim()) {
+          const prevProv = String(prevSettings.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+          nextAiMap[prevProv] = curLocal.aiApiKey.trim();
+        }
+        const explicitKey = typeof updates.aiConfig.apiKey === 'string' ? updates.aiConfig.apiKey.trim() : '';
+        if (explicitKey) {
+          nextAiMap[nextAiProv] = explicitKey;
+        }
+        const resolvedAiKey = explicitKey || nextAiMap[nextAiProv] || '';
+        memPatch.aiApiKey = resolvedAiKey;
+        memPatch.aiApiKeysByProvider = nextAiMap;
+      }
+
+      if (updates.marketDataConfig !== undefined) {
+        const nextMarketProv = String(merged.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+        const nextMarketMap = { ...(curLocal.marketApiKeysByProvider || {}) };
+        if (Object.keys(nextMarketMap).length === 0 && curLocal.marketApiKey?.trim()) {
+          const prevMProv = String(prevSettings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+          if (prevMProv !== 'NONE') {
+            nextMarketMap[prevMProv] = curLocal.marketApiKey.trim();
+          }
+        }
+        const explicitMarketKey =
+          typeof updates.marketDataConfig.apiKey === 'string' ? updates.marketDataConfig.apiKey.trim() : '';
+        if (explicitMarketKey && nextMarketProv !== 'NONE') {
+          nextMarketMap[nextMarketProv] = explicitMarketKey;
+        }
+        const resolvedMarketKey =
+          nextMarketProv === 'NONE' ? '' : explicitMarketKey || nextMarketMap[nextMarketProv] || '';
+        memPatch.marketApiKey = resolvedMarketKey;
+        memPatch.marketApiKeysByProvider = nextMarketMap;
+      }
+
+      if (updates.calendarConfig !== undefined) {
+        memPatch.calendarApiKey = merged.calendarConfig?.apiKey || '';
+      }
+      if (updates.webhookConfig !== undefined) {
+        memPatch.webhookSecretToken = merged.webhookConfig?.secretToken || '';
+      }
+      if (updates.supabaseOverride !== undefined) {
+        memPatch.supabaseAnonKey = merged.supabaseOverride?.anonKey || '';
+      }
+
+      const nextMem = setLocalSecretsInMemory(memPatch);
       setLocalVaultRev((r) => r + 1);
-      merged.aiConfig = { ...merged.aiConfig, apiKey: nextMem.aiApiKey || '' };
-      if (merged.marketDataConfig) merged.marketDataConfig = { ...merged.marketDataConfig, apiKey: nextMem.marketApiKey || '' };
+      const activeAiProv = String(merged.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+      const activeAiKey =
+        nextMem.aiApiKeysByProvider !== undefined
+          ? nextMem.aiApiKeysByProvider[activeAiProv] || ''
+          : nextMem.aiApiKey || '';
+      merged.aiConfig = { ...merged.aiConfig, apiKey: activeAiKey };
+
+      if (merged.marketDataConfig) {
+        const activeMProv = String(merged.marketDataConfig.provider || 'NONE').trim().toUpperCase();
+        const activeMKey =
+          activeMProv === 'NONE'
+            ? ''
+            : nextMem.marketApiKeysByProvider !== undefined
+              ? nextMem.marketApiKeysByProvider[activeMProv] || ''
+              : nextMem.marketApiKey || '';
+        merged.marketDataConfig = { ...merged.marketDataConfig, apiKey: activeMKey };
+      }
       if (merged.calendarConfig) merged.calendarConfig = { ...merged.calendarConfig, apiKey: nextMem.calendarApiKey || '' };
       if (merged.webhookConfig) merged.webhookConfig = { ...merged.webhookConfig, secretToken: nextMem.webhookSecretToken || '' };
       if (merged.supabaseOverride) merged.supabaseOverride = { ...merged.supabaseOverride, anonKey: nextMem.supabaseAnonKey || '' };
+
+      const hasNewSecretInput = Boolean(
+        updates.aiConfig?.apiKey?.trim() ||
+        updates.marketDataConfig?.apiKey?.trim() ||
+        updates.calendarConfig?.apiKey?.trim() ||
+        updates.webhookConfig?.secretToken?.trim() ||
+        updates.supabaseOverride?.anonKey?.trim()
+      );
+      if (hasNewSecretInput) {
+        void persistDeviceSecrets(nextMem);
+        if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
+          void syncUserSecretsToCloudDb(supabaseMod.supabase, activeUser.id, nextMem, merged).then((res) => {
+            if (res.fallbackEnvelope) {
+              cloudFallbackVaultRef.current = {
+                userId: activeUser.id,
+                envelope: res.fallbackEnvelope,
+                metadata: buildUserVaultKeyMetadata(nextMem, merged),
+              };
+            }
+          });
+        }
+      }
     }
 
     settingsRef.current = merged;
@@ -2066,34 +2225,94 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
     }
 
-    // Local mode: update volatile/encrypted localVault + non-secret settings mirror
+    // Local / Client-Encrypted Cloud Vault mode: update memory + device vault + per-user Supabase encrypted vault
+    const persistLocalAndUserCloudVault = async (
+      nextSecretsSnapshot: LocalSecretsBundle,
+      nextSettingsSnapshot: UserSettings
+    ): Promise<{ ok: boolean; error?: string }> => {
+      void persistDeviceSecrets(nextSecretsSnapshot);
+      const activeUser = userRef.current;
+      if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
+        const cloudSync = await syncUserSecretsToCloudDb(
+          supabaseMod.supabase,
+          activeUser.id,
+          nextSecretsSnapshot,
+          nextSettingsSnapshot
+        );
+        if (cloudSync.fallbackEnvelope) {
+          cloudFallbackVaultRef.current = {
+            userId: activeUser.id,
+            envelope: cloudSync.fallbackEnvelope,
+            metadata: buildUserVaultKeyMetadata(nextSecretsSnapshot, nextSettingsSnapshot),
+          };
+        }
+        if (!cloudSync.ok) {
+          return { ok: false, error: cloudSync.error || 'Failed to persist encrypted key to database.' };
+        }
+      }
+      return { ok: true };
+    };
+
     if (kind === 'ai') {
-      const existing = getLocalSecrets().aiApiKey || settingsRef.current.aiConfig.apiKey || '';
-      const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
-        ? payload.apiKey.trim()
-        : existing;
+      const nextProvider = String(payload.provider || settingsRef.current.aiConfig.provider || 'GEMINI')
+        .trim()
+        .toUpperCase();
+      const curSecrets = getLocalSecrets();
+      const existingMap = { ...(curSecrets.aiApiKeysByProvider || {}) };
+      if (Object.keys(existingMap).length === 0 && curSecrets.aiApiKey?.trim()) {
+        const prevProv = String(settingsRef.current.aiConfig.provider || 'GEMINI').trim().toUpperCase();
+        existingMap[prevProv] = curSecrets.aiApiKey.trim();
+      }
+      const existingForProvider = existingMap[nextProvider] || '';
+      const nextKey =
+        typeof payload.apiKey === 'string' && payload.apiKey.trim()
+          ? payload.apiKey.trim()
+          : existingForProvider;
+      if (nextKey) {
+        existingMap[nextProvider] = nextKey;
+      }
+      const nextMem = setLocalSecretsInMemory({
+        aiApiKey: nextKey,
+        aiApiKeysByProvider: existingMap,
+      });
       updateSettings({
         aiConfig: {
-          provider: payload.provider || settingsRef.current.aiConfig.provider,
+          provider: (payload.provider || settingsRef.current.aiConfig.provider) as any,
           apiKey: nextKey,
           model: payload.model ?? settingsRef.current.aiConfig.model,
           baseUrl: payload.baseUrl ?? '',
         },
       });
-      void persistDeviceSecrets(getLocalSecrets());
+      const dbRes = await persistLocalAndUserCloudVault(nextMem, settingsRef.current);
+      if (!dbRes.ok) return dbRes;
       return { ok: true };
     }
 
     if (kind === 'marketdata') {
-      const nextProvider = payload.provider || 'NONE';
-      const prevProvider = settingsRef.current.marketDataConfig?.provider || 'NONE';
-      const existing =
-        prevProvider === nextProvider
-          ? getLocalSecrets().marketApiKey || settingsRef.current.marketDataConfig?.apiKey || ''
-          : '';
-      const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
-        ? payload.apiKey.trim()
-        : existing;
+      const nextProvider = (payload.provider || 'NONE') as any;
+      const nextProvNorm = String(nextProvider).trim().toUpperCase();
+      const curSecrets = getLocalSecrets();
+      const existingMap = { ...(curSecrets.marketApiKeysByProvider || {}) };
+      if (Object.keys(existingMap).length === 0 && curSecrets.marketApiKey?.trim()) {
+        const prevMProv = String(settingsRef.current.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+        if (prevMProv !== 'NONE') {
+          existingMap[prevMProv] = curSecrets.marketApiKey.trim();
+        }
+      }
+      const existingForProvider = nextProvNorm === 'NONE' ? '' : existingMap[nextProvNorm] || '';
+      const nextKey =
+        nextProvNorm === 'NONE'
+          ? ''
+          : typeof payload.apiKey === 'string' && payload.apiKey.trim()
+            ? payload.apiKey.trim()
+            : existingForProvider;
+      if (nextKey && nextProvNorm !== 'NONE') {
+        existingMap[nextProvNorm] = nextKey;
+      }
+      const nextMem = setLocalSecretsInMemory({
+        marketApiKey: nextKey,
+        marketApiKeysByProvider: existingMap,
+      });
       updateSettings({
         marketDataConfig: {
           provider: nextProvider,
@@ -2102,15 +2321,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           oandaEnv: payload.oandaEnvironment === 'live' ? 'live' : 'practice',
         },
       });
-      void persistDeviceSecrets(getLocalSecrets());
+      const dbRes = await persistLocalAndUserCloudVault(nextMem, settingsRef.current);
+      if (!dbRes.ok) return dbRes;
       return { ok: true };
     }
 
     if (kind === 'calendar') {
       const existing = getLocalSecrets().calendarApiKey || settingsRef.current.calendarConfig?.apiKey || '';
-      const nextKey = typeof payload.apiKey === 'string' && payload.apiKey.trim()
-        ? payload.apiKey.trim()
-        : existing;
+      const nextKey =
+        typeof payload.apiKey === 'string' && payload.apiKey.trim()
+          ? payload.apiKey.trim()
+          : existing;
       updateSettings({
         calendarConfig: {
           providerName: payload.provider || '',
@@ -2118,7 +2339,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           apiKey: nextKey,
         },
       });
-      void persistDeviceSecrets(getLocalSecrets());
+      const dbRes = await persistLocalAndUserCloudVault(getLocalSecrets(), settingsRef.current);
+      if (!dbRes.ok) return dbRes;
       return { ok: true };
     }
 
@@ -2140,22 +2362,25 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           isEnabled: Boolean(payload.isEnabled ?? true),
         },
       });
-      void persistDeviceSecrets(getLocalSecrets());
+      const dbRes = await persistLocalAndUserCloudVault(getLocalSecrets(), settingsRef.current);
+      if (!dbRes.ok) return dbRes;
       return { ok: true, ...(generatedSecret ? { generatedSecret } : {}) };
     }
 
     // supabase_override
     const existingAnon = getLocalSecrets().supabaseAnonKey || settingsRef.current.supabaseOverride?.anonKey || '';
-    const nextAnon = typeof payload.anonKey === 'string' && payload.anonKey.trim()
-      ? payload.anonKey.trim()
-      : existingAnon;
+    const nextAnon =
+      typeof payload.anonKey === 'string' && payload.anonKey.trim()
+        ? payload.anonKey.trim()
+        : existingAnon;
     updateSettings({
       supabaseOverride: {
         url: payload.url || '',
         anonKey: nextAnon,
       },
     });
-    void persistDeviceSecrets(getLocalSecrets());
+    const dbRes = await persistLocalAndUserCloudVault(getLocalSecrets(), settingsRef.current);
+    if (!dbRes.ok) return dbRes;
     return { ok: true };
   };
 
@@ -2204,12 +2429,41 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       delete next[kind];
       return next;
     });
-    if (kind === 'ai') updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
-    if (kind === 'marketdata') updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
+    if (kind === 'ai') {
+      setLocalSecretsInMemory({ aiApiKey: '', aiApiKeysByProvider: {} });
+      updateSettings({ aiConfig: { ...DEFAULT_USER_SETTINGS.aiConfig, apiKey: '' } });
+    }
+    if (kind === 'marketdata') {
+      setLocalSecretsInMemory({ marketApiKey: '', marketApiKeysByProvider: {} });
+      updateSettings({ marketDataConfig: { ...DEFAULT_USER_SETTINGS.marketDataConfig!, apiKey: '' } });
+    }
     if (kind === 'calendar') updateSettings({ calendarConfig: { ...DEFAULT_USER_SETTINGS.calendarConfig!, apiKey: '' } });
     if (kind === 'webhook') updateSettings({ webhookConfig: { ...DEFAULT_USER_SETTINGS.webhookConfig!, secretToken: '' } });
     if (kind === 'supabase_override') updateSettings({ supabaseOverride: { url: '', anonKey: '' } });
-    void persistDeviceSecrets(getLocalSecrets());
+
+    const remainingSecrets = getLocalSecrets();
+    void persistDeviceSecrets(remainingSecrets);
+    const activeUser = userRef.current;
+    if (activeUser && supabaseMod.isSupabaseConfigured && supabaseMod.supabase) {
+      if (hasAnySecretInBundle(remainingSecrets)) {
+        const res = await syncUserSecretsToCloudDb(
+          supabaseMod.supabase,
+          activeUser.id,
+          remainingSecrets,
+          settingsRef.current
+        );
+        if (res.fallbackEnvelope) {
+          cloudFallbackVaultRef.current = {
+            userId: activeUser.id,
+            envelope: res.fallbackEnvelope,
+            metadata: buildUserVaultKeyMetadata(remainingSecrets, settingsRef.current),
+          };
+        }
+      } else {
+        cloudFallbackVaultRef.current = null;
+        await deleteUserSecretsFromCloudDb(supabaseMod.supabase, activeUser.id);
+      }
+    }
     return { ok: true };
   };
 
@@ -2465,16 +2719,54 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       };
     };
 
+    const buildLast4Map = (
+      map: Record<string, string> | undefined,
+      activeProvider: string,
+      activeKey: string | undefined
+    ): Record<string, string> => {
+      const out: Record<string, string> = {};
+      if (map) {
+        for (const [prov, keyVal] of Object.entries(map)) {
+          const masked = maskSecretValue(keyVal);
+          if (masked.configured) {
+            out[prov.toUpperCase()] = masked.last4 || '••••';
+          }
+        }
+      }
+      if (activeKey && activeProvider && activeProvider !== 'NONE') {
+        const masked = maskSecretValue(activeKey);
+        if (masked.configured && !out[activeProvider.toUpperCase()]) {
+          out[activeProvider.toUpperCase()] = masked.last4 || '••••';
+        }
+      }
+      return out;
+    };
+
+    const aiProvNorm = String(s.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+    const activeAiSecret =
+      local.aiApiKeysByProvider !== undefined
+        ? s.aiConfig?.apiKey || local.aiApiKeysByProvider[aiProvNorm]
+        : s.aiConfig?.apiKey || local.aiApiKey;
+    const marketProvNorm = String(s.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+    const activeMarketSecret =
+      marketProvNorm === 'NONE'
+        ? ''
+        : local.marketApiKeysByProvider !== undefined
+          ? s.marketDataConfig?.apiKey || local.marketApiKeysByProvider[marketProvNorm]
+          : s.marketDataConfig?.apiKey || local.marketApiKey;
+
     return {
-      ai: buildLocal('ai', s.aiConfig?.apiKey || local.aiApiKey, {
+      ai: buildLocal('ai', activeAiSecret, {
         provider: s.aiConfig?.provider || 'GEMINI',
         model: s.aiConfig?.model || '',
         baseUrl: s.aiConfig?.baseUrl || '',
+        providerKeysLast4: buildLast4Map(local.aiApiKeysByProvider, aiProvNorm, activeAiSecret),
       }),
-      marketdata: buildLocal('marketdata', s.marketDataConfig?.apiKey || local.marketApiKey, {
+      marketdata: buildLocal('marketdata', activeMarketSecret, {
         provider: s.marketDataConfig?.provider || 'NONE',
         accountId: s.marketDataConfig?.oandaAccountId || '',
         oandaEnvironment: s.marketDataConfig?.oandaEnv || 'practice',
+        providerKeysLast4: buildLast4Map(local.marketApiKeysByProvider, marketProvNorm, activeMarketSecret),
       }),
       calendar: buildLocal('calendar', s.calendarConfig?.apiKey || local.calendarApiKey, {
         provider: s.calendarConfig?.providerName || '',
@@ -2496,11 +2788,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (isCloudVaultMode) {
       return Boolean(cloudSecretsMetadata.marketdata?.configured);
     }
-    return Boolean(
-      settings.marketDataConfig?.provider &&
-        settings.marketDataConfig.provider !== 'NONE' &&
-        (settings.marketDataConfig.apiKey?.trim() || getLocalSecrets().marketApiKey)
-    );
+    const prov = String(settings.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+    const local = getLocalSecrets();
+    const keyForProvider =
+      settings.marketDataConfig?.apiKey?.trim() ||
+      (local.marketApiKeysByProvider !== undefined ? local.marketApiKeysByProvider[prov] : local.marketApiKey);
+    return Boolean(prov && prov !== 'NONE' && keyForProvider);
   }, [isCloudVaultMode, cloudSecretsMetadata, settings, localVaultRev]);
 
   const openAuthModal = () => setIsAuthModalOpen(true);
@@ -2758,13 +3051,26 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             ...decodedCloud,
           });
           const memSecrets = getLocalSecrets();
+          const decodedAiProv = String(restoredSanitized.aiConfig?.provider || 'GEMINI').trim().toUpperCase();
+          const resolvedCloudAiKey =
+            memSecrets.aiApiKeysByProvider !== undefined
+              ? memSecrets.aiApiKeysByProvider[decodedAiProv] || ''
+              : memSecrets.aiApiKey || '';
+          const decodedMarketProv = String(restoredSanitized.marketDataConfig?.provider || 'NONE').trim().toUpperCase();
+          const resolvedCloudMarketKey =
+            decodedMarketProv === 'NONE'
+              ? ''
+              : memSecrets.marketApiKeysByProvider !== undefined
+                ? memSecrets.marketApiKeysByProvider[decodedMarketProv] || ''
+                : memSecrets.marketApiKey || '';
+
           const hydratedWithMemSecrets: UserSettings =
             !serverVaultAvailableRef.current
               ? {
                   ...restoredSanitized,
-                  aiConfig: { ...restoredSanitized.aiConfig, apiKey: memSecrets.aiApiKey || '' },
+                  aiConfig: { ...restoredSanitized.aiConfig, apiKey: resolvedCloudAiKey },
                   ...(restoredSanitized.marketDataConfig
-                    ? { marketDataConfig: { ...restoredSanitized.marketDataConfig, apiKey: memSecrets.marketApiKey || '' } }
+                    ? { marketDataConfig: { ...restoredSanitized.marketDataConfig, apiKey: resolvedCloudMarketKey } }
                     : {}),
                   ...(restoredSanitized.calendarConfig
                     ? { calendarConfig: { ...restoredSanitized.calendarConfig, apiKey: memSecrets.calendarApiKey || '' } }
@@ -3035,10 +3341,95 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (shouldPurgeLocalStateOnUserLogin(lastUserId, currentUser.id)) {
         resetUserSessionStateRef.current({ clearLastAuthUser: false, nextUserId: currentUser.id });
       }
+      const authGen = sessionGenerationRef.current;
       writeLastAuthUserId(currentUser.id);
-      fetchCloudTrades(currentUser.id);
+      const tradesSyncPromise = fetchCloudTrades(currentUser.id);
       fetchUserProfile(currentUser.id, currentUser);
-      void migrateLegacyPlaintextToCloud().then(() => refreshSecretsMetadata());
+
+      void healthzPromiseRef.current
+        .catch(() => {})
+        .then(async () => {
+          if (cancelled || sessionGenerationRef.current !== authGen || userRef.current?.id !== currentUser.id) {
+            return;
+          }
+          if (serverVaultAvailableRef.current) {
+            await migrateLegacyPlaintextToCloud();
+            await refreshSecretsMetadata();
+            return;
+          }
+          // Static / client-encrypted DB mode: wait for cloud settings LWW fetch so provider metadata stays aligned,
+          // then decrypt the user's saved encrypted API key vault from Supabase.
+          await tradesSyncPromise.catch(() => {});
+          if (cancelled || sessionGenerationRef.current !== authGen || userRef.current?.id !== currentUser.id) {
+            return;
+          }
+          const loadedVault = await loadUserSecretsFromCloudDb(activeClient, currentUser.id);
+          if (cancelled || sessionGenerationRef.current !== authGen || userRef.current?.id !== currentUser.id) {
+            return;
+          }
+          if (!loadedVault || !hasAnySecretInBundle(loadedVault.secrets)) {
+            return;
+          }
+          if (loadedVault.fallbackEnvelope) {
+            cloudFallbackVaultRef.current = {
+              userId: currentUser.id,
+              envelope: loadedVault.fallbackEnvelope,
+              metadata: loadedVault.metadata,
+            };
+          }
+          const memSecrets = setLocalSecretsInMemory({
+            ...loadedVault.secrets,
+            aiApiKeysByProvider: {
+              ...(loadedVault.secrets.aiApiKeysByProvider || {}),
+              ...(getLocalSecrets().aiApiKeysByProvider || {}),
+            },
+            marketApiKeysByProvider: {
+              ...(loadedVault.secrets.marketApiKeysByProvider || {}),
+              ...(getLocalSecrets().marketApiKeysByProvider || {}),
+            },
+          });
+          setLocalVaultRev((r) => r + 1);
+          void persistDeviceSecrets(memSecrets);
+
+          const curSettings = settingsRef.current;
+          const vMeta = loadedVault.metadata || {};
+          const nextWithMeta: UserSettings = {
+            ...curSettings,
+            aiConfig: {
+              ...curSettings.aiConfig,
+              ...(vMeta.aiProvider ? { provider: vMeta.aiProvider as any } : {}),
+              ...(vMeta.aiModel ? { model: vMeta.aiModel } : {}),
+              ...(vMeta.aiBaseUrl !== undefined ? { baseUrl: vMeta.aiBaseUrl } : {}),
+            },
+            ...(curSettings.marketDataConfig
+              ? {
+                  marketDataConfig: {
+                    ...curSettings.marketDataConfig,
+                    ...(vMeta.marketProvider ? { provider: vMeta.marketProvider as any } : {}),
+                    ...(vMeta.oandaAccountId !== undefined ? { oandaAccountId: vMeta.oandaAccountId } : {}),
+                    ...(vMeta.oandaEnv ? { oandaEnv: vMeta.oandaEnv } : {}),
+                  },
+                }
+              : {}),
+            ...(curSettings.calendarConfig
+              ? {
+                  calendarConfig: {
+                    ...curSettings.calendarConfig,
+                    ...(vMeta.calendarProvider !== undefined ? { providerName: vMeta.calendarProvider } : {}),
+                    ...(vMeta.calendarUrl !== undefined ? { feedUrl: vMeta.calendarUrl } : {}),
+                  },
+                }
+              : {}),
+          };
+
+          const hydrated = resolveProviderSecretsIntoSettings(nextWithMeta, memSecrets);
+          settingsRef.current = hydrated;
+          setSettings(hydrated);
+          if (hydrated.calendarConfig?.feedUrl) {
+            void refreshCalendar(hydrated);
+          }
+        });
+
       if (shouldRedirectOnLogin) {
         setActiveTab('dashboard');
       }
@@ -3390,22 +3781,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             const memSecrets = getLocalSecrets();
             const restoredWithMem: UserSettings =
               !serverVaultAvailableRef.current
-                ? {
-                    ...safeRestored,
-                    aiConfig: { ...safeRestored.aiConfig, apiKey: memSecrets.aiApiKey || '' },
-                    ...(safeRestored.marketDataConfig
-                      ? { marketDataConfig: { ...safeRestored.marketDataConfig, apiKey: memSecrets.marketApiKey || '' } }
-                      : {}),
-                    ...(safeRestored.calendarConfig
-                      ? { calendarConfig: { ...safeRestored.calendarConfig, apiKey: memSecrets.calendarApiKey || '' } }
-                      : {}),
-                    ...(safeRestored.webhookConfig
-                      ? { webhookConfig: { ...safeRestored.webhookConfig, secretToken: memSecrets.webhookSecretToken || '' } }
-                      : {}),
-                    ...(safeRestored.supabaseOverride
-                      ? { supabaseOverride: { ...safeRestored.supabaseOverride, anonKey: memSecrets.supabaseAnonKey || '' } }
-                      : {}),
-                  }
+                ? resolveProviderSecretsIntoSettings(safeRestored, memSecrets)
                 : safeRestored;
             const restoredTs = Number(idbSettingsRec.updatedAt ?? Date.now());
             settingsRef.current = restoredWithMem;
@@ -4625,6 +5001,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     sessionGenerationRef.current += 1;
     remappedAccountIdMapRef.current = {};
     autoCheckedTutorialUserRef.current = null;
+    cloudFallbackVaultRef.current = null;
     clearLocalVaultNow();
 
     clearUserLocalStorageKeys(undefined, {
@@ -5089,13 +5466,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         migrationNotice,
         dismissMigrationNotice,
         localVaultRemembered: isLocalVaultRememberEnabled(),
-        localVaultUnlocked: isLocalVaultUnlocked() || (!hasEncryptedLocalVault() && Boolean(
-          getLocalSecrets().aiApiKey ||
-          getLocalSecrets().marketApiKey ||
-          getLocalSecrets().calendarApiKey ||
-          getLocalSecrets().webhookSecretToken ||
-          getLocalSecrets().supabaseAnonKey
-        )),
+        localVaultUnlocked: isLocalVaultUnlocked() || (!hasEncryptedLocalVault() && hasAnySecretInBundle(getLocalSecrets())),
         unlockLocalVaultWithPassphrase,
         enableLocalVaultEncryption,
         lockLocalVaultNow,

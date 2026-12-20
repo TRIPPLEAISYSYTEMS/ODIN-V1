@@ -2,6 +2,7 @@ import { EconomicNewsEvent, UserSettings } from '../../types/trade';
 import { checkNewsBlackout } from '../../data/newsEvents';
 import type { NewsBlackoutEvaluator } from '../riskGate';
 import { getCalendarHeadersAsync } from '../aiClient';
+import { resolveBackendApiUrl } from '../marketData/clientMarketRouter';
 
 export const MANUAL_CALENDAR_STORAGE_KEY = 'odin_manual_calendar_events_v1';
 
@@ -62,7 +63,7 @@ export interface CalendarStatusResponse {
 export async function fetchProviderCalendar(settings?: UserSettings): Promise<CalendarStatusResponse> {
   try {
     const headers = await getCalendarHeadersAsync(settings);
-    const res = await fetch('/api/calendar/events', { headers });
+    const res = await fetch(resolveBackendApiUrl('/api/calendar/events'), { headers });
     if (!res.ok) {
       return { configured: false, events: [] };
     }
