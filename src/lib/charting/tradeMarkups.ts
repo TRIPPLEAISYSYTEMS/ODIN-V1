@@ -1,10 +1,12 @@
 import {
+  classifySwingStructure,
   detectBreakOfStructure,
-  detectCausalLiquiditySweeps,
   detectFairValueGap,
   detectInverseFairValueGaps,
   detectMarketStructureShift,
+  detectNearbyLiquidityLevels,
   detectOrderBlocks,
+  detectPivotOrderBlocks,
   detectSupplyDemandZones,
   detectSwings,
   evaluateZoneFreshness,
@@ -12,6 +14,7 @@ import {
 import { calculateATR, type CandleData } from '../indicators';
 import type { Timeframe } from '../../types/trade';
 import type {
+  ScoutChartCandle,
   ScoutChartFocus,
   ScoutChartOverlay,
   ScoutFibLevel,
@@ -50,6 +53,36 @@ export function getMarkupPriceDecimals(pair: string, samplePrice?: number): numb
 export function roundMarkupPrice(price: number, decimals: number): number {
   if (!Number.isFinite(price)) return 0;
   return Number(price.toFixed(decimals));
+}
+
+/**
+ * Aggregates LTF candles into coarse HTF buckets when explicit HTF candles are unavailable.
+ */
+function aggregateCandlesAsHtf(candles: CandleData[], factor: number = 4): CandleData[] {
+  if (!Array.isArray(candles) || candles.length === 0) return [];
+  if (candles.length < factor * 3) return candles;
+  const out: CandleData[] = [];
+  for (let i = 0; i < candles.length; i += factor) {
+    const slice = candles.slice(i, i + factor);
+    if (slice.length === 0) continue;
+    let hi = -Infinity;
+    let lo = Infinity;
+    let vol = 0;
+    for (const bar of slice) {
+      if (bar.high > hi) hi = bar.high;
+      if (bar.low < lo) lo = bar.low;
+      vol += bar.volume ?? 0;
+    }
+    out.push({
+      timestamp: slice[0].timestamp,
+      open: slice[0].open,
+      high: hi,
+      low: lo,
+      close: slice[slice.length - 1].close,
+      volume: vol,
+    });
+  }
+  return out.length >= 5 ? out : candles;
 }
 
 /**
@@ -151,16 +184,24 @@ export interface ComputeFullTradeMarkupsResult {
   swingHigh?: ScoutSwingAnchor;
   swingLow?: ScoutSwingAnchor;
   fibLevels: ScoutFibLevel[];
+  htfSwingHigh?: ScoutSwingAnchor;
+  htfSwingLow?: ScoutSwingAnchor;
+  htfFibLevels: ScoutFibLevel[];
+  ltfSwingHigh?: ScoutSwingAnchor;
+  ltfSwingLow?: ScoutSwingAnchor;
 }
 
 /**
- * Computes all 7 ICT/SMC structural markup categories directly from real OHLC candles:
- * BOS & MSS lines, Order Blocks (OB), FVGs, Inverse FVGs (IFVG), Supply & Demand zones,
- * Liquidity pools/sweeps, and Fib retracement with Discount / Equilibrium / Premium zones.
+ * Computes complete ICT/SMC structural markup categories directly from real OHLC candles:
+ * BOS & MSS lines, Pivot-Method Order Blocks (OB), FVGs, Inverse FVGs (IFVG),
+ * Supply & Demand zones, Nearby Liquidity pools/sweeps, HH/HL/LH/LL swing structure tags,
+ * and HTF Swing High / Swing Low Fib Retracement with HTF Premium & Discount zones.
  */
 export function computeFullTradeMarkups(params: {
   pair: string;
   candles: CandleData[];
+  htfCandles?: CandleData[];
+  htfTimeframe?: Timeframe;
   direction: 'BULLISH' | 'BEARISH';
   decimals?: number;
   minFvgAtr?: number;
@@ -169,6 +210,8 @@ export function computeFullTradeMarkups(params: {
   const {
     pair,
     candles,
+    htfCandles,
+    htfTimeframe,
     direction,
     minFvgAtr = 0.2,
     minImpulseAtr = 1.0,
@@ -178,10 +221,11 @@ export function computeFullTradeMarkups(params: {
   const overlays: ScoutChartOverlay[] = [];
 
   if (!candles || candles.length === 0) {
-    return { overlays, fibLevels: [] };
+    return { overlays, fibLevels: [], htfFibLevels: [] };
   }
 
   const lastTs = lastBar.timestamp;
+  const firstTs = candles[0].timestamp;
   const barStep =
     candles.length >= 2
       ? Math.max(60_000, lastBar.timestamp - candles[candles.length - 2].timestamp)
@@ -190,6 +234,27 @@ export function computeFullTradeMarkups(params: {
 
   const atr = calculateATR(candles, 14);
   const swings = detectSwings(candles, 2, 2);
+  const effectiveHtfCandles =
+    Array.isArray(htfCandles) && htfCandles.length >= 5
+      ? htfCandles
+      : aggregateCandlesAsHtf(candles, 4);
+  const htfLabel = htfTimeframe ? htfTimeframe.toUpperCase() : 'HTF';
+
+  // 0. Market Swing Structure Labels: HH, HL, LH, LL
+  const labeledSwings = classifySwingStructure(candles, swings).slice(-12);
+  for (const sw of labeledSwings) {
+    const isBullStructure = sw.structureLabel === 'HH' || sw.structureLabel === 'HL' || sw.structureLabel === 'SL';
+    overlays.push({
+      kind: 'marker',
+      id: `mk-swing-${sw.structureLabel}-${sw.index}`,
+      category: 'SWING',
+      label: `${sw.structureLabel} ${roundMarkupPrice(sw.price, decimals).toFixed(decimals)}`,
+      color: isBullStructure ? '#10b981' : '#f43f5e',
+      price: roundMarkupPrice(sw.price, decimals),
+      timestamp: sw.timestamp,
+      position: sw.type === 'HIGH' ? 'above' : 'below',
+    });
+  }
 
   // 1. Break of Structure (BOS) lines
   const bosList = detectBreakOfStructure(candles, swings).slice(-4).reverse();
@@ -227,32 +292,60 @@ export function computeFullTradeMarkups(params: {
     });
   }
 
-  // 2. Order Blocks (OB)
-  const obs = detectOrderBlocks(candles, {
-    minSizeAtr: Math.max(0.7, minImpulseAtr - 0.2),
+  // 2. Order Blocks (Pivot Method prioritized, supplemented causally if no pivot OB found)
+  const pivotObs = detectPivotOrderBlocks(candles, {
+    minImpulseAtr: Math.max(0.55, minImpulseAtr - 0.3),
+    swings,
     atrSeries: atr,
   });
-  const activeObs = obs
+  const activePivotObs = pivotObs.filter((ob) => ob.status !== 'MITIGATED');
+  const pivotIndices = new Set(activePivotObs.map((ob) => `${ob.type}:${ob.candleIndex}`));
+
+  const fallbackObs = detectOrderBlocks(candles, {
+    minSizeAtr: Math.max(0.7, minImpulseAtr - 0.2),
+    atrSeries: atr,
+  })
     .map((ob) => ({
       ob,
       fresh: evaluateZoneFreshness(candles, ob.top, ob.bottom, ob.type, ob.confirmationBarIndex),
     }))
-    .filter(({ fresh }) => fresh.status !== 'MITIGATED')
-    .slice(-4)
-    .reverse();
-  for (const { ob, fresh } of activeObs) {
+    .filter(
+      ({ ob, fresh }) =>
+        fresh.status !== 'MITIGATED' && !pivotIndices.has(`${ob.type}:${ob.candleIndex}`)
+    );
+
+  const selectedPivotObs = activePivotObs.slice(-4).reverse();
+  for (const ob of selectedPivotObs) {
     overlays.push({
       kind: 'zone',
       id: `mk-ob-${ob.type}-${ob.candleIndex}`,
       category: 'OB',
-      label: `${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} OB (${fresh.status})`,
+      label: `${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} Pivot OB (${ob.status})`,
       color: ob.type === 'BULLISH' ? '#38bdf8' : '#f97316',
       top: roundMarkupPrice(ob.top, decimals),
       bottom: roundMarkupPrice(ob.bottom, decimals),
       startTs: candles[ob.candleIndex]?.timestamp ?? lastTs,
       endTs: endExtendTs,
-      status: fresh.status,
+      status: ob.status,
     });
+  }
+
+  if (selectedPivotObs.length < 3) {
+    const remainingSlots = 4 - selectedPivotObs.length;
+    for (const { ob, fresh } of fallbackObs.slice(-remainingSlots).reverse()) {
+      overlays.push({
+        kind: 'zone',
+        id: `mk-ob-disp-${ob.type}-${ob.candleIndex}`,
+        category: 'OB',
+        label: `${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} OB (${fresh.status})`,
+        color: ob.type === 'BULLISH' ? '#38bdf8' : '#f97316',
+        top: roundMarkupPrice(ob.top, decimals),
+        bottom: roundMarkupPrice(ob.bottom, decimals),
+        startTs: candles[ob.candleIndex]?.timestamp ?? lastTs,
+        endTs: endExtendTs,
+        status: fresh.status,
+      });
+    }
   }
 
   // 3. Fair Value Gaps (FVG)
@@ -328,61 +421,92 @@ export function computeFullTradeMarkups(params: {
     });
   }
 
-  // 6. Liquidity Pools & Causal Sweeps (Buy-side / Sell-side swings, PDH/PDL, Sweeps)
-  const sweeps = detectCausalLiquiditySweeps(candles, { swings, atrSeries: atr }).slice(-4).reverse();
-  for (const sw of sweeps) {
-    const swTs = candles[sw.index]?.timestamp ?? lastTs;
-    overlays.push({
-      kind: 'line',
-      id: `mk-liq-sweep-${sw.referenceLevelName}-${sw.index}`,
-      category: 'LIQUIDITY',
-      label: `${sw.referenceLevelName} Sweep (${sw.type === 'BULLISH_SWEEP' ? 'SSL' : 'BSL'})`,
-      color: sw.type === 'BULLISH_SWEEP' ? '#22d3ee' : '#f472b6',
-      price: roundMarkupPrice(sw.sweptPrice, decimals),
-      startTs: swTs,
-      endTs: endExtendTs,
-      dashed: true,
-    });
-  }
-
-  // Include active Buy-Side Liquidity (BSL) and Sell-Side Liquidity (SSL) swing pools if distinct
-  const latestHighSwing = [...swings].reverse().find((s) => s.type === 'HIGH');
-  const latestLowSwing = [...swings].reverse().find((s) => s.type === 'LOW');
-  if (latestHighSwing) {
-    overlays.push({
-      kind: 'line',
-      id: `mk-liq-bsl-${latestHighSwing.index}`,
-      category: 'LIQUIDITY',
-      label: 'BSL Pool (Buy-Side Liq)',
-      color: '#f472b6',
-      price: roundMarkupPrice(latestHighSwing.price, decimals),
-      startTs: candles[latestHighSwing.index]?.timestamp ?? lastTs,
-      endTs: endExtendTs,
-      dashed: true,
-    });
-  }
-  if (latestLowSwing) {
-    overlays.push({
-      kind: 'line',
-      id: `mk-liq-ssl-${latestLowSwing.index}`,
-      category: 'LIQUIDITY',
-      label: 'SSL Pool (Sell-Side Liq)',
-      color: '#22d3ee',
-      price: roundMarkupPrice(latestLowSwing.price, decimals),
-      startTs: candles[latestLowSwing.index]?.timestamp ?? lastTs,
-      endTs: endExtendTs,
-      dashed: true,
-    });
-  }
-
-  // 7. Swing High / Swing Low & Fibonacci Retracement (Discount / Equilibrium / Premium)
-  const majorSwings = findMajorSwingAnchors(candles, decimals);
-  const swingHigh = majorSwings?.swingHigh;
-  const swingLow = majorSwings?.swingLow;
-  const fibLevels =
-    swingHigh && swingLow
-      ? computeDiscountPremiumFibLevels(swingHigh.price, swingLow.price, direction, decimals)
+  // 6. Nearby Liquidity Pools & Causal Sweeps (EQH/EQL, PDH/PDL, Nearby BSL/SSL, Sweeps)
+  const ltfLiquidity = detectNearbyLiquidityLevels(candles, {
+    referencePrice: lastBar.close,
+    swings,
+    atrSeries: atr,
+    timeframeRole: 'LTF',
+    maxLevels: 5,
+  });
+  const htfLiquidity =
+    effectiveHtfCandles !== candles
+      ? detectNearbyLiquidityLevels(effectiveHtfCandles, {
+          referencePrice: lastBar.close,
+          timeframeRole: 'HTF',
+          maxLevels: 3,
+        })
       : [];
+
+  const combinedLiquidity = [...ltfLiquidity, ...htfLiquidity];
+  const seenLiqPrices: number[] = [];
+  const lastAtr = atr[candles.length - 1] || Math.max(1e-5, lastBar.high - lastBar.low || 0.0005);
+
+  for (const liq of combinedLiquidity) {
+    const roundedPrice = roundMarkupPrice(liq.price, decimals);
+    if (seenLiqPrices.some((p) => Math.abs(p - roundedPrice) <= lastAtr * 0.1)) continue;
+    seenLiqPrices.push(roundedPrice);
+    overlays.push({
+      kind: 'line',
+      id: `mk-${liq.id}`,
+      category: 'LIQUIDITY',
+      label: liq.label,
+      color: liq.side === 'BUY_SIDE' ? '#f472b6' : '#22d3ee',
+      price: roundedPrice,
+      startTs: Math.max(firstTs, liq.timestamp),
+      endTs: endExtendTs,
+      dashed: !liq.swept,
+    });
+  }
+
+  // 7. HTF + LTF Swing High / Swing Low & Fib Retracement (HTF Premium & Discount Zones)
+  const ltfMajor = findMajorSwingAnchors(candles, decimals);
+  const htfMajor = findMajorSwingAnchors(effectiveHtfCandles, decimals) ?? ltfMajor;
+
+  const htfSwingHigh = htfMajor?.swingHigh;
+  const htfSwingLow = htfMajor?.swingLow;
+  const ltfSwingHigh = ltfMajor?.swingHigh;
+  const ltfSwingLow = ltfMajor?.swingLow;
+
+  const htfFibLevels =
+    htfSwingHigh && htfSwingLow
+      ? computeDiscountPremiumFibLevels(htfSwingHigh.price, htfSwingLow.price, direction, decimals)
+      : [];
+
+  // Default Fib anchors use HTF Swing High & Swing Low so Premium/Discount zones map directly to HTF structure
+  const swingHigh = htfSwingHigh ?? ltfSwingHigh;
+  const swingLow = htfSwingLow ?? ltfSwingLow;
+  const fibLevels = htfFibLevels;
+
+  if (htfSwingHigh && htfSwingLow && htfSwingHigh.price > htfSwingLow.price) {
+    const htfEq = roundMarkupPrice((htfSwingHigh.price + htfSwingLow.price) / 2, decimals);
+    const zoneStartTs = Math.min(firstTs, htfSwingHigh.timestamp, htfSwingLow.timestamp);
+
+    overlays.push(
+      {
+        kind: 'zone',
+        id: 'mk-htf-premium-zone',
+        category: 'HTF_ZONE',
+        label: `HTF ${htfLabel} Premium Zone (50%–100%)`,
+        color: '#f43f5e',
+        top: htfSwingHigh.price,
+        bottom: htfEq,
+        startTs: zoneStartTs,
+        endTs: endExtendTs,
+      },
+      {
+        kind: 'zone',
+        id: 'mk-htf-discount-zone',
+        category: 'HTF_ZONE',
+        label: `HTF ${htfLabel} Discount Zone (0%–50%)`,
+        color: '#10b981',
+        top: htfEq,
+        bottom: htfSwingLow.price,
+        startTs: zoneStartTs,
+        endTs: endExtendTs,
+      }
+    );
+  }
 
   if (swingHigh) {
     overlays.push(
@@ -390,7 +514,7 @@ export function computeFullTradeMarkups(params: {
         kind: 'marker',
         id: 'ov-swing-high-marker',
         category: 'SWING',
-        label: `SH ${swingHigh.price}`,
+        label: `HTF ${htfLabel} SH ${swingHigh.price}`,
         color: '#f43f5e',
         price: swingHigh.price,
         timestamp: swingHigh.timestamp,
@@ -400,7 +524,7 @@ export function computeFullTradeMarkups(params: {
         kind: 'line',
         id: 'ov-swing-high-line',
         category: 'SWING',
-        label: `Swing High ${swingHigh.price}`,
+        label: `HTF ${htfLabel} Swing High ${swingHigh.price}`,
         color: '#f43f5e',
         price: swingHigh.price,
         startTs: swingHigh.timestamp,
@@ -415,7 +539,7 @@ export function computeFullTradeMarkups(params: {
         kind: 'marker',
         id: 'ov-swing-low-marker',
         category: 'SWING',
-        label: `SL ${swingLow.price}`,
+        label: `HTF ${htfLabel} SL ${swingLow.price}`,
         color: '#10b981',
         price: swingLow.price,
         timestamp: swingLow.timestamp,
@@ -425,7 +549,7 @@ export function computeFullTradeMarkups(params: {
         kind: 'line',
         id: 'ov-swing-low-line',
         category: 'SWING',
-        label: `Swing Low ${swingLow.price}`,
+        label: `HTF ${htfLabel} Swing Low ${swingLow.price}`,
         color: '#10b981',
         price: swingLow.price,
         startTs: swingLow.timestamp,
@@ -439,7 +563,7 @@ export function computeFullTradeMarkups(params: {
     overlays.push({
       kind: 'fib',
       id: 'ov-auto-fib',
-      label: 'Fib Retracement (Discount / Premium)',
+      label: `HTF ${htfLabel} Fib Retracement (Premium / Discount)`,
       swingHigh,
       swingLow,
       direction,
@@ -447,7 +571,17 @@ export function computeFullTradeMarkups(params: {
     });
   }
 
-  return { overlays, swingHigh, swingLow, fibLevels };
+  return {
+    overlays,
+    swingHigh,
+    swingLow,
+    fibLevels,
+    htfSwingHigh,
+    htfSwingLow,
+    htfFibLevels,
+    ltfSwingHigh,
+    ltfSwingLow,
+  };
 }
 
 export interface BuildTradeChartFocusInput {
@@ -455,8 +589,10 @@ export interface BuildTradeChartFocusInput {
   source: 'SCOUT' | 'BACKTEST';
   pair: string;
   timeframe: Timeframe;
+  htfTimeframe?: Timeframe;
   direction: 'BULLISH' | 'BEARISH';
   candles: CandleData[];
+  htfCandles?: CandleData[];
   entryPrice: number;
   stopLossPrice: number;
   takeProfitPrice: number;
@@ -467,9 +603,21 @@ export interface BuildTradeChartFocusInput {
   tradeId?: string;
 }
 
+function toScoutChartCandles(bars: CandleData[], maxCount: number = 100): ScoutChartCandle[] {
+  return bars.slice(-maxCount).map((c) => ({
+    timestamp: c.timestamp,
+    open: c.open,
+    high: c.high,
+    low: c.low,
+    close: c.close,
+    volume: c.volume ?? 0,
+  }));
+}
+
 /**
  * Builds a complete `ScoutChartFocus` payload for any Backtest or Scout trade,
- * including all 7 ICT/SMC structural markup categories and Discount/Premium Fib zones.
+ * including HTF Swing High/Low Fib Retracement, HTF Premium/Discount zones,
+ * Pivot-method Order Blocks, FVGs, HH/HL/LH/LL swing structure, and Nearby Liquidity.
  */
 export function buildTradeChartFocus(input: BuildTradeChartFocusInput): ScoutChartFocus {
   const {
@@ -477,8 +625,10 @@ export function buildTradeChartFocus(input: BuildTradeChartFocusInput): ScoutCha
     source,
     pair,
     timeframe,
+    htfTimeframe,
     direction,
     candles,
+    htfCandles,
     entryPrice,
     stopLossPrice,
     takeProfitPrice,
@@ -506,9 +656,15 @@ export function buildTradeChartFocus(input: BuildTradeChartFocusInput): ScoutCha
     }
   }
 
+  const resolvedHtfTimeframe: Timeframe =
+    htfTimeframe ??
+    (timeframe === '1m' ? '15m' : timeframe === '5m' ? '1h' : timeframe === '15m' ? '4h' : '1D');
+
   const markups = computeFullTradeMarkups({
     pair,
     candles: analysisCandles,
+    htfCandles,
+    htfTimeframe: resolvedHtfTimeframe,
     direction,
     decimals,
   });
@@ -542,7 +698,7 @@ export function buildTradeChartFocus(input: BuildTradeChartFocusInput): ScoutCha
     overlays.push({
       kind: 'fib',
       id: 'ov-auto-fib',
-      label: 'Fib Retracement (Discount / Premium)',
+      label: `HTF ${resolvedHtfTimeframe.toUpperCase()} Fib Retracement (Premium / Discount)`,
       swingHigh,
       swingLow,
       direction,
@@ -603,6 +759,7 @@ export function buildTradeChartFocus(input: BuildTradeChartFocusInput): ScoutCha
     alertId: id,
     pair,
     timeframe,
+    htfTimeframe: resolvedHtfTimeframe,
     direction,
     primaryLabel:
       primaryLabel ||
@@ -612,6 +769,13 @@ export function buildTradeChartFocus(input: BuildTradeChartFocusInput): ScoutCha
     swingHigh,
     swingLow,
     fibLevels,
+    htfSwingHigh: markups.htfSwingHigh ?? swingHigh,
+    htfSwingLow: markups.htfSwingLow ?? swingLow,
+    htfFibLevels: markups.htfFibLevels.length > 0 ? markups.htfFibLevels : fibLevels,
+    ltfSwingHigh: markups.ltfSwingHigh,
+    ltfSwingLow: markups.ltfSwingLow,
+    candles: analysisCandles.length > 0 ? toScoutChartCandles(analysisCandles, 100) : undefined,
+    htfCandles: htfCandles && htfCandles.length > 0 ? toScoutChartCandles(htfCandles, 80) : undefined,
     overlays,
     createdAt: Date.now(),
     source,

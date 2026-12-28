@@ -176,11 +176,15 @@ export const LightweightChartView: React.FC = () => {
   }, [scoutChartFocus, selectedPair]);
 
   const detectedSwings = useMemo(() => {
-    if (activeScoutForPair?.swingHigh && activeScoutForPair?.swingLow) {
+    const sh = activeScoutForPair?.htfSwingHigh ?? activeScoutForPair?.swingHigh;
+    const sl = activeScoutForPair?.htfSwingLow ?? activeScoutForPair?.swingLow;
+    if (sh && sl) {
       return {
-        swingHigh: activeScoutForPair.swingHigh,
-        swingLow: activeScoutForPair.swingLow,
-        direction: activeScoutForPair.direction,
+        swingHigh: sh,
+        swingLow: sl,
+        direction: activeScoutForPair!.direction,
+        isHtf: Boolean(activeScoutForPair?.htfSwingHigh),
+        htfTimeframe: activeScoutForPair?.htfTimeframe,
       };
     }
     if (normalizedCandles.length >= 5) {
@@ -188,7 +192,7 @@ export const LightweightChartView: React.FC = () => {
       if (sw) {
         const dir: 'BULLISH' | 'BEARISH' =
           sw.swingLow.timestamp <= sw.swingHigh.timestamp ? 'BULLISH' : 'BEARISH';
-        return { swingHigh: sw.swingHigh, swingLow: sw.swingLow, direction: dir };
+        return { swingHigh: sw.swingHigh, swingLow: sw.swingLow, direction: dir, isHtf: false };
       }
     }
     return null;
@@ -208,14 +212,18 @@ export const LightweightChartView: React.FC = () => {
       };
     }
     if (showAutoFib && detectedSwings) {
+      const scoutFibs =
+        activeScoutForPair?.htfFibLevels && activeScoutForPair.htfFibLevels.length > 0
+          ? activeScoutForPair.htfFibLevels
+          : activeScoutForPair?.fibLevels;
       return {
         mode: 'AUTO' as const,
         high: detectedSwings.swingHigh.price,
         low: detectedSwings.swingLow.price,
         direction: detectedSwings.direction,
         levels:
-          activeScoutForPair?.fibLevels && activeScoutForPair.fibLevels.length > 0
-            ? activeScoutForPair.fibLevels
+          scoutFibs && scoutFibs.length > 0
+            ? scoutFibs
             : computeFibRetracementLevels(
                 detectedSwings.swingHigh.price,
                 detectedSwings.swingLow.price,
@@ -536,22 +544,37 @@ export const LightweightChartView: React.FC = () => {
           return best;
         };
 
+        const shPrefix = detectedSwings.isHtf ? 'HTF SH' : 'SH';
+        const slPrefix = detectedSwings.isHtf ? 'HTF SL' : 'SL';
         const markers: SeriesMarker<Time>[] = [
           {
             time: clampTime(detectedSwings.swingHigh.timestamp),
             position: 'aboveBar',
             color: '#f43f5e',
             shape: 'arrowDown',
-            text: `SH ${detectedSwings.swingHigh.price.toFixed(priceDecimals)}`,
+            text: `${shPrefix} ${detectedSwings.swingHigh.price.toFixed(priceDecimals)}`,
           } satisfies SeriesMarker<Time>,
           {
             time: clampTime(detectedSwings.swingLow.timestamp),
             position: 'belowBar',
             color: '#10b981',
             shape: 'arrowUp',
-            text: `SL ${detectedSwings.swingLow.price.toFixed(priceDecimals)}`,
+            text: `${slPrefix} ${detectedSwings.swingLow.price.toFixed(priceDecimals)}`,
           } satisfies SeriesMarker<Time>,
         ];
+        if (activeScoutForPair) {
+          for (const ov of activeScoutForPair.overlays) {
+            if (ov.kind === 'marker' && (ov.category === 'SWING' || ov.category === 'LIQUIDITY')) {
+              markers.push({
+                time: clampTime(ov.timestamp),
+                position: ov.position === 'below' ? 'belowBar' : 'aboveBar',
+                color: ov.color,
+                shape: ov.position === 'below' ? 'arrowUp' : 'arrowDown',
+                text: ov.label.slice(0, 14),
+              } satisfies SeriesMarker<Time>);
+            }
+          }
+        }
         markers.sort((a, b) => Number(a.time) - Number(b.time));
         markersPluginRef.current.setMarkers(markers);
       } else {
@@ -569,7 +592,7 @@ export const LightweightChartView: React.FC = () => {
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: 'SH',
+          title: detectedSwings.isHtf ? 'HTF SH' : 'SH',
         }),
         candleSeries.createPriceLine({
           price: detectedSwings.swingLow.price,
@@ -577,7 +600,7 @@ export const LightweightChartView: React.FC = () => {
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: 'SL',
+          title: detectedSwings.isHtf ? 'HTF SL' : 'SL',
         })
       );
     }
@@ -591,7 +614,7 @@ export const LightweightChartView: React.FC = () => {
             lineWidth: lvl.isGoldenZone ? 2 : 1,
             lineStyle: lvl.isGoldenZone ? LineStyle.Solid : LineStyle.Dashed,
             axisLabelVisible: true,
-            title: `Fib ${lvl.label}`,
+            title: `${detectedSwings?.isHtf ? 'HTF ' : ''}Fib ${lvl.label}`,
           })
         );
       }
@@ -617,7 +640,7 @@ export const LightweightChartView: React.FC = () => {
               color: ov.color,
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
-              axisLabelVisible: false,
+              axisLabelVisible: ov.category === 'HTF_ZONE',
               title: `${ov.label} Top`,
             }),
             candleSeries.createPriceLine({
@@ -625,22 +648,22 @@ export const LightweightChartView: React.FC = () => {
               color: ov.color,
               lineWidth: 1,
               lineStyle: LineStyle.Dashed,
-              axisLabelVisible: false,
+              axisLabelVisible: ov.category === 'HTF_ZONE',
               title: `${ov.label} Base`,
             })
           );
         } else if (
           ov.kind === 'line' &&
-          (ov.id === 'ov-entry' || ov.id === 'ov-sl' || ov.id === 'ov-tp')
+          (ov.id === 'ov-entry' || ov.id === 'ov-sl' || ov.id === 'ov-tp' || ov.category === 'LIQUIDITY')
         ) {
           createdLines.push(
             candleSeries.createPriceLine({
               price: ov.price,
               color: ov.color,
-              lineWidth: 2,
+              lineWidth: ov.category === 'LIQUIDITY' ? 1 : 2,
               lineStyle: ov.dashed ? LineStyle.Dashed : LineStyle.Solid,
               axisLabelVisible: true,
-              title: `Scout ${ov.label}`,
+              title: ov.category === 'LIQUIDITY' ? ov.label : `Scout ${ov.label}`,
             })
           );
         }
@@ -893,8 +916,10 @@ export const LightweightChartView: React.FC = () => {
             )}
             {detectedSwings && (
               <span className="text-slate-300 tabular-nums">
-                SH <strong className="text-rose-300">{detectedSwings.swingHigh.price.toFixed(priceDecimals)}</strong> ·
-                SL <strong className="text-emerald-300">{detectedSwings.swingLow.price.toFixed(priceDecimals)}</strong>
+                {detectedSwings.isHtf ? `${detectedSwings.htfTimeframe || 'HTF'} ` : ''}SH{' '}
+                <strong className="text-rose-300">{detectedSwings.swingHigh.price.toFixed(priceDecimals)}</strong> ·{' '}
+                {detectedSwings.isHtf ? `${detectedSwings.htfTimeframe || 'HTF'} ` : ''}SL{' '}
+                <strong className="text-emerald-300">{detectedSwings.swingLow.price.toFixed(priceDecimals)}</strong>
               </span>
             )}
           </div>

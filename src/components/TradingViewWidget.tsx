@@ -27,6 +27,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
+import { ScoutMarkupCanvas } from './charting/ScoutMarkupCanvas';
 
 interface TradingViewWidgetProps {
   initialPair?: Pair;
@@ -110,6 +111,8 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showRuleHelper, setShowRuleHelper] = useState(false);
   const [showMarkupDock, setShowMarkupDock] = useState(Boolean(scoutChartFocus));
+  const [markupViewMode, setMarkupViewMode] = useState<'SPLIT' | 'CANVAS' | 'TV_ONLY'>('SPLIT');
+  const [fibScope, setFibScope] = useState<'HTF' | 'LTF'>('HTF');
   const [widgetLoadError, setWidgetLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -125,14 +128,15 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   const currentPair = initialPair || selectedPair;
   const decimals = useMemo(() => {
     const sample =
+      scoutChartFocus?.htfSwingHigh?.price ??
       scoutChartFocus?.swingHigh?.price ??
       (Number.isFinite(Number(fibHighInput)) && Number(fibHighInput) > 0
         ? Number(fibHighInput)
         : undefined);
     return getPriceDecimalsForPair(currentPair, sample);
-  }, [currentPair, scoutChartFocus?.swingHigh?.price, fibHighInput]);
+  }, [currentPair, scoutChartFocus?.htfSwingHigh?.price, scoutChartFocus?.swingHigh?.price, fibHighInput]);
 
-  // Sync TradingView symbol, timeframe, and Scout Swing High / Swing Low / Fib markup whenever Scout opens a chart
+  // Sync TradingView symbol, timeframe, and Scout HTF Swing High / Swing Low / Fib markup whenever Scout opens a chart
   useEffect(() => {
     if (!scoutChartFocus) {
       lastAppliedFocusKeyRef.current = null;
@@ -150,18 +154,22 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
       setActiveTimeframe(scoutChartFocus.timeframe);
     }
 
+    const targetHigh = scoutChartFocus.htfSwingHigh ?? scoutChartFocus.swingHigh;
+    const targetLow = scoutChartFocus.htfSwingLow ?? scoutChartFocus.swingLow;
     const d = getPriceDecimalsForPair(
       scoutChartFocus.pair,
-      scoutChartFocus.swingHigh?.price ?? scoutChartFocus.swingLow?.price
+      targetHigh?.price ?? targetLow?.price
     );
-    if (scoutChartFocus.swingHigh) {
-      setFibHighInput(scoutChartFocus.swingHigh.price.toFixed(d));
+    if (targetHigh) {
+      setFibHighInput(targetHigh.price.toFixed(d));
     }
-    if (scoutChartFocus.swingLow) {
-      setFibLowInput(scoutChartFocus.swingLow.price.toFixed(d));
+    if (targetLow) {
+      setFibLowInput(targetLow.price.toFixed(d));
     }
+    setFibScope('HTF');
     setFibDirection(scoutChartFocus.direction);
     setShowMarkupDock(true);
+    setMarkupViewMode('SPLIT');
   }, [scoutChartFocus, initialPair, selectedPair, setSelectedPair]);
 
   const activeScoutForPair = useMemo(() => {
@@ -177,17 +185,22 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     if (Number.isFinite(hi) && Number.isFinite(lo) && hi > 0 && lo > 0 && hi !== lo) {
       return computeFibRetracementLevels(hi, lo, fibDirection, decimals);
     }
+    if (fibScope === 'HTF' && activeScoutForPair?.htfFibLevels && activeScoutForPair.htfFibLevels.length > 0) {
+      return activeScoutForPair.htfFibLevels;
+    }
     return activeScoutForPair?.fibLevels ?? [];
-  }, [fibHighInput, fibLowInput, fibDirection, decimals, activeScoutForPair]);
+  }, [fibHighInput, fibLowInput, fibDirection, decimals, fibScope, activeScoutForPair]);
 
   const categorizedMarkups = useMemo(() => {
     const empty = {
       bosMss: [] as Array<{ id: string; label: string; price: number; color: string; isBos: boolean }>,
-      orderBlocks: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
-      fvgs: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
-      ifvgs: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
-      supplyDemand: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string }>,
-      liquidity: [] as Array<{ id: string; label: string; price: number }>,
+      orderBlocks: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string; color: string }>,
+      fvgs: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string; color: string }>,
+      ifvgs: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string; color: string }>,
+      supplyDemand: [] as Array<{ id: string; label: string; bottom: number; top: number; status?: string; color: string }>,
+      htfZones: [] as Array<{ id: string; label: string; bottom: number; top: number; color: string }>,
+      swings: [] as Array<{ id: string; label: string; price: number; color: string }>,
+      liquidity: [] as Array<{ id: string; label: string; price: number; color: string }>,
       plan: [] as Array<{ id: string; label: string; price: number }>,
     };
     if (!activeScoutForPair) return empty;
@@ -204,7 +217,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             isBos: ov.category === 'BOS' || ov.id.includes('bos'),
           });
         } else if (ov.category === 'LIQUIDITY' || ov.id.includes('liq') || lowerLabel.includes('sweep')) {
-          empty.liquidity.push({ id: ov.id, label: ov.label, price: ov.price });
+          empty.liquidity.push({ id: ov.id, label: ov.label, price: ov.price, color: ov.color });
         } else if (
           ov.category === 'PLAN' ||
           ov.id === 'ov-entry' ||
@@ -216,21 +229,27 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         }
       } else if (ov.kind === 'zone') {
         const lowerLabel = ov.label.toLowerCase();
-        if (ov.category === 'IFVG' || lowerLabel.includes('ifvg')) {
-          empty.ifvgs.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+        if (ov.category === 'HTF_ZONE') {
+          empty.htfZones.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, color: ov.color });
+        } else if (ov.category === 'IFVG' || lowerLabel.includes('ifvg')) {
+          empty.ifvgs.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status, color: ov.color });
         } else if (ov.category === 'FVG' || lowerLabel.includes('fvg')) {
-          empty.fvgs.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+          empty.fvgs.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status, color: ov.color });
         } else if (ov.category === 'OB' || lowerLabel.includes('order block') || lowerLabel.includes(' ob')) {
-          empty.orderBlocks.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+          empty.orderBlocks.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status, color: ov.color });
         } else if (
           ov.category === 'SUPPLY_DEMAND' ||
           lowerLabel.includes('supply') ||
           lowerLabel.includes('demand')
         ) {
-          empty.supplyDemand.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status });
+          empty.supplyDemand.push({ id: ov.id, label: ov.label, bottom: ov.bottom, top: ov.top, status: ov.status, color: ov.color });
         }
-      } else if (ov.kind === 'marker' && (ov.category === 'LIQUIDITY' || ov.label.toLowerCase().includes('sweep'))) {
-        empty.liquidity.push({ id: ov.id, label: ov.label, price: ov.price });
+      } else if (ov.kind === 'marker') {
+        if (ov.category === 'LIQUIDITY' || ov.label.toLowerCase().includes('sweep')) {
+          empty.liquidity.push({ id: ov.id, label: ov.label, price: ov.price, color: ov.color });
+        } else if (ov.category === 'SWING' || /^(HH|HL|LH|LL|SH|SL)\b/.test(ov.label)) {
+          empty.swings.push({ id: ov.id, label: ov.label, price: ov.price, color: ov.color });
+        }
       }
     }
 
@@ -245,13 +264,15 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
       const low = Math.min(hi, lo);
       return { high, low, eq: (high + low) / 2 };
     }
-    if (activeScoutForPair?.swingHigh && activeScoutForPair?.swingLow) {
-      const high = Math.max(activeScoutForPair.swingHigh.price, activeScoutForPair.swingLow.price);
-      const low = Math.min(activeScoutForPair.swingHigh.price, activeScoutForPair.swingLow.price);
+    const refHi = fibScope === 'HTF' ? (activeScoutForPair?.htfSwingHigh ?? activeScoutForPair?.swingHigh) : (activeScoutForPair?.ltfSwingHigh ?? activeScoutForPair?.swingHigh);
+    const refLo = fibScope === 'HTF' ? (activeScoutForPair?.htfSwingLow ?? activeScoutForPair?.swingLow) : (activeScoutForPair?.ltfSwingLow ?? activeScoutForPair?.swingLow);
+    if (refHi && refLo) {
+      const high = Math.max(refHi.price, refLo.price);
+      const low = Math.min(refHi.price, refLo.price);
       return { high, low, eq: (high + low) / 2 };
     }
     return null;
-  }, [fibHighInput, fibLowInput, activeScoutForPair]);
+  }, [fibHighInput, fibLowInput, fibScope, activeScoutForPair]);
 
   const handleCopyPrice = (id: string, value: number | string) => {
     const text = String(value);
@@ -264,15 +285,24 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     }, 1400);
   };
 
-  const handleResetFibToScout = () => {
+  const applyFibScope = (scope: 'HTF' | 'LTF') => {
+    setFibScope(scope);
     if (!activeScoutForPair) return;
-    if (activeScoutForPair.swingHigh) {
-      setFibHighInput(activeScoutForPair.swingHigh.price.toFixed(decimals));
-    }
-    if (activeScoutForPair.swingLow) {
-      setFibLowInput(activeScoutForPair.swingLow.price.toFixed(decimals));
-    }
+    const targetHi =
+      scope === 'HTF'
+        ? activeScoutForPair.htfSwingHigh ?? activeScoutForPair.swingHigh
+        : activeScoutForPair.ltfSwingHigh ?? activeScoutForPair.swingHigh;
+    const targetLo =
+      scope === 'HTF'
+        ? activeScoutForPair.htfSwingLow ?? activeScoutForPair.swingLow
+        : activeScoutForPair.ltfSwingLow ?? activeScoutForPair.swingLow;
+    if (targetHi) setFibHighInput(targetHi.price.toFixed(decimals));
+    if (targetLo) setFibLowInput(targetLo.price.toFixed(decimals));
     setFibDirection(activeScoutForPair.direction);
+  };
+
+  const handleResetFibToScout = () => {
+    applyFibScope(fibScope);
   };
 
   // Fullscreen escape key & window resize dispatch
@@ -408,7 +438,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         existingScriptRef.removeEventListener('error', handleScriptError);
       }
     };
-  }, [consent.thirdPartyEmbeds, currentPair, activeTimeframe, isFullscreen, reloadNonce]);
+  }, [consent.thirdPartyEmbeds, currentPair, activeTimeframe, isFullscreen, reloadNonce, markupViewMode]);
 
   const handleQuickLog = () => {
     const isLtf = activeTimeframe === '1m' || activeTimeframe === '5m';
@@ -525,6 +555,36 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
         {/* Right: Actions & Helpers */}
         <div className="flex items-center gap-2 overflow-x-auto scroll-strip max-w-full">
+          {activeScoutForPair && (
+            <div
+              role="group"
+              aria-label="Markup display layout"
+              className="inline-flex items-center gap-0.5 rounded-xl bg-black/50 border border-white/10 p-0.5 shrink-0"
+            >
+              {(
+                [
+                  { id: 'SPLIT', label: 'Split + Boxes' },
+                  { id: 'CANVAS', label: 'Boxes Canvas' },
+                  { id: 'TV_ONLY', label: 'TV Only' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={markupViewMode === m.id}
+                  onClick={() => setMarkupViewMode(m.id)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    markupViewMode === m.id
+                      ? 'bg-amber-500 text-slate-950 font-bold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => setShowMarkupDock((v) => !v)}
@@ -597,57 +657,76 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         </div>
       </div>
 
-      {/* Main Chart + Integrated Scout Swing & Fib Markup Dock */}
+      {/* Main Chart + Visual Shaded Markup Canvas + Integrated Scout Swing & Fib Dock */}
       <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row w-full bg-black/60">
-        <div className="relative flex-1 min-h-[340px] w-full h-full">
-          {!consent.thirdPartyEmbeds ? (
-            <div className="w-full h-full min-h-[340px] flex flex-col items-center justify-center p-6 text-center space-y-4">
-              <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300">
-                <Shield className="w-6 h-6" aria-hidden="true" />
-              </div>
-              <div className="space-y-1.5 max-w-md">
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
-                  TradingView External Embed Paused
-                </h3>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  External TradingView charts load scripts and cookies from{' '}
-                  <code className="text-amber-300 font-mono">s3.tradingview.com</code>. Grant Third-Party Embed consent
-                  to enable live embeds, or use Native Lightweight Charts with plotted Swings &amp; Fib.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => updateThirdPartyEmbeds(true)}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
-                >
-                  Enable TradingView Charts
-                </button>
-                <button
-                  type="button"
-                  onClick={openPreferences}
-                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 font-semibold text-xs cursor-pointer"
-                >
-                  Cookie Preferences
-                </button>
-              </div>
+        <div className="relative flex-1 min-h-[340px] w-full h-full flex flex-col">
+          {activeScoutForPair && markupViewMode !== 'TV_ONLY' && (
+            <ScoutMarkupCanvas
+              focus={activeScoutForPair}
+              fibLevelsOverride={computedFibLevels}
+              fibHighOverride={fibRangeBounds?.high}
+              fibLowOverride={fibRangeBounds?.low}
+              decimals={decimals}
+              className={
+                markupViewMode === 'CANVAS'
+                  ? 'flex-1 min-h-[420px]'
+                  : 'h-[310px] xl:h-[340px] shrink-0 border-b border-white/15'
+              }
+            />
+          )}
+
+          {markupViewMode !== 'CANVAS' && (
+            <div className="relative flex-1 min-h-[260px] w-full">
+              {!consent.thirdPartyEmbeds ? (
+                <div className="w-full h-full min-h-[260px] flex flex-col items-center justify-center p-6 text-center space-y-4">
+                  <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300">
+                    <Shield className="w-6 h-6" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1.5 max-w-md">
+                    <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+                      TradingView External Embed Paused
+                    </h3>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      External TradingView charts load scripts and cookies from{' '}
+                      <code className="text-amber-300 font-mono">s3.tradingview.com</code>. Grant Third-Party Embed consent
+                      to enable live embeds, or inspect the annotated markup boxes above.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => updateThirdPartyEmbeds(true)}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                    >
+                      Enable TradingView Charts
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openPreferences}
+                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 font-semibold text-xs cursor-pointer"
+                    >
+                      Cookie Preferences
+                    </button>
+                  </div>
+                </div>
+              ) : widgetLoadError ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
+                  <p className="text-xs font-mono text-amber-300 max-w-md">{widgetLoadError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWidgetLoadError(null);
+                      setReloadNonce((n) => n + 1);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  >
+                    Retry Chart Load
+                  </button>
+                </div>
+              ) : (
+                <div id={containerId.current} data-testid="tradingview-widget-container" className="w-full h-full" />
+              )}
             </div>
-          ) : widgetLoadError ? (
-            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
-              <p className="text-xs font-mono text-amber-300 max-w-md">{widgetLoadError}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setWidgetLoadError(null);
-                  setReloadNonce((n) => n + 1);
-                }}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
-              >
-                Retry Chart Load
-              </button>
-            </div>
-          ) : (
-            <div id={containerId.current} data-testid="tradingview-widget-container" className="w-full h-full" />
           )}
 
           {/* Floating ESC Exit Badge in Fullscreen */}
@@ -936,20 +1015,26 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                     )}
                   </div>
 
-                  {/* 2. Order Blocks (OB) */}
+                  {/* 2. Pivot-Method Order Blocks (OB) */}
                   <div className="space-y-1" data-testid="markup-section-ob">
                     <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-bold">
-                      Order Blocks (OB) ({categorizedMarkups.orderBlocks.length})
+                      Pivot Order Blocks ({categorizedMarkups.orderBlocks.length})
                     </div>
                     {categorizedMarkups.orderBlocks.length === 0 ? (
-                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No active order blocks in window.</div>
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No active pivot order blocks in window.</div>
                     ) : (
-                      categorizedMarkups.orderBlocks.slice(0, 3).map((z) => (
+                      categorizedMarkups.orderBlocks.slice(0, 4).map((z) => (
                         <div
                           key={z.id}
-                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-sky-500/20 text-[11px] font-mono"
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-sky-500/25 text-[11px] font-mono"
                         >
-                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0 border"
+                              style={{ backgroundColor: `${z.color}44`, borderColor: z.color }}
+                            />
+                            <span className="truncate">{z.label}</span>
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -974,17 +1059,23 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   {/* 3. Fair Value Gaps (FVG) */}
                   <div className="space-y-1" data-testid="markup-section-fvg">
                     <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-bold">
-                      Fair Value Gaps (FVG) ({categorizedMarkups.fvgs.length})
+                      Fair Value Gaps ({categorizedMarkups.fvgs.length})
                     </div>
                     {categorizedMarkups.fvgs.length === 0 ? (
                       <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No active FVGs in window.</div>
                     ) : (
-                      categorizedMarkups.fvgs.slice(0, 3).map((z) => (
+                      categorizedMarkups.fvgs.slice(0, 4).map((z) => (
                         <div
                           key={z.id}
-                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-emerald-500/20 text-[11px] font-mono"
+                          className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-emerald-500/25 text-[11px] font-mono"
                         >
-                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0 border"
+                              style={{ backgroundColor: `${z.color}44`, borderColor: z.color }}
+                            />
+                            <span className="truncate">{z.label}</span>
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -1019,7 +1110,13 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                           key={z.id}
                           className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-fuchsia-500/20 text-[11px] font-mono"
                         >
-                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0 border"
+                              style={{ backgroundColor: `${z.color}44`, borderColor: z.color }}
+                            />
+                            <span className="truncate">{z.label}</span>
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -1054,7 +1151,13 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                           key={z.id}
                           className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-rose-500/20 text-[11px] font-mono"
                         >
-                          <span className="text-slate-200 truncate">{z.label}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0 border"
+                              style={{ backgroundColor: `${z.color}44`, borderColor: z.color }}
+                            />
+                            <span className="truncate">{z.label}</span>
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -1076,24 +1179,55 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                     )}
                   </div>
 
-                  {/* 6. Liquidity Pools & Sweeps */}
+                  {/* 6. Swing Structure (HH / HL / LH / LL) */}
+                  <div className="space-y-1" data-testid="markup-section-swings">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">
+                      Swing Structure (HH / HL / LH / LL) ({categorizedMarkups.swings.length})
+                    </div>
+                    {categorizedMarkups.swings.length === 0 ? (
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No confirmed swings in window.</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {categorizedMarkups.swings.slice(-8).map((sw) => (
+                          <button
+                            key={sw.id}
+                            type="button"
+                            onClick={() => handleCopyPrice(sw.id, sw.price.toFixed(decimals))}
+                            className="px-2 py-0.5 rounded bg-black/50 border text-[10px] font-mono font-bold tabular-nums cursor-pointer hover:brightness-125"
+                            style={{ borderColor: `${sw.color}66`, color: sw.color }}
+                            title="Copy swing price"
+                          >
+                            {sw.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 7. Nearby Liquidity Pools & Sweeps */}
                   <div className="space-y-1" data-testid="markup-section-liquidity">
                     <div className="text-[10px] font-mono uppercase tracking-wider text-teal-300 font-bold">
-                      Liquidity Pools / Sweeps ({categorizedMarkups.liquidity.length})
+                      Nearby Liquidity ({categorizedMarkups.liquidity.length})
                     </div>
                     {categorizedMarkups.liquidity.length === 0 ? (
-                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No liquidity levels in window.</div>
+                      <div className="text-[10px] text-slate-500 font-mono px-2 py-1">No nearby liquidity levels in window.</div>
                     ) : (
-                      categorizedMarkups.liquidity.slice(0, 4).map((ov) => (
+                      categorizedMarkups.liquidity.slice(0, 6).map((ov) => (
                         <div
                           key={ov.id}
                           className="flex items-center justify-between px-2 py-1 rounded bg-black/45 border border-teal-500/20 text-[11px] font-mono"
                         >
-                          <span className="text-slate-200 truncate">{ov.label}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 text-slate-200">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: ov.color }}
+                            />
+                            <span className="truncate">{ov.label}</span>
+                          </span>
                           <button
                             type="button"
                             onClick={() => handleCopyPrice(ov.id, ov.price.toFixed(decimals))}
-                            className="inline-flex items-center gap-1 text-teal-200 hover:text-white tabular-nums shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-teal-200 hover:text-white tabular-nums shrink-0 ml-2 cursor-pointer"
                           >
                             <span>{ov.price.toFixed(decimals)}</span>
                             {copiedId === ov.id ? (
@@ -1112,8 +1246,8 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 Enter Swing High &amp; Swing Low coordinates below—or click{' '}
                 <strong className="text-amber-300">Open Chart at Zone</strong> from Scout Agent or{' '}
-                <strong className="text-amber-300">View Chart</strong> in Backtesting Lab—to sync all ICT/SMC markups
-                and Discount/Premium Fib coordinates beside TradingView.
+                <strong className="text-amber-300">View Chart</strong> in Backtesting Lab—to plot shaded Pivot Order Blocks,
+                FVGs, HTF Premium/Discount Fib zones, HH/HL/LH/LL swings, and Nearby Liquidity.
               </p>
             )}
 
@@ -1121,9 +1255,31 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             <div className="rounded-xl bg-black/50 border border-white/10 p-2.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-slate-200 font-mono text-[11px] uppercase tracking-wider">
-                  Fib Retracement Tool
+                  Fib Retracement ({fibScope})
                 </span>
                 <div className="flex items-center gap-1">
+                  {activeScoutForPair && (
+                    <div className="inline-flex items-center rounded bg-black/60 border border-white/10 p-0.5 mr-1">
+                      <button
+                        type="button"
+                        onClick={() => applyFibScope('HTF')}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                          fibScope === 'HTF' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        HTF {activeScoutForPair.htfTimeframe?.toUpperCase() || ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyFibScope('LTF')}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                          fibScope === 'LTF' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        LTF
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setFibDirection('BULLISH')}
@@ -1153,7 +1309,9 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1">
-                  <span className="text-[10px] font-mono text-rose-300">Swing High (SH)</span>
+                  <span className="text-[10px] font-mono text-rose-300">
+                    {fibScope === 'HTF' ? 'HTF Swing High (SH)' : 'Swing High (SH)'}
+                  </span>
                   <input
                     type="number"
                     step="any"
@@ -1165,7 +1323,9 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[10px] font-mono text-emerald-300">Swing Low (SL)</span>
+                  <span className="text-[10px] font-mono text-emerald-300">
+                    {fibScope === 'HTF' ? 'HTF Swing Low (SL)' : 'Swing Low (SL)'}
+                  </span>
                   <input
                     type="number"
                     step="any"
@@ -1185,7 +1345,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   className="w-full py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-[11px] font-mono flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3 text-amber-400" aria-hidden="true" />
-                  <span>Reset to Scout Swings</span>
+                  <span>Reset to Scout {fibScope} Swings</span>
                 </button>
               )}
 
@@ -1194,14 +1354,14 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   data-testid="markup-section-fib-zones"
                   className="grid grid-cols-2 gap-1.5 text-[10px] font-mono"
                 >
-                  <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2 py-1 text-rose-200">
-                    <div className="font-bold uppercase">Premium (&gt;50%)</div>
+                  <div className="rounded-lg bg-rose-500/12 border border-rose-500/35 px-2 py-1 text-rose-200">
+                    <div className="font-bold uppercase">{fibScope} Premium (&gt;50%)</div>
                     <div className="tabular-nums text-white">
                       {fibRangeBounds.eq.toFixed(decimals)}–{fibRangeBounds.high.toFixed(decimals)}
                     </div>
                   </div>
-                  <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2 py-1 text-emerald-200">
-                    <div className="font-bold uppercase">Discount (&lt;50%)</div>
+                  <div className="rounded-lg bg-emerald-500/12 border border-emerald-500/35 px-2 py-1 text-emerald-200">
+                    <div className="font-bold uppercase">{fibScope} Discount (&lt;50%)</div>
                     <div className="tabular-nums text-white">
                       {fibRangeBounds.low.toFixed(decimals)}–{fibRangeBounds.eq.toFixed(decimals)}
                     </div>

@@ -1231,27 +1231,68 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
       });
     }
 
-    // Draw Scout Agent Setup Overlay (Zones, MSS/Entry/SL/TP Lines, Sweep/Pattern Markers)
+    // Draw Scout Agent Setup Overlay (HTF Zones, HTF Fibs, Shaded OB/FVG Boxes, Liquidity Lines, HH/HL/LH/LL Markers)
     if (scoutOverlay && scoutOverlay.overlays.length > 0) {
       ctx.save();
       for (const ov of scoutOverlay.overlays) {
         if (ov.kind === 'zone') {
-          const x1 = Math.max(0, helpers.getXForTimestamp(ov.startTs));
+          const isHtfZone = ov.category === 'HTF_ZONE';
+          const x1 = isHtfZone ? 0 : Math.max(0, helpers.getXForTimestamp(ov.startTs));
           const x2 = plotWidth;
           const yTop = getY(ov.top);
           const yBot = getY(ov.bottom);
           const rectH = Math.max(4, Math.abs(yBot - yTop));
           const rectY = Math.min(yTop, yBot);
-          ctx.globalAlpha = 0.16;
+          ctx.globalAlpha = isHtfZone ? 0.08 : 0.22;
           ctx.fillStyle = ov.color;
           ctx.fillRect(x1, rectY, Math.max(20, x2 - x1), rectH);
-          ctx.globalAlpha = 0.78;
+          ctx.globalAlpha = isHtfZone ? 0.45 : 0.88;
           ctx.strokeStyle = ov.color;
-          ctx.lineWidth = 1;
+          ctx.lineWidth = isHtfZone ? 1 : 1.25;
+          if (isHtfZone) ctx.setLineDash([4, 4]);
+          else ctx.setLineDash([]);
           ctx.strokeRect(x1, rectY, Math.max(20, x2 - x1), rectH);
-          ctx.fillStyle = ov.color;
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 0.95;
           ctx.font = 'bold 9px monospace';
-          ctx.fillText(ov.label, x1 + 6, Math.max(12, rectY + 11));
+          const pillW = Math.min(plotWidth - x1 - 10, ov.label.length * 5.8 + 10);
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+          ctx.fillRect(x1 + 4, Math.max(2, rectY + 2), pillW, 13);
+          ctx.fillStyle = ov.color;
+          ctx.fillText(ov.label, x1 + 9, Math.max(11, rectY + 11));
+        } else if (ov.kind === 'fib') {
+          const fib618 = ov.levels.find((l) => Math.abs(l.ratio - 0.618) < 0.01);
+          const fib786 = ov.levels.find((l) => Math.abs(l.ratio - 0.786) < 0.01);
+          if (fib618 && fib786) {
+            const yA = getY(fib618.price);
+            const yB = getY(fib786.price);
+            ctx.globalAlpha = 0.1;
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(0, Math.min(yA, yB), plotWidth, Math.abs(yB - yA));
+          }
+          for (const lvl of ov.levels) {
+            const y = getY(lvl.price);
+            if (y < 0 || y > chartHeight) continue;
+            ctx.globalAlpha = lvl.isGoldenZone || lvl.ratio === 0 || lvl.ratio === 1 || lvl.ratio === 0.5 ? 0.85 : 0.45;
+            ctx.strokeStyle = lvl.isGoldenZone
+              ? '#f59e0b'
+              : lvl.ratio === 0.5
+              ? '#38bdf8'
+              : '#94a3b8';
+            ctx.lineWidth = lvl.isGoldenZone ? 1.4 : 1;
+            if (lvl.ratio === 0 || lvl.ratio === 1 || lvl.isGoldenZone) ctx.setLineDash([]);
+            else ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(plotWidth, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 0.92;
+            ctx.fillStyle = lvl.isGoldenZone ? '#fbbf24' : '#cbd5e1';
+            ctx.font = 'bold 9px monospace';
+            const fibText = `${ov.label.includes('HTF') ? 'HTF ' : ''}${lvl.label} (${lvl.zone === 'EQUILIBRIUM' ? 'EQ' : lvl.zone === 'PREMIUM' ? 'Prem' : 'Disc'})`;
+            ctx.fillText(fibText, 6, Math.max(10, y - 3));
+          }
         } else if (ov.kind === 'line') {
           const y = getY(ov.price);
           if (y < 0 || y > chartHeight) continue;
@@ -1268,18 +1309,32 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
           ctx.setLineDash([]);
           ctx.fillStyle = ov.color;
           ctx.font = 'bold 9px monospace';
-          ctx.fillText(ov.label, Math.max(6, plotWidth - Math.min(180, ov.label.length * 6.2 + 8)), Math.max(10, y - 4));
+          ctx.fillText(ov.label, Math.max(6, plotWidth - Math.min(200, ov.label.length * 6.2 + 8)), Math.max(10, y - 4));
         } else if (ov.kind === 'marker') {
           const x = helpers.getXForTimestamp(ov.timestamp);
           if (x < 0 || x > plotWidth) continue;
-          const y = getY(ov.price) + (ov.position === 'below' ? 14 : -10);
+          const baseY = getY(ov.price);
+          const isSwingTag = ov.category === 'SWING';
+          const y = baseY + (ov.position === 'below' ? (isSwingTag ? 18 : 14) : isSwingTag ? -10 : -10);
           ctx.globalAlpha = 0.95;
           ctx.fillStyle = ov.color;
           ctx.beginPath();
-          ctx.arc(x, getY(ov.price), 3.5, 0, Math.PI * 2);
+          ctx.arc(x, baseY, isSwingTag ? 3 : 3.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.font = 'bold 9px monospace';
-          ctx.fillText(ov.label.slice(0, 22), Math.max(4, Math.min(plotWidth - 110, x - 18)), y);
+          if (isSwingTag) {
+            const tw = ov.label.length * 6 + 8;
+            const bx = Math.max(2, Math.min(plotWidth - tw - 2, x - tw / 2));
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+            ctx.fillRect(bx, y - 9, tw, 12);
+            ctx.strokeStyle = ov.color;
+            ctx.lineWidth = 0.9;
+            ctx.strokeRect(bx, y - 9, tw, 12);
+            ctx.fillStyle = ov.color;
+            ctx.fillText(ov.label.slice(0, 22), bx + 4, y);
+          } else {
+            ctx.fillText(ov.label.slice(0, 22), Math.max(4, Math.min(plotWidth - 110, x - 18)), y);
+          }
         }
       }
       ctx.restore();

@@ -3,6 +3,7 @@ import {
   detectMarketStructureShift,
   detectFairValueGap,
   detectOrderBlocks,
+  detectPivotOrderBlocks,
   detectCausalLiquiditySweeps,
   detectChartPatterns,
   detectCandlestickPatterns,
@@ -67,7 +68,9 @@ function getFamilyColor(family: ScoutDetectorFamily, direction: 'BULLISH' | 'BEA
   if (family === 'liquiditySweep') return direction === 'BULLISH' ? '#22d3ee' : '#f472b6';
   if (family === 'mss') return '#fbbf24';
   if (family === 'patterns') return '#a78bfa';
-  return direction === 'BULLISH' ? '#10b981' : '#f43f5e';
+  if (family === 'orderBlock') return direction === 'BULLISH' ? '#38bdf8' : '#f97316';
+  if (family === 'fvg') return direction === 'BULLISH' ? '#10b981' : '#f43f5e';
+  return direction === 'BULLISH' ? '#34d399' : '#ef4444';
 }
 
 function mapFamilyToPoiType(family: ScoutDetectorFamily): POIType {
@@ -234,8 +237,35 @@ function collectHtfEvidence(
   }
 
   if (config.detectors.orderBlock) {
+    const pivotObs = detectPivotOrderBlocks(candles, {
+      minImpulseAtr: Math.max(0.6, config.minImpulseAtr - 0.35),
+      swings,
+      atrSeries: atr,
+    });
+    const usedIndices = new Set<string>();
+    for (const ob of pivotObs.slice(-8)) {
+      if (ob.status === 'MITIGATED') continue;
+      usedIndices.add(`${ob.type}:${ob.candleIndex}`);
+      const target = ob.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `htf-ob-${ob.type}-${ob.candleIndex}`,
+        family: 'orderBlock',
+        timeframeRole: 'HTF',
+        timeframe,
+        direction: ob.type,
+        label: `HTF ${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} Pivot OB`,
+        detail: `${ob.status} pivot order block on ${timeframe}`,
+        priceTop: ob.top,
+        priceBottom: ob.bottom,
+        confirmationBarIndex: ob.confirmationBarIndex,
+        timestamp: candles[ob.confirmationBarIndex]?.timestamp ?? lastTs,
+        triggerEvent: ob.status === 'TAPPED' ? 'FIRST_TAP' : 'FORMATION',
+        freshness: ob.status,
+      });
+    }
     const obs = detectOrderBlocks(candles, { minSizeAtr: Math.max(0.8, config.minImpulseAtr - 0.2), atrSeries: atr }).slice(-10);
     for (const ob of obs) {
+      if (usedIndices.has(`${ob.type}:${ob.candleIndex}`)) continue;
       const fresh = evaluateZoneFreshness(candles, ob.top, ob.bottom, ob.type, ob.confirmationBarIndex);
       if (fresh.status === 'MITIGATED') continue;
       const target = ob.type === 'BULLISH' ? bullish : bearish;
@@ -356,11 +386,40 @@ function collectLtfEvidence(
   }
 
   if (config.detectors.orderBlock) {
+    const pivotObs = detectPivotOrderBlocks(candles, {
+      minImpulseAtr: Math.max(0.6, config.minImpulseAtr - 0.35),
+      swings,
+      atrSeries: atr,
+    });
+    const usedIndices = new Set<string>();
+    for (const ob of pivotObs) {
+      if (ob.status === 'MITIGATED') continue;
+      const rec = isZoneEventRecent(candles.length, ob.confirmationBarIndex, ob.firstTapBarIndex, recency);
+      if (!rec.match) continue;
+      usedIndices.add(`${ob.type}:${ob.candleIndex}`);
+      const target = ob.type === 'BULLISH' ? bullish : bearish;
+      target.push({
+        id: `ltf-ob-${ob.type}-${ob.candleIndex}-${rec.triggerEvent}`,
+        family: 'orderBlock',
+        timeframeRole: 'LTF',
+        timeframe,
+        direction: ob.type,
+        label: `${ob.type === 'BULLISH' ? 'Bullish' : 'Bearish'} Pivot OB`,
+        detail: rec.triggerEvent === 'FIRST_TAP' ? 'First fresh pivot OB tap' : 'Fresh pivot order block',
+        priceTop: ob.top,
+        priceBottom: ob.bottom,
+        confirmationBarIndex: rec.eventBarIndex,
+        timestamp: candles[rec.eventBarIndex]?.timestamp ?? candles[candles.length - 1].timestamp,
+        triggerEvent: rec.triggerEvent,
+        freshness: ob.status,
+      });
+    }
     const obs = detectOrderBlocks(candles, {
       minSizeAtr: Math.max(0.8, config.minImpulseAtr - 0.2),
       atrSeries: atr,
     });
     for (const ob of obs) {
+      if (usedIndices.has(`${ob.type}:${ob.candleIndex}`)) continue;
       const fresh = evaluateZoneFreshness(candles, ob.top, ob.bottom, ob.type, ob.confirmationBarIndex);
       if (fresh.status === 'MITIGATED') continue;
       const rec = isZoneEventRecent(candles.length, ob.confirmationBarIndex, fresh.firstTapBarIndex, recency);
@@ -837,27 +896,32 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
     const fullMarkups = computeFullTradeMarkups({
       pair,
       candles: ltfCandles,
+      htfCandles,
+      htfTimeframe,
       direction: dir,
       decimals,
       minFvgAtr: config.minFvgAtr,
       minImpulseAtr: config.minImpulseAtr,
     });
     const majorSwings = detectMajorSwingHighLow(ltfCandles, decimals);
-    const swingHigh = fullMarkups.swingHigh ?? majorSwings?.swingHigh;
-    const swingLow = fullMarkups.swingLow ?? majorSwings?.swingLow;
+    const swingHigh = fullMarkups.htfSwingHigh ?? fullMarkups.swingHigh ?? majorSwings?.swingHigh;
+    const swingLow = fullMarkups.htfSwingLow ?? fullMarkups.swingLow ?? majorSwings?.swingLow;
     const fibLevels =
-      fullMarkups.fibLevels.length > 0
-        ? fullMarkups.fibLevels
-        : swingHigh && swingLow
-          ? computeFibRetracementLevels(swingHigh.price, swingLow.price, dir, decimals)
-          : undefined;
+      fullMarkups.htfFibLevels.length > 0
+        ? fullMarkups.htfFibLevels
+        : fullMarkups.fibLevels.length > 0
+          ? fullMarkups.fibLevels
+          : swingHigh && swingLow
+            ? computeFibRetracementLevels(swingHigh.price, swingLow.price, dir, decimals)
+            : undefined;
     const alertOverlays = buildOverlaysForAlert(ltfMatches, geometry, ltfCandles, swingHigh, swingLow, fibLevels, dir);
-    const seenIds = new Set(alertOverlays.map((o) => o.id));
-    const overlays: ScoutChartOverlay[] = [...alertOverlays];
-    for (const mk of fullMarkups.overlays) {
-      if (!seenIds.has(mk.id)) {
-        overlays.push(mk);
-        seenIds.add(mk.id);
+    // Prioritize structural fullMarkups overlays first (HTF zones, HH/HL/LH/LL, Pivot OB, FVG, Nearby Liquidity)
+    const overlays: ScoutChartOverlay[] = [...fullMarkups.overlays];
+    const seenIds = new Set(overlays.map((o) => o.id));
+    for (const ov of alertOverlays) {
+      if (!seenIds.has(ov.id)) {
+        overlays.push(ov);
+        seenIds.add(ov.id);
       }
     }
 
@@ -922,6 +986,11 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
       ...(swingHigh ? { swingHigh } : {}),
       ...(swingLow ? { swingLow } : {}),
       ...(fibLevels ? { fibLevels } : {}),
+      ...(fullMarkups.htfSwingHigh ? { htfSwingHigh: fullMarkups.htfSwingHigh } : {}),
+      ...(fullMarkups.htfSwingLow ? { htfSwingLow: fullMarkups.htfSwingLow } : {}),
+      ...(fullMarkups.htfFibLevels.length > 0 ? { htfFibLevels: fullMarkups.htfFibLevels } : {}),
+      ...(fullMarkups.ltfSwingHigh ? { ltfSwingHigh: fullMarkups.ltfSwingHigh } : {}),
+      ...(fullMarkups.ltfSwingLow ? { ltfSwingLow: fullMarkups.ltfSwingLow } : {}),
       overlays,
     });
   }
@@ -929,10 +998,29 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
   return alerts;
 }
 
-export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocus {
+export function buildChartFocusFromScoutAlert(
+  alert: ScoutAlert,
+  ltfCandles?: CandleData[],
+  htfCandles?: CandleData[]
+): ScoutChartFocus {
   const decimals = getPriceDecimalsForPair(alert.pair, alert.currentPrice);
+  const htfLabel = (alert.htfTimeframe || 'HTF').toUpperCase();
+
+  // If fresh candles are available on click, enrich full markups directly so legacy stored alerts also get HTF Fib, Pivot OB, HH/HL/LH/LL, and Nearby Liquidity
+  const computedFromCandles =
+    Array.isArray(ltfCandles) && ltfCandles.length >= 6
+      ? computeFullTradeMarkups({
+          pair: alert.pair,
+          candles: ltfCandles,
+          htfCandles,
+          htfTimeframe: alert.htfTimeframe,
+          direction: alert.direction,
+          decimals,
+        })
+      : null;
+
   const derivedHighPrice = Math.max(
-    alert.swingHigh?.price ?? -Infinity,
+    computedFromCandles?.htfSwingHigh?.price ?? alert.htfSwingHigh?.price ?? alert.swingHigh?.price ?? -Infinity,
     alert.zoneTop,
     alert.geometry.entryPrice,
     alert.geometry.stopLossPrice,
@@ -940,7 +1028,7 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     alert.currentPrice
   );
   const derivedLowPrice = Math.min(
-    alert.swingLow?.price ?? Infinity,
+    computedFromCandles?.htfSwingLow?.price ?? alert.htfSwingLow?.price ?? alert.swingLow?.price ?? Infinity,
     alert.zoneBottom,
     alert.geometry.entryPrice,
     alert.geometry.stopLossPrice,
@@ -948,27 +1036,81 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     alert.currentPrice
   );
 
-  const swingHigh: ScoutSwingAnchor = alert.swingHigh ?? {
-    type: 'HIGH',
-    price: roundPrice(derivedHighPrice, decimals),
-    timestamp: alert.windowStartTs,
-  };
-  const swingLow: ScoutSwingAnchor = alert.swingLow ?? {
-    type: 'LOW',
-    price: roundPrice(derivedLowPrice, decimals),
-    timestamp: alert.barTimestamp,
-  };
+  const swingHigh: ScoutSwingAnchor =
+    computedFromCandles?.htfSwingHigh ??
+    alert.htfSwingHigh ??
+    alert.swingHigh ?? {
+      type: 'HIGH',
+      price: roundPrice(derivedHighPrice, decimals),
+      timestamp: alert.windowStartTs,
+    };
+  const swingLow: ScoutSwingAnchor =
+    computedFromCandles?.htfSwingLow ??
+    alert.htfSwingLow ??
+    alert.swingLow ?? {
+      type: 'LOW',
+      price: roundPrice(derivedLowPrice, decimals),
+      timestamp: alert.barTimestamp,
+    };
   const fibLevels: ScoutFibLevel[] =
-    alert.fibLevels && alert.fibLevels.length > 0
-      ? alert.fibLevels
-      : computeFibRetracementLevels(swingHigh.price, swingLow.price, alert.direction, decimals);
+    computedFromCandles && computedFromCandles.htfFibLevels.length > 0
+      ? computedFromCandles.htfFibLevels
+      : alert.htfFibLevels && alert.htfFibLevels.length > 0
+        ? alert.htfFibLevels
+        : alert.fibLevels && alert.fibLevels.length > 0
+          ? alert.fibLevels
+          : computeFibRetracementLevels(swingHigh.price, swingLow.price, alert.direction, decimals);
 
-  const baseOverlays = [...alert.overlays];
+  const baseOverlays: ScoutChartOverlay[] = computedFromCandles
+    ? [...computedFromCandles.overlays]
+    : [...alert.overlays];
+
+  if (computedFromCandles) {
+    const existingIds = new Set(baseOverlays.map((o) => o.id));
+    for (const ov of alert.overlays) {
+      if (!existingIds.has(ov.id)) {
+        baseOverlays.push(ov);
+        existingIds.add(ov.id);
+      }
+    }
+  }
+
+  // Ensure HTF Premium & Discount zone boxes always exist even on restored/minimal alerts
+  if (!baseOverlays.some((o) => o.id === 'mk-htf-premium-zone') && swingHigh.price > swingLow.price) {
+    const htfEq = roundPrice((swingHigh.price + swingLow.price) / 2, decimals);
+    const startTs = Math.min(alert.windowStartTs, swingHigh.timestamp, swingLow.timestamp);
+    baseOverlays.unshift(
+      {
+        kind: 'zone',
+        id: 'mk-htf-premium-zone',
+        category: 'HTF_ZONE',
+        label: `HTF ${htfLabel} Premium Zone (50%–100%)`,
+        color: '#f43f5e',
+        top: swingHigh.price,
+        bottom: htfEq,
+        startTs,
+        endTs: alert.windowEndTs,
+      },
+      {
+        kind: 'zone',
+        id: 'mk-htf-discount-zone',
+        category: 'HTF_ZONE',
+        label: `HTF ${htfLabel} Discount Zone (0%–50%)`,
+        color: '#10b981',
+        top: htfEq,
+        bottom: swingLow.price,
+        startTs,
+        endTs: alert.windowEndTs,
+      }
+    );
+  }
+
   if (!baseOverlays.some((o) => o.id === 'ov-swing-high-line')) {
     baseOverlays.push({
       kind: 'line',
       id: 'ov-swing-high-line',
-      label: `Swing High ${swingHigh.price}`,
+      category: 'SWING',
+      label: `HTF ${htfLabel} Swing High ${swingHigh.price}`,
       color: '#f43f5e',
       price: swingHigh.price,
       startTs: swingHigh.timestamp,
@@ -980,7 +1122,8 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     baseOverlays.push({
       kind: 'line',
       id: 'ov-swing-low-line',
-      label: `Swing Low ${swingLow.price}`,
+      category: 'SWING',
+      label: `HTF ${htfLabel} Swing Low ${swingLow.price}`,
       color: '#10b981',
       price: swingLow.price,
       startTs: swingLow.timestamp,
@@ -992,7 +1135,7 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     baseOverlays.push({
       kind: 'fib',
       id: 'ov-auto-fib',
-      label: 'Scout Fib Retracement',
+      label: `HTF ${htfLabel} Fib Retracement (Premium / Discount)`,
       swingHigh,
       swingLow,
       direction: alert.direction,
@@ -1004,6 +1147,7 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
       {
         kind: 'line',
         id: 'ov-entry',
+        category: 'PLAN',
         label: `Entry ${alert.geometry.entryPrice}`,
         color: '#f59e0b',
         price: alert.geometry.entryPrice,
@@ -1012,6 +1156,7 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
       {
         kind: 'line',
         id: 'ov-sl',
+        category: 'PLAN',
         label: `SL ${alert.geometry.stopLossPrice}`,
         color: '#f43f5e',
         price: alert.geometry.stopLossPrice,
@@ -1021,6 +1166,7 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
       {
         kind: 'line',
         id: 'ov-tp',
+        category: 'PLAN',
         label: `TP ${alert.geometry.takeProfitPrice}`,
         color: '#10b981',
         price: alert.geometry.takeProfitPrice,
@@ -1036,6 +1182,7 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     alertId: alert.id,
     pair: alert.pair,
     timeframe: alert.ltfTimeframe,
+    htfTimeframe: alert.htfTimeframe,
     direction: alert.direction,
     primaryLabel: alert.primaryLabel,
     windowStartTs: alert.windowStartTs,
@@ -1043,6 +1190,36 @@ export function buildChartFocusFromScoutAlert(alert: ScoutAlert): ScoutChartFocu
     swingHigh,
     swingLow,
     fibLevels,
+    htfSwingHigh: computedFromCandles?.htfSwingHigh ?? alert.htfSwingHigh ?? swingHigh,
+    htfSwingLow: computedFromCandles?.htfSwingLow ?? alert.htfSwingLow ?? swingLow,
+    htfFibLevels:
+      computedFromCandles && computedFromCandles.htfFibLevels.length > 0
+        ? computedFromCandles.htfFibLevels
+        : alert.htfFibLevels ?? fibLevels,
+    ltfSwingHigh: computedFromCandles?.ltfSwingHigh ?? alert.ltfSwingHigh,
+    ltfSwingLow: computedFromCandles?.ltfSwingLow ?? alert.ltfSwingLow,
+    candles:
+      Array.isArray(ltfCandles) && ltfCandles.length > 0
+        ? ltfCandles.slice(-100).map((c) => ({
+            timestamp: c.timestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume ?? 0,
+          }))
+        : undefined,
+    htfCandles:
+      Array.isArray(htfCandles) && htfCandles.length > 0
+        ? htfCandles.slice(-80).map((c) => ({
+            timestamp: c.timestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume ?? 0,
+          }))
+        : undefined,
     overlays: baseOverlays,
     createdAt: Date.now(),
     source: 'SCOUT',

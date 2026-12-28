@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import {
+  classifySwingStructure,
   detectBreakOfStructure,
   detectFairValueGap,
   detectInverseFairValueGaps,
+  detectNearbyLiquidityLevels,
+  detectPivotOrderBlocks,
   detectSwings,
 } from '../detectors';
 import {
@@ -13,6 +16,7 @@ import {
   classifyPriceDiscountPremium,
   computeDiscountPremiumFibLevels,
 } from '../charting/tradeMarkups';
+import { buildChartFocusFromScoutAlert, evaluatePairScout } from '../scout/scoutEngine';
 import type { CandleData } from '../indicators';
 import type { ScoutChartFocus } from '../../types/scout';
 import { DEFAULT_USER_SETTINGS } from '../../types/trade';
@@ -56,15 +60,15 @@ function buildRichStructureCandles(): CandleData[] {
     [1.0797, 1.0803, 1.0794, 1.0796], // bearish OB / base
     [1.0796, 1.0852, 1.0795, 1.0850], // strong bull displacement -> breaks SH1 (trend=BULLISH) + FVG
     [1.0850, 1.0885, 1.0848, 1.0880], // gap above bar 6 high (1.0803)
-    [1.0880, 1.0890, 1.0870, 1.0872], // SH2 ~1.0890
+    [1.0880, 1.0890, 1.0870, 1.0872], // SH2 ~1.0890 (HH)
     [1.0872, 1.0875, 1.0855, 1.0858],
     [1.0858, 1.0862, 1.0845, 1.0848],
-    [1.0848, 1.0853, 1.0846, 1.0851], // small base
+    [1.0848, 1.0853, 1.0846, 1.0851], // SL2 ~1.0845 (HL)
     [1.0851, 1.0908, 1.0850, 1.0905], // BOS above SH2 (1.0890)
-    [1.0905, 1.0915, 1.0898, 1.0902], // SH3 ~1.0915
+    [1.0905, 1.0915, 1.0898, 1.0902], // SH3 ~1.0915 (HH)
     [1.0902, 1.0920, 1.0880, 1.0885], // wick sweep above SH3 closed inside
     [1.0885, 1.0887, 1.0820, 1.0822], // strong bearish leg-out
-    [1.0822, 1.0825, 1.0775, 1.0780], // closes below prior bullish FVG -> creates Bearish IFVG
+    [1.0822, 1.0825, 1.0775, 1.0780], // closes below prior bullish FVG -> creates Bearish IFVG + LL
     [1.0780, 1.0798, 1.0778, 1.0792],
     [1.0792, 1.0815, 1.0790, 1.0810],
     [1.0810, 1.0825, 1.0802, 1.0818],
@@ -73,12 +77,16 @@ function buildRichStructureCandles(): CandleData[] {
   return raw.map(([o, h, l, c], i) => makeBar(base + i * step, o, h, l, c));
 }
 
-describe('BOS, IFVG, Discount/Premium Fib & Full Trade Markups', () => {
+describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Markups', () => {
   beforeEach(() => {
     mockedScoutFocus = null;
     mockedSetActiveTab.mockClear();
     mockedClearScoutChartFocus.mockClear();
     mockedSetSelectedPair.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
   });
 
   it('detects causal Break of Structure (BOS) continuation breaks', () => {
@@ -90,6 +98,53 @@ describe('BOS, IFVG, Discount/Premium Fib & Full Trade Markups', () => {
     for (const item of bos) {
       expect(item.confirmationBarIndex).toBeGreaterThan(item.brokenSwing.confirmationBarIndex);
     }
+  });
+
+  it('classifies causal swing structure into HH, HL, LH, and LL tags', () => {
+    const candles = buildRichStructureCandles();
+    const swings = detectSwings(candles, 2, 2);
+    const labeled = classifySwingStructure(candles, swings);
+    expect(labeled.length).toBeGreaterThanOrEqual(4);
+    const labels = new Set(labeled.map((s) => s.structureLabel));
+    expect(labels.has('HH')).toBe(true);
+    expect(labels.has('HL') || labels.has('LL')).toBe(true);
+    for (const s of labeled) {
+      expect(s.confirmationBarIndex).toBeGreaterThan(s.index);
+    }
+  });
+
+  it('detects causal Pivot-method Order Blocks anchored around confirmed swings', () => {
+    const candles = buildRichStructureCandles();
+    const pivotObs = detectPivotOrderBlocks(candles, { leftBars: 2, rightBars: 2, minImpulseAtr: 0.7 });
+    expect(pivotObs.length).toBeGreaterThanOrEqual(1);
+    for (const ob of pivotObs) {
+      expect(ob.method).toBe('PIVOT');
+      expect(ob.top).toBeGreaterThan(ob.bottom);
+      expect(ob.confirmationBarIndex).toBeGreaterThan(ob.candleIndex);
+      expect(ob.confirmationBarIndex).toBeGreaterThan(ob.pivotIndex);
+    }
+  });
+
+  it('detects and prioritizes nearby liquidity pools (EQH/EQL, PDH/PDL, resting BSL/SSL)', () => {
+    const base = Date.UTC(2026, 11, 3, 8, 0, 0);
+    const step = 15 * 60_000;
+    const candles: CandleData[] = [
+      makeBar(base + 0 * step, 1.0850, 1.0860, 1.0845, 1.0855),
+      makeBar(base + 1 * step, 1.0855, 1.0890, 1.0852, 1.0885), // SH1 = 1.0890
+      makeBar(base + 2 * step, 1.0885, 1.0888, 1.0865, 1.0868),
+      makeBar(base + 3 * step, 1.0868, 1.0870, 1.0830, 1.0834), // SL1 = 1.0830
+      makeBar(base + 4 * step, 1.0834, 1.0865, 1.0832, 1.0860),
+      makeBar(base + 5 * step, 1.0860, 1.0891, 1.0858, 1.0882), // EQH ~1.08905
+      makeBar(base + 6 * step, 1.0882, 1.0884, 1.0855, 1.0858),
+      makeBar(base + 7 * step, 1.0858, 1.0868, 1.0831, 1.0848), // EQL ~1.08305
+      makeBar(base + 8 * step, 1.0848, 1.0865, 1.0845, 1.0856),
+      makeBar(base + 9 * step, 1.0856, 1.0866, 1.0849, 1.0861),
+    ];
+
+    const pools = detectNearbyLiquidityLevels(candles, { maxLevels: 8 });
+    expect(pools.length).toBeGreaterThanOrEqual(2);
+    expect(pools.some((p) => p.kind === 'EQH' || p.side === 'BUY_SIDE')).toBe(true);
+    expect(pools.some((p) => p.kind === 'EQL' || p.side === 'SELL_SIDE')).toBe(true);
   });
 
   it('detects Inverse Fair Value Gaps (IFVG) when a closed bar closes through distal edge', () => {
@@ -138,7 +193,97 @@ describe('BOS, IFVG, Discount/Premium Fib & Full Trade Markups', () => {
     expect(bearLowRetrace?.zone).toBe('DISCOUNT');
   });
 
-  it('builds a full Backtest ScoutChartFocus with categorized overlays and renders all 7 dock sections in TradingViewWidget', () => {
+  it('builds HTF Fib Premium/Discount, Pivot OBs, FVGs, HH/HL/LH/LL, and Nearby Liquidity on Scout Chart Focus & renders shaded TradingView canvas + dock', () => {
+    const ltfCandles = buildRichStructureCandles();
+    const htfCandles = buildRichStructureCandles().map((c, idx) => ({
+      ...c,
+      high: idx === 14 ? 1.0965 : c.high,
+      low: idx === 4 ? 1.0745 : c.low,
+    }));
+
+    const alerts = evaluatePairScout({
+      pair: 'EUR/USD',
+      htfCandles,
+      ltfCandles,
+      htfTimeframe: '1h',
+      ltfTimeframe: '15m',
+      config: {
+        selectedPairs: ['EUR/USD'],
+        timeframePreset: '1h/5m',
+        detectors: {
+          fvg: true,
+          supplyDemand: true,
+          mss: true,
+          liquiditySweep: true,
+          orderBlock: true,
+          patterns: true,
+        },
+        strictness: 'STANDARD',
+        autoScanInterval: 'OFF',
+        killZoneOnly: false,
+        cooldownMinutes: 15,
+        minFvgAtr: 0.2,
+        minImpulseAtr: 1.0,
+        recencyBars: 60,
+      },
+      settings: DEFAULT_USER_SETTINGS,
+      dataSource: 'CACHED',
+      nowMs: ltfCandles[ltfCandles.length - 1].timestamp + 60_000,
+    });
+
+    const sampleFocus = alerts.length > 0
+      ? buildChartFocusFromScoutAlert(alerts[0], ltfCandles, htfCandles)
+      : buildTradeChartFocus({
+          id: 'scout-fallback-1',
+          source: 'SCOUT',
+          pair: 'EUR/USD',
+          timeframe: '15m',
+          htfTimeframe: '1h',
+          direction: 'BULLISH',
+          candles: ltfCandles,
+          htfCandles,
+          entryPrice: 1.0825,
+          stopLossPrice: 1.0785,
+          takeProfitPrice: 1.0910,
+          primaryLabel: 'Bullish Pivot OB + FVG',
+        });
+
+    mockedScoutFocus = sampleFocus;
+
+    expect(sampleFocus.htfSwingHigh?.price).toBeGreaterThan(sampleFocus.htfSwingLow!.price);
+    expect(sampleFocus.htfFibLevels?.some((l) => l.zone === 'PREMIUM')).toBe(true);
+    expect(sampleFocus.htfFibLevels?.some((l) => l.zone === 'DISCOUNT')).toBe(true);
+    expect(sampleFocus.overlays.some((o) => o.kind === 'zone' && o.category === 'HTF_ZONE')).toBe(true);
+    expect(sampleFocus.overlays.some((o) => o.kind === 'marker' && o.category === 'SWING')).toBe(true);
+    expect(sampleFocus.overlays.some((o) => o.kind === 'zone' && (o.category === 'OB' || o.category === 'FVG'))).toBe(true);
+    expect(sampleFocus.overlays.some((o) => o.kind === 'line' && o.category === 'LIQUIDITY')).toBe(true);
+    expect(sampleFocus.candles && sampleFocus.candles.length).toBeGreaterThan(0);
+
+    render(
+      <ConsentProvider>
+        <TradingViewWidget />
+      </ConsentProvider>
+    );
+
+    expect(screen.getByTestId('scout-annotated-markup-canvas')).toBeTruthy();
+    const enableBtn = screen.queryByRole('button', { name: 'Enable TradingView Charts' });
+    if (enableBtn) {
+      fireEvent.click(enableBtn);
+    }
+    expect(screen.getByTestId('tradingview-widget-container')).toBeTruthy();
+    expect(screen.getByTestId('tv-scout-markup-dock')).toBeTruthy();
+    expect(screen.getByTestId('markup-section-swings')).toBeTruthy();
+    expect(screen.getByTestId('markup-section-ob')).toBeTruthy();
+    expect(screen.getByTestId('markup-section-fvg')).toBeTruthy();
+    expect(screen.getByTestId('markup-section-liquidity')).toBeTruthy();
+    expect(screen.getByTestId('markup-section-fib-zones')).toBeTruthy();
+    expect(screen.getAllByText(/HTF Premium/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/HTF Discount/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Boxes Canvas' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'TV Only' })).toBeTruthy();
+  });
+
+  it('builds a full Backtest ScoutChartFocus with categorized overlays and renders all dock sections in TradingViewWidget', () => {
     const candles = buildRichStructureCandles();
     mockedScoutFocus = buildTradeChartFocus({
       id: 'bt-trade-1',
@@ -177,6 +322,7 @@ describe('BOS, IFVG, Discount/Premium Fib & Full Trade Markups', () => {
     expect(screen.getByTestId('markup-section-fvg')).toBeTruthy();
     expect(screen.getByTestId('markup-section-ifvg')).toBeTruthy();
     expect(screen.getByTestId('markup-section-sd')).toBeTruthy();
+    expect(screen.getByTestId('markup-section-swings')).toBeTruthy();
     expect(screen.getByTestId('markup-section-liquidity')).toBeTruthy();
     expect(screen.getByTestId('markup-section-fib-zones')).toBeTruthy();
 

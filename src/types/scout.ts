@@ -163,7 +163,21 @@ export interface ScoutAlert {
   swingHigh?: ScoutSwingAnchor;
   swingLow?: ScoutSwingAnchor;
   fibLevels?: ScoutFibLevel[];
+  htfSwingHigh?: ScoutSwingAnchor;
+  htfSwingLow?: ScoutSwingAnchor;
+  htfFibLevels?: ScoutFibLevel[];
+  ltfSwingHigh?: ScoutSwingAnchor;
+  ltfSwingLow?: ScoutSwingAnchor;
   overlays: ScoutChartOverlay[];
+}
+
+export interface ScoutChartCandle {
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
 }
 
 export type ScoutOverlayCategory =
@@ -175,7 +189,8 @@ export type ScoutOverlayCategory =
   | 'SUPPLY_DEMAND'
   | 'LIQUIDITY'
   | 'PLAN'
-  | 'SWING';
+  | 'SWING'
+  | 'HTF_ZONE';
 
 export type ScoutChartOverlay =
   | {
@@ -225,6 +240,7 @@ export interface ScoutChartFocus {
   alertId: string;
   pair: string;
   timeframe: Timeframe;
+  htfTimeframe?: Timeframe;
   direction: 'BULLISH' | 'BEARISH';
   primaryLabel: string;
   windowStartTs: number;
@@ -232,6 +248,13 @@ export interface ScoutChartFocus {
   swingHigh?: ScoutSwingAnchor;
   swingLow?: ScoutSwingAnchor;
   fibLevels?: ScoutFibLevel[];
+  htfSwingHigh?: ScoutSwingAnchor;
+  htfSwingLow?: ScoutSwingAnchor;
+  htfFibLevels?: ScoutFibLevel[];
+  ltfSwingHigh?: ScoutSwingAnchor;
+  ltfSwingLow?: ScoutSwingAnchor;
+  candles?: ScoutChartCandle[];
+  htfCandles?: ScoutChartCandle[];
   overlays: ScoutChartOverlay[];
   createdAt: number;
   source?: 'SCOUT' | 'BACKTEST';

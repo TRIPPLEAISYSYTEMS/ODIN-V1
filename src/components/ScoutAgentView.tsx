@@ -17,6 +17,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useTrading } from '../context/TradingContext';
+import type { CandleData } from '../lib/indicators';
 import { getAllUserDatasetsFromIDB } from '../lib/db';
 import { getAiHeadersAsync } from '../lib/aiClient';
 import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
@@ -121,6 +122,9 @@ export const ScoutAgentView: React.FC = () => {
   const cooldownsRef = useRef<ScoutCooldownMap>(cooldowns);
   cooldownsRef.current = cooldowns;
   const scanningRef = useRef(false);
+  const scannedCandlesRef = useRef<Map<string, { htfCandles: CandleData[]; ltfCandles: CandleData[] }>>(
+    new Map()
+  );
 
   // Persist config, alerts, cooldowns
   useEffect(() => {
@@ -145,6 +149,7 @@ export const ScoutAgentView: React.FC = () => {
       setScanSummary(null);
       setScanError(null);
       setBriefError(null);
+      scannedCandlesRef.current.clear();
     };
     window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
     return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
@@ -213,6 +218,10 @@ export const ScoutAgentView: React.FC = () => {
       }
 
       pairsWithData++;
+      scannedCandlesRef.current.set(pair.trim().toUpperCase(), {
+        htfCandles: loaded.htfCandles,
+        ltfCandles: loaded.ltfCandles,
+      });
       const evaluated = evaluatePairScout({
         pair,
         htfCandles: loaded.htfCandles,
@@ -360,9 +369,36 @@ export const ScoutAgentView: React.FC = () => {
     setAlerts((prev) =>
       prev.map((a) => (a.id === alert.id && a.userState === 'NEW' ? { ...a, userState: 'REVIEWED' } : a))
     );
-    const focus = buildChartFocusFromScoutAlert(alert);
+    const pairKey = alert.pair.trim().toUpperCase();
+    const cached = scannedCandlesRef.current.get(pairKey);
+    const focus = buildChartFocusFromScoutAlert(alert, cached?.ltfCandles, cached?.htfCandles);
     if (typeof openScoutChartFocus === 'function') {
       openScoutChartFocus(focus);
+      if (!cached || cached.ltfCandles.length < 10) {
+        void (async () => {
+          try {
+            const cachedDatasets = await getAllUserDatasetsFromIDB().catch(() => []);
+            const loaded = await loadScoutCandlesForPair({
+              pair: alert.pair,
+              htfTimeframe: alert.htfTimeframe,
+              ltfTimeframe: alert.ltfTimeframe,
+              settings,
+              cachedDatasets,
+            });
+            if (loaded.ltfCandles.length >= 10) {
+              scannedCandlesRef.current.set(pairKey, {
+                htfCandles: loaded.htfCandles,
+                ltfCandles: loaded.ltfCandles,
+              });
+              openScoutChartFocus(
+                buildChartFocusFromScoutAlert(alert, loaded.ltfCandles, loaded.htfCandles)
+              );
+            }
+          } catch {
+            // Keep baseline focus that already opened synchronously
+          }
+        })();
+      }
     } else {
       setActiveTab('charts');
     }
