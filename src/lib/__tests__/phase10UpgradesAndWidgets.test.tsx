@@ -311,7 +311,7 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
                 swingHigh: { type: 'HIGH', price: 1.275, timestamp: 1_760_000_600_000 },
                 swingLow: { type: 'LOW', price: 1.265, timestamp: 1_760_001_800_000 },
                 fibLevels: [
-                  { ratio: 0.618, label: '61.8% Golden', price: 1.26882, isGoldenZone: true },
+                  { ratio: 0.5, label: '0.5', price: 1.27, isGoldenZone: true },
                 ],
                 overlays: [
                   {
@@ -352,8 +352,8 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
 
     expect(screen.getAllByText(/1\.27500/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/1\.26500/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/61\.8% Golden/i)).toBeTruthy();
-    expect(screen.getByText(/1\.26882/)).toBeTruthy();
+    expect(screen.getByText(/^0\.5$/)).toBeTruthy();
+    expect(screen.getAllByText(/1\.27000/).length).toBeGreaterThan(0);
     expect(screen.getByTestId('selected-pair-name').textContent).toBe('GBP/USD');
   });
 
@@ -643,7 +643,8 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
     fireEvent.change(screen.getByLabelText(/Fib Swing Low/i), { target: { value: '2600' } });
     fireEvent.click(screen.getByRole('button', { name: /^Bear$/i }));
 
-    expect(screen.getByText(/61\.8% Golden/i)).toBeTruthy();
-    expect(screen.getByText(/2661\.80000|2661\.80/)).toBeTruthy();
+    expect(screen.getByText(/^0\.5$/)).toBeTruthy();
+    expect(screen.getAllByText(/2650\.00000|2650\.00/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/61\.8% Golden/i)).toBeNull();
   });
 });

@@ -1261,37 +1261,54 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
           ctx.fillStyle = ov.color;
           ctx.fillText(ov.label, x1 + 9, Math.max(11, rectY + 11));
         } else if (ov.kind === 'fib') {
-          const fib618 = ov.levels.find((l) => Math.abs(l.ratio - 0.618) < 0.01);
-          const fib786 = ov.levels.find((l) => Math.abs(l.ratio - 0.786) < 0.01);
-          if (fib618 && fib786) {
-            const yA = getY(fib618.price);
-            const yB = getY(fib786.price);
-            ctx.globalAlpha = 0.1;
-            ctx.fillStyle = '#f59e0b';
-            ctx.fillRect(0, Math.min(yA, yB), plotWidth, Math.abs(yB - yA));
-          }
-          for (const lvl of ov.levels) {
-            const y = getY(lvl.price);
-            if (y < 0 || y > chartHeight) continue;
-            ctx.globalAlpha = lvl.isGoldenZone || lvl.ratio === 0 || lvl.ratio === 1 || lvl.ratio === 0.5 ? 0.85 : 0.45;
-            ctx.strokeStyle = lvl.isGoldenZone
-              ? '#f59e0b'
-              : lvl.ratio === 0.5
-              ? '#38bdf8'
-              : '#94a3b8';
-            ctx.lineWidth = lvl.isGoldenZone ? 1.4 : 1;
-            if (lvl.ratio === 0 || lvl.ratio === 1 || lvl.isGoldenZone) ctx.setLineDash([]);
-            else ctx.setLineDash([4, 4]);
+          const displayFibs = ov.levels.filter(
+            (l) =>
+              Math.abs(l.ratio) < 0.001 ||
+              Math.abs(l.ratio - 0.5) < 0.001 ||
+              Math.abs(l.ratio - 1) < 0.001
+          );
+          const fibSet = displayFibs.length > 0 ? displayFibs : ov.levels;
+          const lvl0 = fibSet.find((l) => Math.abs(l.ratio) < 0.001) ?? fibSet[0];
+          const lvl1 = fibSet.find((l) => Math.abs(l.ratio - 1) < 0.001) ?? fibSet[fibSet.length - 1];
+          const xLeft = Math.max(8, Math.round(plotWidth * 0.2));
+          const xRight = Math.max(xLeft + 90, Math.round(plotWidth * 0.85));
+
+          if (lvl0 && lvl1) {
+            const y0 = getY(lvl0.price);
+            const y1 = getY(lvl1.price);
+            ctx.globalAlpha = 0.09;
+            ctx.fillStyle = '#22c55e';
+            ctx.fillRect(xLeft, Math.min(y0, y1), xRight - xLeft, Math.abs(y1 - y0));
+
+            ctx.globalAlpha = 0.85;
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
             ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(plotWidth, y);
+            ctx.moveTo(xLeft, y1);
+            ctx.lineTo(xRight, y0);
             ctx.stroke();
             ctx.setLineDash([]);
-            ctx.globalAlpha = 0.92;
-            ctx.fillStyle = lvl.isGoldenZone ? '#fbbf24' : '#cbd5e1';
+          }
+
+          for (const lvl of fibSet) {
+            const y = getY(lvl.price);
+            if (y < 0 || y > chartHeight) continue;
+            const isEq = Math.abs(lvl.ratio - 0.5) < 0.001;
+            ctx.globalAlpha = 0.9;
+            ctx.strokeStyle = isEq ? '#22c55e' : '#94a3b8';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.moveTo(xLeft, y);
+            ctx.lineTo(xRight, y);
+            ctx.stroke();
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = isEq ? '#22c55e' : '#94a3b8';
             ctx.font = 'bold 9px monospace';
-            const fibText = `${ov.label.includes('HTF') ? 'HTF ' : ''}${lvl.label} (${lvl.zone === 'EQUILIBRIUM' ? 'EQ' : lvl.zone === 'PREMIUM' ? 'Prem' : 'Disc'})`;
-            ctx.fillText(fibText, 6, Math.max(10, y - 3));
+            const ratioLabel = isEq ? '0.5' : Math.abs(lvl.ratio) < 0.001 ? '0' : '1';
+            const fibText = `${ratioLabel} (${lvl.price})`;
+            ctx.fillText(fibText, Math.max(6, xLeft + 4), Math.max(10, y - 3));
           }
         } else if (ov.kind === 'line') {
           const y = getY(ov.price);

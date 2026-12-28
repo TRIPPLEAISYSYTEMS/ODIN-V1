@@ -585,6 +585,18 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             </div>
           )}
 
+          {onSwitchToLightweight && activeScoutForPair && (
+            <button
+              type="button"
+              onClick={onSwitchToLightweight}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              title="Open interactive Lightweight Candlesticks with synchronized shaded OB/FVG boxes & Fib overlay"
+            >
+              <CandlestickChart className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+              <span>Interactive Boxes</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowMarkupDock((v) => !v)}
@@ -670,7 +682,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               className={
                 markupViewMode === 'CANVAS'
                   ? 'flex-1 min-h-[420px]'
-                  : 'h-[310px] xl:h-[340px] shrink-0 border-b border-white/15'
+                  : 'h-[340px] xl:h-[380px] shrink-0 border-b border-white/15'
               }
             />
           )}
@@ -1372,6 +1384,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               {computedFibLevels.length > 0 ? (
                 <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
                   {computedFibLevels.map((lvl) => {
+                    const isEq = Math.abs(lvl.ratio - 0.5) < 0.001;
                     const zoneTag =
                       lvl.zone ??
                       (fibRangeBounds
@@ -1381,13 +1394,13 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                       <div
                         key={lvl.label}
                         className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg font-mono text-[11px] border ${
-                          lvl.isGoldenZone
-                            ? 'bg-amber-500/15 border-amber-400/40 text-amber-100'
-                            : 'bg-black/40 border-white/5 text-slate-300'
+                          isEq
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                            : 'bg-black/40 border-white/10 text-slate-300'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className={lvl.isGoldenZone ? 'font-bold text-amber-300 truncate' : 'text-slate-400 truncate'}>
+                          <span className={isEq ? 'font-bold text-emerald-400 truncate' : 'text-slate-400 truncate'}>
                             {lvl.label}
                           </span>
                           {zoneTag && (
@@ -1397,7 +1410,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                                   ? 'bg-rose-500/20 text-rose-300'
                                   : zoneTag === 'DISCOUNT'
                                     ? 'bg-emerald-500/20 text-emerald-300'
-                                    : 'bg-amber-500/20 text-amber-200'
+                                    : 'bg-emerald-500/20 text-emerald-300'
                               }`}
                             >
                               {zoneTag === 'EQUILIBRIUM' ? 'EQ' : zoneTag}
@@ -1407,7 +1420,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyPrice(`fib-${lvl.label}`, lvl.price.toFixed(decimals))}
-                          className="inline-flex items-center gap-1.5 font-bold text-white hover:text-amber-300 tabular-nums shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 font-bold text-white hover:text-emerald-300 tabular-nums shrink-0 cursor-pointer"
                           title="Click to copy exact price for TradingView"
                         >
                           <span>{lvl.price.toFixed(decimals)}</span>

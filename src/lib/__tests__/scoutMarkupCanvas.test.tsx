@@ -56,11 +56,9 @@ function makeRichFocus(withCandles = true): ScoutChartFocus {
     swingHigh: { type: 'HIGH', price: 1.095, timestamp: baseTs + 7 * 300_000 },
     swingLow: { type: 'LOW', price: 1.078, timestamp: baseTs + 300_000 },
     fibLevels: [
-      { ratio: 0, label: '0.0%', price: 1.095, zone: 'PREMIUM' },
-      { ratio: 0.5, label: '50.0% EQ', price: 1.0865, zone: 'EQUILIBRIUM' },
-      { ratio: 0.618, label: '61.8% OTE', price: 1.0845, isGoldenZone: true, zone: 'DISCOUNT' },
-      { ratio: 0.786, label: '78.6% OTE', price: 1.0816, isGoldenZone: true, zone: 'DISCOUNT' },
-      { ratio: 1, label: '100.0%', price: 1.078, zone: 'DISCOUNT' },
+      { ratio: 0, label: '0', price: 1.095, zone: 'PREMIUM' },
+      { ratio: 0.5, label: '0.5', price: 1.0865, zone: 'EQUILIBRIUM' },
+      { ratio: 1, label: '1', price: 1.078, zone: 'DISCOUNT' },
     ],
     candles,
     overlays: [
@@ -256,6 +254,9 @@ describe('ScoutMarkupCanvas ICT Overlay & Fib Rendering', () => {
     expect(canvas).toBeTruthy();
     expect((mockCtx.fillRect as any).mock.calls.length).toBeGreaterThan(10);
     expect((mockCtx.fillText as any).mock.calls.length).toBeGreaterThan(5);
+    const renderedFibTexts = (mockCtx.fillText as any).mock.calls.map((c: any[]) => String(c[0]));
+    expect(renderedFibTexts.some((t: string) => /^0\.5 \(1\.08650\)$/.test(t))).toBe(true);
+    expect((mockCtx.setLineDash as any).mock.calls.some((args: any[]) => JSON.stringify(args[0]) === '[4,4]')).toBe(true);
 
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
       left: 0,
@@ -301,5 +302,40 @@ describe('ScoutMarkupCanvas ICT Overlay & Fib Rendering', () => {
       fireEvent.click(btn);
       expect(btn.getAttribute('aria-pressed')).toBe('false');
     }
+  });
+
+  it('supports interactive wheel zoom, drag pan, reset view, and strips duplicated price suffixes', () => {
+    const rich = makeRichFocus(true);
+    const baseTs = rich.windowStartTs!;
+    const manyCandles = Array.from({ length: 30 }, (_, idx) => {
+      const open = 1.08 + idx * 0.0005;
+      const close = idx % 2 === 0 ? open + 0.001 : open - 0.0004;
+      return {
+        timestamp: baseTs + idx * 300_000,
+        open,
+        high: Math.max(open, close) + 0.0006,
+        low: Math.min(open, close) - 0.0006,
+        close,
+        volume: 100 + idx,
+      };
+    });
+    const { container } = render(
+      <ScoutMarkupCanvas
+        focus={{ ...rich, candles: manyCandles, windowEndTs: baseTs + 29 * 300_000 }}
+        decimals={5}
+      />
+    );
+    const canvas = container.querySelector('canvas')!;
+    fireEvent.wheel(canvas, { deltaY: -120 });
+    expect(screen.getByRole('button', { name: 'Reset View' })).toBeTruthy();
+
+    fireEvent.mouseDown(canvas, { clientX: 250, clientY: 180 });
+    fireEvent.mouseMove(canvas, { clientX: 210, clientY: 180 });
+    fireEvent.mouseUp(canvas);
+    fireEvent.doubleClick(canvas);
+    expect(screen.queryByRole('button', { name: 'Reset View' })).toBeNull();
+
+    const renderedTexts = (mockCtx.fillText as any).mock.calls.map((c: any[]) => String(c[0]));
+    expect(renderedTexts.some((t: string) => /1\.09500 \(1\.09500\)/.test(t))).toBe(false);
   });
 });

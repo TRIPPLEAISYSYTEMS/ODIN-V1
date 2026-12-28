@@ -177,20 +177,17 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
     expect(classifyPriceDiscountPremium(1.0830, 1.1000, 1.0800)).toBe('DISCOUNT');
 
     const bullFib = computeDiscountPremiumFibLevels(1.1000, 1.0800, 'BULLISH', 5);
-    const bullEq = bullFib.find((l) => l.ratio === 0.5);
-    const bullOte = bullFib.find((l) => l.ratio === 0.705);
-    const bullShallow = bullFib.find((l) => l.ratio === 0.236);
-    expect(bullEq?.zone).toBe('EQUILIBRIUM');
-    expect(bullOte?.zone).toBe('DISCOUNT');
-    expect(bullShallow?.zone).toBe('PREMIUM');
+    expect(bullFib.map((l) => l.ratio)).toEqual([0, 0.5, 1]);
+    expect(bullFib.map((l) => l.label)).toEqual(['0', '0.5', '1']);
+    expect(bullFib.find((l) => l.ratio === 0)?.zone).toBe('PREMIUM');
+    expect(bullFib.find((l) => l.ratio === 0.5)?.zone).toBe('EQUILIBRIUM');
+    expect(bullFib.find((l) => l.ratio === 1)?.zone).toBe('DISCOUNT');
 
     const bearFib = computeDiscountPremiumFibLevels(1.1000, 1.0800, 'BEARISH', 5);
-    const bearEq = bearFib.find((l) => l.ratio === 0.5);
-    const bearHighRetrace = bearFib.find((l) => l.ratio === 0.705);
-    const bearLowRetrace = bearFib.find((l) => l.ratio === 0.236);
-    expect(bearEq?.zone).toBe('EQUILIBRIUM');
-    expect(bearHighRetrace?.zone).toBe('PREMIUM');
-    expect(bearLowRetrace?.zone).toBe('DISCOUNT');
+    expect(bearFib.map((l) => l.ratio)).toEqual([0, 0.5, 1]);
+    expect(bearFib.find((l) => l.ratio === 0)?.zone).toBe('DISCOUNT');
+    expect(bearFib.find((l) => l.ratio === 0.5)?.zone).toBe('EQUILIBRIUM');
+    expect(bearFib.find((l) => l.ratio === 1)?.zone).toBe('PREMIUM');
   });
 
   it('builds HTF Fib Premium/Discount, Pivot OBs, FVGs, HH/HL/LH/LL, and Nearby Liquidity on Scout Chart Focus & renders shaded TradingView canvas + dock', () => {
@@ -328,5 +325,41 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
 
     fireEvent.click(screen.getByRole('button', { name: 'Backtest' }));
     expect(mockedSetActiveTab).toHaveBeenCalledWith('backtest');
+  });
+
+  it('keeps HTF Swing High aligned with active unconfirmed right-edge breakouts and triggers Interactive Boxes view callback', () => {
+    const baseCandles = buildRichStructureCandles();
+    // Final bar breaks decisively above all prior highs (e.g. live 15m breakout past stale 4h swing)
+    const breakoutCandles = baseCandles.map((c, idx) =>
+      idx === baseCandles.length - 1 ? { ...c, high: 1.0995, close: 1.0985 } : c
+    );
+    const staleHtf = baseCandles.slice(0, -1); // earlier HTF bars peaked at 1.0920
+
+    const focus = buildTradeChartFocus({
+      id: 'scout-breakout-align',
+      source: 'SCOUT',
+      pair: 'EUR/USD',
+      timeframe: '15m',
+      htfTimeframe: '4h',
+      direction: 'BULLISH',
+      candles: breakoutCandles,
+      htfCandles: staleHtf,
+      entryPrice: 1.0980,
+      stopLossPrice: 1.0940,
+      takeProfitPrice: 1.1040,
+      primaryLabel: 'Live Breakout Alignment',
+    });
+
+    expect(focus.htfSwingHigh!.price).toBeGreaterThanOrEqual(1.0995);
+
+    const onSwitchToLightweight = vi.fn();
+    mockedScoutFocus = focus;
+    render(
+      <ConsentProvider>
+        <TradingViewWidget onSwitchToLightweight={onSwitchToLightweight} />
+      </ConsentProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Interactive Boxes/i }));
+    expect(onSwitchToLightweight).toHaveBeenCalledTimes(1);
   });
 });

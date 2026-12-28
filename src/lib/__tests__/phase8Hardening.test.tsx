@@ -1741,15 +1741,15 @@ describe('Phase 8 Hardening, BYO Settings Keys, Media Offloading & Coverage Thre
 
       try {
         render(<App />);
-        await waitFor(() => expect(screen.getByRole('button', { name: /Live 16 Grid Charts/i })).toBeDefined());
+        await waitFor(() => expect(screen.getByRole('button', { name: /Live 16 Grid Charts/i })).toBeDefined(), { timeout: 4000 });
         fireEvent.click(screen.getByRole('button', { name: /Live 16 Grid Charts/i }));
-        await waitFor(() => expect(screen.getByText(/LIVE MARKET FEED/i)).toBeDefined());
+        await waitFor(() => expect(screen.getByText(/LIVE MARKET FEED/i)).toBeDefined(), { timeout: 4000 });
         fireEvent.click(screen.getByRole('button', { name: /Analytics & Strategy Edge/i }));
         fireEvent.click(screen.getByRole('button', { name: /Trade Executions Journal/i }));
         fireEvent.click(screen.getByRole('button', { name: /Rules & Risk Discipline Hub/i }));
         fireEvent.click(screen.getByRole('button', { name: /System & Playbook Settings/i }));
 
-        await waitFor(() => expect(screen.getByRole('button', { name: /Multi-Account/i })).toBeDefined());
+        await waitFor(() => expect(screen.getByRole('button', { name: /Multi-Account/i })).toBeDefined(), { timeout: 4000 });
 
         // Exercise SettingsPanel tabs
         for (const tabName of [

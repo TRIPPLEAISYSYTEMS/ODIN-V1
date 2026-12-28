@@ -17,6 +17,7 @@ import {
   validateAiBaseUrl,
   parseAllowedAiHostsHeader,
   ChatInputSchema,
+  AiModelsInputSchema,
   CoachAnalysisInputSchema,
   ScoutBriefInputSchema,
   VerifySourceInputSchema,
@@ -671,11 +672,46 @@ export function createApp(options: CreateAppOptions = {}): Express {
         throw new HttpStatusError(401, 'Authentication required for AI credentials vault.');
       }
       const record = await vault.getSecret(userId, 'ai');
+      const requestedProviderRaw = String(req.headers['x-ai-provider'] || req.body?.aiConfig?.provider || '').trim().toUpperCase();
+      const requestedModel = String(req.headers['x-ai-model'] || req.body?.aiConfig?.model || '').trim();
+      const hasRequestedBaseUrl =
+        req.headers['x-ai-base-url'] !== undefined || req.body?.aiConfig?.baseUrl !== undefined;
+      const requestedBaseUrl = hasRequestedBaseUrl
+        ? String(req.headers['x-ai-base-url'] ?? req.body?.aiConfig?.baseUrl ?? '').trim()
+        : undefined;
+
       if (!record) {
-        return { provider: 'GEMINI', apiKey: '', backupApiKey: '', model: '', baseUrl: '' };
+        return {
+          provider: requestedProviderRaw || 'GEMINI',
+          apiKey: '',
+          backupApiKey: '',
+          model: requestedModel,
+          baseUrl: '',
+        };
       }
-      const provider = String(record.payload.provider || 'GEMINI').toUpperCase();
-      const rawBaseUrl = String(record.payload.baseUrl || '').trim();
+
+      const savedProvider = String(record.payload.provider || 'GEMINI').trim().toUpperCase();
+      const provider = requestedProviderRaw || savedProvider;
+      const mappedPrimary = String(record.payload.keysByProvider?.[provider] || '').trim();
+      const primaryKey =
+        mappedPrimary || (provider === savedProvider ? String(record.payload.apiKey || '').trim() : '');
+      const mappedBackup = String(record.payload.backupKeysByProvider?.[provider] || '').trim();
+      const rawBackupKey =
+        mappedBackup || (provider === savedProvider ? String(record.payload.backupApiKey || '').trim() : '');
+      const backupApiKey = rawBackupKey && rawBackupKey !== primaryKey ? rawBackupKey : '';
+
+      const savedProviderModel = String(
+        record.payload.modelsByProvider?.[provider] ||
+          (provider === savedProvider ? record.payload.model || '' : '')
+      ).trim();
+      const model = requestedModel || savedProviderModel;
+
+      const savedProviderBaseUrl = String(
+        record.payload.baseUrlsByProvider?.[provider] ??
+          (provider === savedProvider ? record.payload.baseUrl || '' : '')
+      ).trim();
+      const rawBaseUrl = requestedBaseUrl !== undefined ? requestedBaseUrl : savedProviderBaseUrl;
+
       let validatedBaseUrl = '';
       if (rawBaseUrl) {
         try {
@@ -688,18 +724,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
           throw new HttpStatusError(400, sanitizeSnippet(err?.message, 'Invalid AI base URL configuration', 160));
         }
       }
-      const primaryKey = String(record.payload.apiKey || '').trim();
-      const rawBackupKey = String(
-        record.payload.backupApiKey ||
-          record.payload.backupKeysByProvider?.[provider] ||
-          ''
-      ).trim();
-      const backupApiKey = rawBackupKey && rawBackupKey !== primaryKey ? rawBackupKey : '';
       return {
         provider,
         apiKey: primaryKey,
         backupApiKey,
-        model: String(record.payload.model || '').trim(),
+        model,
         baseUrl: validatedBaseUrl,
       };
     }
@@ -713,6 +742,213 @@ export function createApp(options: CreateAppOptions = {}): Express {
     } catch (err: any) {
       throw new HttpStatusError(400, sanitizeSnippet(err?.message, 'Invalid AI configuration', 160));
     }
+  }
+
+  function normalizeOpenAiBaseUrl(provider: string, rawBaseUrl: string): string {
+    const defaultBaseUrl = PROVIDER_BASE_URL_DEFAULTS[provider] || '';
+    if (!rawBaseUrl && !defaultBaseUrl) return '';
+    let normalizedBaseUrl = (rawBaseUrl || defaultBaseUrl).trim().replace(/\/+$/, '');
+    try {
+      const parsedBase = new URL(normalizedBaseUrl);
+      const cleanPath = parsedBase.pathname.replace(/\/+$/, '');
+      if (provider === 'OPENROUTER' && parsedBase.hostname.toLowerCase() === 'openrouter.ai') {
+        if (cleanPath === '' || cleanPath === '/api') {
+          normalizedBaseUrl = `${parsedBase.origin}/api/v1`;
+        }
+      } else if (provider === 'GROQ' && parsedBase.hostname.toLowerCase() === 'api.groq.com') {
+        if (cleanPath === '' || cleanPath === '/openai' || cleanPath === '/v1') {
+          normalizedBaseUrl = `${parsedBase.origin}/openai/v1`;
+        }
+      } else if (cleanPath === '' && !normalizedBaseUrl.endsWith('/v1')) {
+        normalizedBaseUrl = `${parsedBase.origin}/v1`;
+      }
+    } catch {}
+    return normalizedBaseUrl;
+  }
+
+  async function discoverAiModelsWithConfig(config: {
+    provider: string;
+    apiKey: string;
+    baseUrl: string;
+  }): Promise<Array<{ id: string; label: string }>> {
+    const provider = String(config.provider || 'GEMINI').trim().toUpperCase();
+    const apiKey = String(config.apiKey || '').trim();
+    const baseUrl = String(config.baseUrl || '').trim();
+
+    if (!apiKey && provider !== 'CUSTOM') {
+      throw new HttpStatusError(
+        401,
+        `API key required to detect models for ${provider}.`
+      );
+    }
+
+    const filterAndDedupeModels = (rawItems: Array<{ id: string; label?: string }>) => {
+      const seen = new Set<string>();
+      const cleaned: Array<{ id: string; label: string }> = [];
+      for (const item of rawItems) {
+        const id = String(item?.id || '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        cleaned.push({ id, label: String(item?.label || id).trim() || id });
+      }
+      const chatLikely = cleaned.filter(
+        (m) =>
+          !/\b(whisper|tts|dall-e|embedding|moderation|realtime|transcribe|sora|audio|aqa)\b/i.test(
+            m.id
+          )
+      );
+      return (chatLikely.length > 0 ? chatLikely : cleaned).slice(0, 120);
+    };
+
+    if (provider === 'GEMINI') {
+      const geminiBase = (baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+      const modelsUrl = `${geminiBase}/models?pageSize=100`;
+      const resp = await safeFetch(
+        modelsUrl,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'x-goog-api-key': apiKey,
+            'User-Agent': 'ODIN-Trading-System/1.0',
+          },
+        },
+        {
+          timeoutMs: 25_000,
+          maxBytes: 2 * 1024 * 1024,
+          isCloudMode: Boolean(supabase),
+          allowHttpLoopback: false,
+          fetchImpl: options.fetchImpl,
+          lookupFn: options.lookupImpl,
+        }
+      );
+      const rawText = await resp.text().catch(() => '');
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {}
+      if (!resp.ok || data?.error) {
+        const errMsg = data?.error?.message || rawText || `HTTP ${resp.status}`;
+        throw new HttpStatusError(
+          mapUpstreamHttpStatus(resp.status, 502),
+          `Gemini API Error (${resp.status}): ${sanitizeSnippet(errMsg, `HTTP ${resp.status}`, 200)}`
+        );
+      }
+      const rawModels = Array.isArray(data?.models) ? data.models : [];
+      const usable = rawModels.filter(
+        (m: any) =>
+          !Array.isArray(m?.supportedGenerationMethods) ||
+          m.supportedGenerationMethods.includes('generateContent')
+      );
+      return filterAndDedupeModels(
+        usable.map((m: any) => {
+          const cleanId = String(m?.name || '').replace(/^models\//, '').trim();
+          return { id: cleanId, label: m?.displayName || cleanId };
+        })
+      );
+    }
+
+    if (provider === 'ANTHROPIC') {
+      let anthropicModelsUrl = 'https://api.anthropic.com/v1/models';
+      if (baseUrl) {
+        const trimmed = baseUrl.replace(/\/+$/, '');
+        try {
+          const parsed = new URL(trimmed);
+          const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/messages$/, '');
+          anthropicModelsUrl =
+            cleanPath === '' || cleanPath === '/v1'
+              ? `${parsed.origin}/v1/models`
+              : `${parsed.origin}${cleanPath}/models`;
+        } catch {}
+      }
+      const resp = await safeFetch(
+        anthropicModelsUrl,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'User-Agent': 'ODIN-Trading-System/1.0',
+          },
+        },
+        {
+          timeoutMs: 25_000,
+          maxBytes: 2 * 1024 * 1024,
+          isCloudMode: Boolean(supabase),
+          allowHttpLoopback: false,
+          fetchImpl: options.fetchImpl,
+          lookupFn: options.lookupImpl,
+        }
+      );
+      const rawText = await resp.text().catch(() => '');
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {}
+      if (!resp.ok || data?.error) {
+        const errMsg = data?.error?.message || rawText || `HTTP ${resp.status}`;
+        throw new HttpStatusError(
+          mapUpstreamHttpStatus(resp.status, 502),
+          `Anthropic API Error (${resp.status}): ${sanitizeSnippet(errMsg, `HTTP ${resp.status}`, 200)}`
+        );
+      }
+      const rows = Array.isArray(data?.data) ? data.data : [];
+      return filterAndDedupeModels(
+        rows.map((m: any) => ({ id: String(m?.id || ''), label: m?.display_name || m?.id }))
+      );
+    }
+
+    const normalizedBaseUrl = normalizeOpenAiBaseUrl(provider, baseUrl);
+    if (!normalizedBaseUrl) {
+      throw new HttpStatusError(400, `Unsupported AI provider "${provider}".`);
+    }
+    const baseWithoutChat = normalizedBaseUrl.replace(/\/chat\/completions$/, '');
+    const modelsUrl = baseWithoutChat.endsWith('/models')
+      ? baseWithoutChat
+      : `${baseWithoutChat}/models`;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': 'ODIN-Trading-System/1.0',
+    };
+    if (apiKey) {
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    }
+    const resp = await safeFetch(
+      modelsUrl,
+      { method: 'GET', headers },
+      {
+        timeoutMs: 25_000,
+        maxBytes: 4 * 1024 * 1024,
+        isCloudMode: Boolean(supabase),
+        allowHttpLoopback: provider === 'CUSTOM' && !supabase,
+        fetchImpl: options.fetchImpl,
+        lookupFn: options.lookupImpl,
+      }
+    );
+    const rawText = await resp.text().catch(() => '');
+    let data: any = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {}
+    if (!resp.ok || data?.error) {
+      const errMsg =
+        (typeof data?.error === 'string' ? data.error : data?.error?.message) ||
+        data?.message ||
+        rawText ||
+        `HTTP ${resp.status}`;
+      throw new HttpStatusError(
+        mapUpstreamHttpStatus(resp.status, 502),
+        `${provider} API Error (${resp.status}): ${sanitizeSnippet(errMsg, `HTTP ${resp.status}`, 200)}`
+      );
+    }
+    const rows = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+    return filterAndDedupeModels(
+      rows.map((m: any) => ({
+        id: String(m?.id || m?.name || ''),
+        label: String(m?.name || m?.id || ''),
+      }))
+    );
   }
 
   async function executeAiWithConfig(params: {
@@ -956,26 +1192,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
 
     // 3. OpenAI-Compatible Providers (OPENAI / OPENROUTER / DEEPSEEK / GROQ / NVIDIA / CUSTOM)
-    const defaultBaseUrl = PROVIDER_BASE_URL_DEFAULTS[provider];
-    if (!baseUrl && !defaultBaseUrl) {
+    const normalizedBaseUrl = normalizeOpenAiBaseUrl(provider, baseUrl);
+    if (!normalizedBaseUrl) {
       throw new HttpStatusError(400, `Unsupported AI provider "${provider}".`);
     }
-    let normalizedBaseUrl = (baseUrl || defaultBaseUrl).trim().replace(/\/+$/, '');
-    try {
-      const parsedBase = new URL(normalizedBaseUrl);
-      const cleanPath = parsedBase.pathname.replace(/\/+$/, '');
-      if (provider === 'OPENROUTER' && parsedBase.hostname.toLowerCase() === 'openrouter.ai') {
-        if (cleanPath === '' || cleanPath === '/api') {
-          normalizedBaseUrl = `${parsedBase.origin}/api/v1`;
-        }
-      } else if (provider === 'GROQ' && parsedBase.hostname.toLowerCase() === 'api.groq.com') {
-        if (cleanPath === '' || cleanPath === '/openai' || cleanPath === '/v1') {
-          normalizedBaseUrl = `${parsedBase.origin}/openai/v1`;
-        }
-      } else if (cleanPath === '' && !normalizedBaseUrl.endsWith('/v1')) {
-        normalizedBaseUrl = `${parsedBase.origin}/v1`;
-      }
-    } catch {}
 
     const formattedMessages: any[] = [];
     if (systemInstruction) {
@@ -1017,39 +1237,93 @@ export function createApp(options: CreateAppOptions = {}): Express {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'User-Agent': 'ODIN-Trading-System/1.0',
-      'Authorization': `Bearer ${apiKey}`,
+    };
+    if (apiKey) {
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    }
+
+    const sendOpenAiCompat = async (
+      useMaxCompletionTokens: boolean,
+      omitTemp: boolean,
+      mergeSystemIntoUser: boolean = false,
+      overrideMaxTokens?: number
+    ) => {
+      const effectiveMessages = mergeSystemIntoUser
+        ? (() => {
+            const sysParts = formattedMessages.filter((m) => m.role === 'system').map((m) => String(m.content || ''));
+            const nonSys = formattedMessages.filter((m) => m.role !== 'system').map((m) => ({ ...m }));
+            if (sysParts.length > 0 && nonSys.length > 0) {
+              const prefix = `${sysParts.join('\n\n')}\n\n`;
+              if (typeof nonSys[0].content === 'string') {
+                nonSys[0].content = `${prefix}${nonSys[0].content}`;
+              } else if (Array.isArray(nonSys[0].content)) {
+                nonSys[0].content = [{ type: 'text', text: prefix }, ...nonSys[0].content];
+              }
+            }
+            return nonSys;
+          })()
+        : formattedMessages;
+
+      const tokenBudget = overrideMaxTokens ?? maxTokens ?? 4096;
+      const payload: Record<string, any> = {
+        model: selectedModel,
+        messages: effectiveMessages,
+        stream: false,
+      };
+      if (!omitTemp) {
+        payload.temperature = temperature;
+      }
+      if (useMaxCompletionTokens) {
+        payload.max_completion_tokens = tokenBudget;
+      } else {
+        payload.max_tokens = tokenBudget;
+      }
+      const response = await safeFetch(
+        endpointUrl,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        },
+        {
+          timeoutMs: aiRouteTimeoutMs,
+          maxBytes: 8 * 1024 * 1024,
+          isCloudMode: Boolean(supabase),
+          allowHttpLoopback: provider === 'CUSTOM' && !supabase,
+          fetchImpl: options.fetchImpl,
+          lookupFn: options.lookupImpl,
+        }
+      );
+      const rawBodyText = await response.text().catch(() => '');
+      let parsed: any = null;
+      if (rawBodyText) {
+        try {
+          parsed = JSON.parse(rawBodyText);
+        } catch {
+          parsed = null;
+        }
+      }
+      return { response, rawBodyText, parsed };
     };
 
-    const response = await safeFetch(
-      endpointUrl,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: selectedModel,
-          messages: formattedMessages,
-          temperature,
-          max_tokens: maxTokens ?? 4096,
-          stream: false,
-        }),
-      },
-      {
-        timeoutMs: aiRouteTimeoutMs,
-        maxBytes: 8 * 1024 * 1024,
-        isCloudMode: Boolean(supabase),
-        allowHttpLoopback: provider === 'CUSTOM' && !supabase,
-        fetchImpl: options.fetchImpl,
-        lookupFn: options.lookupImpl,
-      }
-    );
+    let { response, rawBodyText, parsed: data } = await sendOpenAiCompat(false, false, false);
 
-    const rawBodyText = await response.text().catch(() => '');
-    let data: any = null;
-    if (rawBodyText) {
-      try {
-        data = JSON.parse(rawBodyText);
-      } catch {
-        data = null;
+    if (!response.ok && (response.status === 400 || response.status === 422)) {
+      const errText = String(
+        (typeof data?.error === 'string' ? data.error : data?.error?.message) || data?.message || rawBodyText
+      );
+      const needsCompletionTokens = /max_completion_tokens|max_tokens.*unsupported/i.test(errText);
+      const needsTokenCap = /max_tokens|max_completion_tokens|context_length|token limit|too large/i.test(errText);
+      const needsDefaultTemp = /temperature/i.test(errText);
+      const needsMergeSystem = /system role|developer instruction|role\s*[:=]\s*system/i.test(errText);
+      if (needsCompletionTokens || needsDefaultTemp || needsMergeSystem || needsTokenCap) {
+        const cappedTokens = needsTokenCap && !needsCompletionTokens ? Math.min(maxTokens ?? 1024, 1024) : undefined;
+        ({ response, rawBodyText, parsed: data } = await sendOpenAiCompat(
+          needsCompletionTokens,
+          needsDefaultTemp,
+          needsMergeSystem,
+          cappedTokens
+        ));
       }
     }
 
@@ -1107,6 +1381,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
       .trim();
     if (strippedThink) {
       text = strippedThink;
+    } else if (/<think>/i.test(text)) {
+      text = text.replace(/<\/?think>/gi, '').trim();
     }
     return { text };
   }
@@ -1473,6 +1749,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
             backupProviderKeysLast4[prov] = cleanVal.length > 4 ? cleanVal.slice(-4) : '••••';
           }
         }
+        const prevModelsMap: Record<string, string> =
+          existing?.payload?.modelsByProvider && typeof existing.payload.modelsByProvider === 'object'
+            ? { ...existing.payload.modelsByProvider }
+            : {};
+        if (existing?.payload?.provider && existing?.payload?.model && !prevModelsMap[existing.payload.provider]) {
+          prevModelsMap[String(existing.payload.provider).toUpperCase()] = String(existing.payload.model);
+        }
+        prevModelsMap[data.provider] = data.model;
+
+        const prevBaseUrlsMap: Record<string, string> =
+          existing?.payload?.baseUrlsByProvider && typeof existing.payload.baseUrlsByProvider === 'object'
+            ? { ...existing.payload.baseUrlsByProvider }
+            : {};
+        if (existing?.payload?.provider && existing?.payload?.baseUrl && prevBaseUrlsMap[existing.payload.provider] === undefined) {
+          prevBaseUrlsMap[String(existing.payload.provider).toUpperCase()] = String(existing.payload.baseUrl);
+        }
+
         let validatedBaseUrl = '';
         if (data.baseUrl) {
           validatedBaseUrl =
@@ -1486,6 +1779,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
             lookupFn: options.lookupImpl,
           });
         }
+        if (validatedBaseUrl) {
+          prevBaseUrlsMap[data.provider] = validatedBaseUrl;
+        } else {
+          delete prevBaseUrlsMap[data.provider];
+        }
+
         const metadata = await vault.saveSecret({
           userId,
           kind: 'ai',
@@ -1495,6 +1794,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
             backupApiKey: effectiveBackupKey,
             keysByProvider: prevKeysMap,
             backupKeysByProvider: prevBackupKeysMap,
+            modelsByProvider: prevModelsMap,
+            baseUrlsByProvider: prevBaseUrlsMap,
             model: data.model,
             baseUrl: validatedBaseUrl,
           },
@@ -1503,6 +1804,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
             provider: data.provider,
             model: data.model,
             baseUrl: validatedBaseUrl,
+            modelsByProvider: prevModelsMap,
+            baseUrlsByProvider: prevBaseUrlsMap,
             providerKeysLast4,
             backupProviderKeysLast4,
           },
@@ -1751,13 +2054,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
         const apiKey = draftKey || savedKey;
 
         const draftModel = typeof draft?.model === 'string' ? draft.model.trim() : undefined;
+        const savedMappedModel =
+          existing?.payload?.modelsByProvider && typeof existing.payload.modelsByProvider === 'object'
+            ? String(existing.payload.modelsByProvider[provider] || '').trim()
+            : '';
         const savedModel =
-          existing && savedProvider === provider ? String(existing.payload.model || '').trim() : '';
-        const model = draftModel !== undefined ? draftModel : savedModel;
+          savedMappedModel ||
+          (existing && savedProvider === provider ? String(existing.payload.model || '').trim() : '');
+        const model = draftModel !== undefined && draftModel !== '' ? draftModel : savedModel;
 
         const draftBaseUrl = typeof draft?.baseUrl === 'string' ? draft.baseUrl.trim() : undefined;
+        const savedMappedBaseUrl =
+          existing?.payload?.baseUrlsByProvider && typeof existing.payload.baseUrlsByProvider === 'object'
+            ? String(existing.payload.baseUrlsByProvider[provider] || '').trim()
+            : '';
         const savedBaseUrl =
-          existing && savedProvider === provider ? String(existing.payload.baseUrl || '').trim() : '';
+          savedMappedBaseUrl ||
+          (existing && savedProvider === provider ? String(existing.payload.baseUrl || '').trim() : '');
         const rawBaseUrl = draftBaseUrl !== undefined ? draftBaseUrl : savedBaseUrl;
 
         let validatedBaseUrl = '';
@@ -1823,6 +2136,31 @@ export function createApp(options: CreateAppOptions = {}): Express {
               maxTokens: 1024,
             });
           } else {
+            // Try discovering available models for this key when failure isn't invalid credentials (401)
+            let detectedModels: Array<{ id: string; label: string }> = [];
+            if (status !== 401 && (apiKey || backupApiKey || provider === 'CUSTOM')) {
+              try {
+                detectedModels = await discoverAiModelsWithConfig({
+                  provider,
+                  apiKey: apiKey || backupApiKey,
+                  baseUrl: validatedBaseUrl,
+                });
+              } catch {
+                detectedModels = [];
+              }
+            }
+            if (detectedModels.length > 0) {
+              const diagnosticMsg = `Key connected (${detectedModels.length} model(s) detected), but "${model || 'selected model'}" failed: ${errMsg}. Select a detected model below.`;
+              if (existing) {
+                await vault.updateTestStatus(userId, 'ai', 'FAILED', diagnosticMsg);
+              }
+              return res.status(status && status >= 400 ? status : 400).json({
+                ok: false,
+                status: 'FAILED',
+                message: diagnosticMsg,
+                detectedModels,
+              });
+            }
             throw err;
           }
         }
@@ -2433,6 +2771,150 @@ Respond in strict JSON with:
         verbatimEvidence: 'AI Provider key required to authenticate external publisher reporting.',
         discrepancies: ['Live source wire unreachable; check AI API Key in Settings.'],
         verifiedAt: new Date().toISOString(),
+      });
+    }
+  });
+
+  app.post('/api/ai/models', aiConcurrencyGuard, async (req: Request, res: Response) => {
+    const parseResult = AiModelsInputSchema.safeParse(req.body ?? {});
+    if (!parseResult.success) {
+      return res.status(400).json({ error: 'Invalid AI models discovery parameters' });
+    }
+    try {
+      const bodyData = parseResult.data || {};
+      const headerProvider = String(req.headers['x-ai-provider'] || '').trim().toUpperCase();
+      const explicitProvider = String(
+        bodyData.provider || bodyData.aiConfig?.provider || headerProvider || ''
+      )
+        .trim()
+        .toUpperCase();
+      const draftApiKey = String(
+        bodyData.apiKey || bodyData.aiConfig?.apiKey || req.headers['x-ai-api-key'] || ''
+      ).trim();
+      const draftBackupKey = String(
+        bodyData.backupApiKey || bodyData.aiConfig?.backupApiKey || req.headers['x-ai-backup-api-key'] || ''
+      ).trim();
+      const hasExplicitBaseUrl =
+        bodyData.baseUrl !== undefined ||
+        bodyData.aiConfig?.baseUrl !== undefined ||
+        req.headers['x-ai-base-url'] !== undefined;
+      const explicitBaseUrl = String(
+        bodyData.baseUrl ?? bodyData.aiConfig?.baseUrl ?? req.headers['x-ai-base-url'] ?? ''
+      ).trim();
+
+      let vaultRecord: any = null;
+      if (isCloudMode && vault) {
+        const userId = (req as any).user?.id as string | undefined;
+        if (!userId) {
+          throw new HttpStatusError(401, 'Authentication required for AI model discovery.');
+        }
+        vaultRecord = await vault.getSecret(userId, 'ai');
+      }
+
+      const savedProvider = String(vaultRecord?.payload?.provider || '').trim().toUpperCase();
+      const overrideProvider = explicitProvider || savedProvider || 'GEMINI';
+
+      let resolvedKey = draftApiKey;
+      let resolvedBackupKey = draftBackupKey;
+
+      if (vaultRecord?.payload) {
+        if (!resolvedKey) {
+          const mappedKey = vaultRecord.payload.keysByProvider?.[overrideProvider];
+          resolvedKey = String(
+            mappedKey || (overrideProvider === savedProvider ? vaultRecord.payload.apiKey || '' : '')
+          ).trim();
+        }
+        if (!resolvedBackupKey) {
+          const mappedBackup = vaultRecord.payload.backupKeysByProvider?.[overrideProvider];
+          resolvedBackupKey = String(
+            mappedBackup || (overrideProvider === savedProvider ? vaultRecord.payload.backupApiKey || '' : '')
+          ).trim();
+        }
+      } else if (!resolvedKey || (!resolvedBackupKey && !isCloudMode)) {
+        try {
+          const localCfg = resolveLocalByoAiConfig(req, { isCloudMode });
+          if (!resolvedKey && localCfg.provider === overrideProvider) resolvedKey = localCfg.apiKey;
+          if (!resolvedBackupKey && localCfg.provider === overrideProvider) {
+            resolvedBackupKey = localCfg.backupApiKey || '';
+          }
+        } catch {}
+      }
+
+      const savedBaseUrlForProvider = String(
+        vaultRecord?.payload?.baseUrlsByProvider?.[overrideProvider] ??
+          (overrideProvider === savedProvider ? vaultRecord?.payload?.baseUrl || '' : '')
+      ).trim();
+      const draftBaseUrl = hasExplicitBaseUrl ? explicitBaseUrl : savedBaseUrlForProvider;
+
+      let validatedBaseUrl = '';
+      if (draftBaseUrl) {
+        try {
+          validatedBaseUrl =
+            validateAiBaseUrl(draftBaseUrl, overrideProvider, {
+              userAllowedHosts: parseAllowedAiHostsHeader(req.headers['x-ai-allowed-hosts']),
+              isCloudMode,
+            }) || '';
+        } catch (valErr: any) {
+          throw new HttpStatusError(400, sanitizeSnippet(valErr?.message, 'Invalid AI base URL.', 160));
+        }
+      }
+
+      const primaryKey = resolvedKey;
+      const backupKey = resolvedBackupKey && resolvedBackupKey !== primaryKey ? resolvedBackupKey : '';
+      let models: Array<{ id: string; label: string }>;
+      let usedBackupKey = false;
+
+      if (!primaryKey && backupKey) {
+        models = await discoverAiModelsWithConfig({
+          provider: overrideProvider,
+          apiKey: backupKey,
+          baseUrl: validatedBaseUrl,
+        });
+        usedBackupKey = true;
+      } else {
+        try {
+          models = await discoverAiModelsWithConfig({
+            provider: overrideProvider,
+            apiKey: primaryKey,
+            baseUrl: validatedBaseUrl,
+          });
+        } catch (err: any) {
+          const status =
+            err instanceof HttpStatusError || err instanceof SafeFetchError ? err.statusCode : 500;
+          const errMsg = sanitizeSnippet(err?.message, 'Rate limit reached', 180);
+          if (primaryKey && backupKey && isRateLimitOrQuotaError(status, errMsg)) {
+            res.setHeader(
+              KEY_FAILOVER_HEADER,
+              encodeKeyFailoverHeader({
+                kind: 'AI',
+                provider: overrideProvider,
+                reason: errMsg,
+              })
+            );
+            models = await discoverAiModelsWithConfig({
+              provider: overrideProvider,
+              apiKey: backupKey,
+              baseUrl: validatedBaseUrl,
+            });
+            usedBackupKey = true;
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      return res.json({
+        ok: true,
+        provider: overrideProvider,
+        models,
+        ...(usedBackupKey ? { usedBackupKey: true } : {}),
+      });
+    } catch (err: any) {
+      const status =
+        err instanceof HttpStatusError || err instanceof SafeFetchError ? err.statusCode : 500;
+      return res.status(status).json({
+        ok: false,
+        error: sanitizeSnippet(err?.message, 'Failed to detect models for API key.', 200),
       });
     }
   });

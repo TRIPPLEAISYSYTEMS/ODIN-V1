@@ -129,7 +129,12 @@ import {
   registerServerVaultProbe,
   setServerVaultEnabled,
 } from '../lib/aiClient';
-import { postAiEndpointWithFallback } from '../lib/clientAiRouter';
+import {
+  postAiEndpointWithFallback,
+  discoverAiModelsWithFallback,
+  type DiscoveredAiModel,
+  type DiscoverModelsResponse,
+} from '../lib/clientAiRouter';
 import {
   requestMarketQuotes,
   isMissingBackendResponse,
@@ -198,6 +203,7 @@ export interface SecretTestResult {
   ok: boolean;
   status: 'PASSED' | 'FAILED';
   message: string;
+  detectedModels?: DiscoveredAiModel[];
 }
 
 export interface CashFlowResult {
@@ -308,6 +314,7 @@ interface TradingContextType {
     kind: Exclude<CloudSecretKind, 'supabase_override'>,
     overrideDraft?: Partial<UserSettings>
   ) => Promise<SecretTestResult>;
+  discoverAiModels: (overrideDraft?: Partial<UserSettings>) => Promise<DiscoverModelsResponse>;
   migrationNotice: string | null;
   dismissMigrationNotice: () => void;
   localVaultRemembered: boolean;
@@ -1718,8 +1725,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const dismissMigrationNotice = () => setMigrationNotice(null);
 
-  const [serverVaultAvailable, setServerVaultAvailable] = useState<boolean>(true);
-  const serverVaultAvailableRef = useRef<boolean>(true);
+  const [serverVaultAvailable, setServerVaultAvailable] = useState<boolean>(false);
+  const serverVaultAvailableRef = useRef<boolean>(false);
   const healthzPromiseRef = useRef<Promise<void>>(Promise.resolve());
   const cloudFallbackVaultRef = useRef<{
     userId: string;
@@ -1894,13 +1901,13 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       };
     }
 
-    const firstRes = await client.from('user_settings').upsert(payloadToSend);
+    const firstRes = await client.from('user_settings').upsert(payloadToSend, { onConflict: 'user_id' });
     if (firstRes?.error && 'preferences_meta' in payloadToSend && isMissingPreferencesMetaColumnError(firstRes.error)) {
       const { preferences_meta: _omit, ...legacyRecord } = payloadToSend;
       console.warn(
         '[ODIN Cloud Sync] user_settings.preferences_meta is not yet migrated in Supabase; synced core settings without it. Run supabase/migrations/20261218_persistence_hardening.sql to sync extended preferences.'
       );
-      return client.from('user_settings').upsert(legacyRecord);
+      return client.from('user_settings').upsert(legacyRecord, { onConflict: 'user_id' });
     }
     return firstRes;
   };
@@ -2639,6 +2646,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             ok: Boolean(res.ok && data?.ok),
             status: res.ok && data?.ok ? 'PASSED' : 'FAILED',
             message: data?.message || data?.error || `HTTP ${res.status}`,
+            ...(Array.isArray(data?.detectedModels) ? { detectedModels: data.detectedModels } : {}),
           };
         }
       } catch (err: any) {
@@ -2646,13 +2654,22 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
     }
 
-    const recordLocalResult = (ok: boolean, message: string): SecretTestResult => {
+    const recordLocalResult = (
+      ok: boolean,
+      message: string,
+      detectedModels?: DiscoveredAiModel[]
+    ): SecretTestResult => {
       const status = ok ? 'PASSED' : 'FAILED';
       setLocalTestStatusMap((prev) => ({
         ...prev,
         [kind]: { status, message, testedAt: new Date().toISOString() },
       }));
-      return { ok, status, message };
+      return {
+        ok,
+        status,
+        message,
+        ...(detectedModels && detectedModels.length > 0 ? { detectedModels } : {}),
+      };
     };
 
     try {
@@ -2674,12 +2691,23 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
             buildResponseData: (text) => ({ reply: text || 'OK' }),
           },
         });
-        if (result.ok && result.data?.reply) {
+        if (result.ok) {
           const viaSuffix = result.source === 'direct' ? ' · direct' : '';
+          const replyText = String(result.data?.reply || 'OK').trim() || 'OK';
           return recordLocalResult(
             true,
-            `Connection successful (${effSettings.aiConfig.provider}${viaSuffix})! Reply: "${String(result.data.reply).slice(0, 70)}..."`
+            `Connection successful (${effSettings.aiConfig.provider}${viaSuffix})! Reply: "${replyText.slice(0, 70)}..."`
           );
+        }
+        if (result.status !== 401) {
+          const disc = await discoverAiModelsWithFallback({ settings: effSettings }).catch(() => null);
+          if (disc?.ok && disc.models.length > 0) {
+            return recordLocalResult(
+              false,
+              `Key connected (${disc.models.length} model(s) detected), but "${effSettings.aiConfig?.model || 'selected model'}" failed: ${result.error || `HTTP ${result.status}`}. Select a detected model below.`,
+              disc.models
+            );
+          }
         }
         return recordLocalResult(
           false,
@@ -2745,26 +2773,31 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   };
 
+  const discoverAiModels = useCallback(
+    async (overrideDraft?: Partial<UserSettings>): Promise<DiscoverModelsResponse> => {
+      const effSettings: UserSettings = overrideDraft
+        ? {
+            ...settingsRef.current,
+            ...overrideDraft,
+            aiConfig: {
+              ...settingsRef.current.aiConfig,
+              ...(overrideDraft.aiConfig || {}),
+            },
+          }
+        : settingsRef.current;
+      const extraHeaders: Record<string, string> = {};
+      if (Array.isArray(effSettings.allowedAiHosts) && effSettings.allowedAiHosts.length > 0) {
+        extraHeaders['x-ai-allowed-hosts'] = effSettings.allowedAiHosts.join(',');
+      }
+      return discoverAiModelsWithFallback({ settings: effSettings, extraHeaders });
+    },
+    []
+  );
+
   const unlockLocalVaultWithPassphrase = async (passphrase: string) => {
     const bundle = await unlockLocalVault(passphrase);
     setLocalVaultRev((r) => r + 1);
-    const current = settingsRef.current;
-    const hydrated: UserSettings = {
-      ...current,
-      aiConfig: { ...current.aiConfig, apiKey: bundle.aiApiKey || '' },
-      marketDataConfig: current.marketDataConfig
-        ? { ...current.marketDataConfig, apiKey: bundle.marketApiKey || '' }
-        : DEFAULT_USER_SETTINGS.marketDataConfig,
-      calendarConfig: current.calendarConfig
-        ? { ...current.calendarConfig, apiKey: bundle.calendarApiKey || '' }
-        : DEFAULT_USER_SETTINGS.calendarConfig,
-      webhookConfig: current.webhookConfig
-        ? { ...current.webhookConfig, secretToken: bundle.webhookSecretToken || '' }
-        : DEFAULT_USER_SETTINGS.webhookConfig,
-      supabaseOverride: current.supabaseOverride
-        ? { ...current.supabaseOverride, anonKey: bundle.supabaseAnonKey || '' }
-        : DEFAULT_USER_SETTINGS.supabaseOverride,
-    };
+    const hydrated = resolveProviderSecretsIntoSettings(settingsRef.current, bundle);
     settingsRef.current = hydrated;
     setSettings(hydrated);
     void refreshCalendar(hydrated);
@@ -2772,12 +2805,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const enableLocalVaultEncryption = async (passphrase: string) => {
     const current = settingsRef.current;
+    const existingLocal = getLocalSecrets();
     await enableEncryptedLocalVault(passphrase, {
-      aiApiKey: current.aiConfig?.apiKey || getLocalSecrets().aiApiKey,
-      marketApiKey: current.marketDataConfig?.apiKey || getLocalSecrets().marketApiKey,
-      calendarApiKey: current.calendarConfig?.apiKey || getLocalSecrets().calendarApiKey,
-      webhookSecretToken: current.webhookConfig?.secretToken || getLocalSecrets().webhookSecretToken,
-      supabaseAnonKey: current.supabaseOverride?.anonKey || getLocalSecrets().supabaseAnonKey,
+      ...existingLocal,
+      aiApiKey: current.aiConfig?.apiKey || existingLocal.aiApiKey,
+      aiBackupApiKey: current.aiConfig?.backupApiKey || existingLocal.aiBackupApiKey,
+      marketApiKey: current.marketDataConfig?.apiKey || existingLocal.marketApiKey,
+      marketBackupApiKey: current.marketDataConfig?.backupApiKey || existingLocal.marketBackupApiKey,
+      calendarApiKey: current.calendarConfig?.apiKey || existingLocal.calendarApiKey,
+      webhookSecretToken: current.webhookConfig?.secretToken || existingLocal.webhookSecretToken,
+      supabaseAnonKey: current.supabaseOverride?.anonKey || existingLocal.supabaseAnonKey,
     });
     setLocalVaultRev((r) => r + 1);
   };
@@ -5628,6 +5665,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         saveIntegrationSecret,
         deleteIntegrationSecret,
         testIntegrationSecret,
+        discoverAiModels,
         migrationNotice,
         dismissMigrationNotice,
         localVaultRemembered: isLocalVaultRememberEnabled(),

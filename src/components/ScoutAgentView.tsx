@@ -373,7 +373,12 @@ export const ScoutAgentView: React.FC = () => {
     const focus = buildChartFocusFromScoutAlert(alert, cached?.ltfCandles, cached?.htfCandles);
     if (typeof openScoutChartFocus === 'function') {
       openScoutChartFocus(focus);
-      if (!cached || cached.ltfCandles.length < 10) {
+      const lastCachedTs = cached?.ltfCandles?.[cached.ltfCandles.length - 1]?.timestamp ?? 0;
+      const hasLiveProvider = Boolean(
+        settings.marketDataConfig?.provider && settings.marketDataConfig.provider !== 'NONE'
+      );
+      const isStaleLiveCache = hasLiveProvider && (!lastCachedTs || Date.now() - lastCachedTs > 120_000);
+      if (!cached || cached.ltfCandles.length < 10 || isStaleLiveCache) {
         void (async () => {
           try {
             const cachedDatasets = await getAllUserDatasetsFromIDB().catch(() => []);

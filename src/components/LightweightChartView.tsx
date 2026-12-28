@@ -28,6 +28,7 @@ import {
   getPriceDecimalsForPair,
 } from '../lib/scout/scoutEngine';
 import type { Candle } from '../lib/marketData/qualityReport';
+import type { ScoutChartOverlay } from '../types/scout';
 import {
   CandlestickChart,
   RefreshCw,
@@ -76,6 +77,7 @@ export const LightweightChartView: React.FC = () => {
   const [showTradeLevels, setShowTradeLevels] = useState(true);
   const [showSwings, setShowSwings] = useState(true);
   const [showAutoFib, setShowAutoFib] = useState(true);
+  const [showZones, setShowZones] = useState(true);
   const [fibToolActive, setFibToolActive] = useState(false);
   const [fibAnchorA, setFibAnchorA] = useState<ManualFibAnchor | null>(null);
   const [fibAnchorB, setFibAnchorB] = useState<ManualFibAnchor | null>(null);
@@ -91,12 +93,14 @@ export const LightweightChartView: React.FC = () => {
 
   const lastScoutFocusKeyRef = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const ema20SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const ema50SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const drawOverlayRef = useRef<() => void>(() => {});
 
   // Sync to Scout alert pair & timeframe when present
   useEffect(() => {
@@ -280,6 +284,13 @@ export const LightweightChartView: React.FC = () => {
             isLive: false,
             error: null,
           });
+        } else if (activeScoutForPair?.candles && activeScoutForPair.candles.length > 0) {
+          setLoaded({
+            candles: activeScoutForPair.candles.map((c) => ({ ...c, volume: c.volume ?? 0 })),
+            sourceLabel: `Scout Snapshot · ${activeScoutForPair.timeframe}`,
+            isLive: false,
+            error: null,
+          });
         } else {
           setLoaded({
             candles: [],
@@ -293,12 +304,21 @@ export const LightweightChartView: React.FC = () => {
         }
       } catch (err: any) {
         if (!cancelled) {
-          setLoaded({
-            candles: [],
-            sourceLabel: 'Feed Error',
-            isLive: false,
-            error: err?.message || 'Unable to load candles.',
-          });
+          if (activeScoutForPair?.candles && activeScoutForPair.candles.length > 0) {
+            setLoaded({
+              candles: activeScoutForPair.candles.map((c) => ({ ...c, volume: c.volume ?? 0 })),
+              sourceLabel: `Scout Snapshot · ${activeScoutForPair.timeframe}`,
+              isLive: false,
+              error: null,
+            });
+          } else {
+            setLoaded({
+              candles: [],
+              sourceLabel: 'Feed Error',
+              isLive: false,
+              error: err?.message || 'Unable to load candles.',
+            });
+          }
         }
       } finally {
         if (!cancelled) setIsLoading(false);
@@ -309,7 +329,7 @@ export const LightweightChartView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedPair, interval, settings, reloadNonce]);
+  }, [selectedPair, interval, settings, reloadNonce, activeScoutForPair?.alertId, activeScoutForPair?.candles?.length]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -400,6 +420,12 @@ export const LightweightChartView: React.FC = () => {
     ema50SeriesRef.current = ema50Series;
     volumeSeriesRef.current = volumeSeries;
 
+    const timeScale = chart.timeScale();
+    const handleRangeChange = () => {
+      drawOverlayRef.current();
+    };
+    timeScale?.subscribeVisibleLogicalRangeChange?.(handleRangeChange);
+
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver((entries) => {
@@ -409,11 +435,13 @@ export const LightweightChartView: React.FC = () => {
           width: Math.max(Math.floor(rect.width), 280),
           height: Math.max(Math.floor(rect.height), 360),
         });
+        drawOverlayRef.current();
       });
       observer.observe(container);
     }
 
     return () => {
+      timeScale?.unsubscribeVisibleLogicalRangeChange?.(handleRangeChange);
       observer?.disconnect();
       markersPluginRef.current = null;
       chart.remove();
@@ -605,20 +633,7 @@ export const LightweightChartView: React.FC = () => {
       );
     }
 
-    if (activeFibComputation) {
-      for (const lvl of activeFibComputation.levels) {
-        createdLines.push(
-          candleSeries.createPriceLine({
-            price: lvl.price,
-            color: lvl.isGoldenZone ? '#f59e0b' : lvl.ratio === 0.5 ? '#38bdf8' : 'rgba(148, 163, 184, 0.55)',
-            lineWidth: lvl.isGoldenZone ? 2 : 1,
-            lineStyle: lvl.isGoldenZone ? LineStyle.Solid : LineStyle.Dashed,
-            axisLabelVisible: true,
-            title: `${detectedSwings?.isHtf ? 'HTF ' : ''}Fib ${lvl.label}`,
-          })
-        );
-      }
-    } else if (fibAnchorA && !fibAnchorB) {
+    if (!activeFibComputation && fibAnchorA && !fibAnchorB) {
       createdLines.push(
         candleSeries.createPriceLine({
           price: fibAnchorA.price,
@@ -712,6 +727,11 @@ export const LightweightChartView: React.FC = () => {
     }
 
     chartRef.current?.timeScale().fitContent();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => drawOverlayRef.current());
+    } else {
+      drawOverlayRef.current();
+    }
 
     return () => {
       for (const line of createdLines) {
@@ -732,6 +752,245 @@ export const LightweightChartView: React.FC = () => {
     activeScoutForPair,
     priceDecimals,
   ]);
+
+  // Synchronized pixel-accurate shaded OB / FVG / HTF Prem-Disc / Golden OTE overlay canvas
+  useEffect(() => {
+    const drawOverlay = () => {
+      const canvas = overlayCanvasRef.current;
+      const container = containerRef.current;
+      const chart = chartRef.current;
+      const series = candleSeriesRef.current;
+      if (!canvas || !container || !chart || !series) return;
+
+      const width = Math.max(container.clientWidth || 640, 280);
+      const height = Math.max(container.clientHeight || 460, 360);
+      const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+      if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+      if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      if (!showZones || normalizedCandles.length === 0 || typeof series.priceToCoordinate !== 'function') {
+        return;
+      }
+
+      const plotRight = Math.max(width - 68, 120);
+      const plotBottom = Math.max(height - 26, 120);
+      const candleSecs = normalizedCandles.map((c) => Math.floor(c.timestamp / 1000));
+      const firstSec = candleSecs[0];
+      const lastSec = candleSecs[candleSecs.length - 1];
+      const timeScale = chart.timeScale();
+
+      const snapTimestampToX = (tsMs: number | undefined, fallbackX: number): number => {
+        if (!tsMs || typeof timeScale?.timeToCoordinate !== 'function') return fallbackX;
+        const sec = Math.floor(tsMs > 1e12 ? tsMs / 1000 : tsMs);
+        let best = firstSec;
+        let bestDist = Math.abs(best - sec);
+        for (const s of candleSecs) {
+          const dist = Math.abs(s - sec);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = s;
+          }
+        }
+        const coord = timeScale.timeToCoordinate(best as UTCTimestamp);
+        if (coord === null || !Number.isFinite(Number(coord))) return fallbackX;
+        return Math.max(0, Math.min(plotRight, Number(coord)));
+      };
+
+      const fillAlpha = (hex: string, alpha: number): string => {
+        const clean = hex.replace('#', '');
+        if (clean.length === 6) {
+          const r = parseInt(clean.slice(0, 2), 16);
+          const g = parseInt(clean.slice(2, 4), 16);
+          const b = parseInt(clean.slice(4, 6), 16);
+          if ([r, g, b].every((n) => Number.isFinite(n))) {
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+          }
+        }
+        return `rgba(245, 158, 11, ${alpha})`;
+      };
+
+      // 1. HTF Premium / Discount background shading
+      if (activeScoutForPair) {
+        for (const ov of activeScoutForPair.overlays) {
+          if (ov.kind !== 'zone' || ov.category !== 'HTF_ZONE') continue;
+          const yTop = series.priceToCoordinate(ov.top);
+          const yBot = series.priceToCoordinate(ov.bottom);
+          if (yTop === null || yBot === null) continue;
+          const topPx = Math.max(0, Math.min(Number(yTop), Number(yBot)));
+          const botPx = Math.min(plotBottom, Math.max(Number(yTop), Number(yBot)));
+          const hPx = botPx - topPx;
+          if (hPx < 3) continue;
+          ctx.fillStyle = fillAlpha(ov.color || '#f59e0b', 0.065);
+          ctx.fillRect(0, topPx, plotRight, hPx);
+          ctx.font = 'bold 10px ui-monospace, monospace';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = fillAlpha(ov.color || '#f59e0b', 0.72);
+          ctx.fillText(ov.label.slice(0, 24), 8, topPx + 4);
+        }
+      }
+
+      // 2. Fib Retracement Tool (0, 0.5 green, 1; thin solid lines; Don't extend; dashed grey Trendline; green fill)
+      if (activeFibComputation && activeFibComputation.levels.length > 0) {
+        const displayFibs = activeFibComputation.levels.filter(
+          (l) =>
+            Math.abs(l.ratio) < 0.001 ||
+            Math.abs(l.ratio - 0.5) < 0.001 ||
+            Math.abs(l.ratio - 1) < 0.001
+        );
+        const fibSet = displayFibs.length > 0 ? displayFibs : activeFibComputation.levels;
+        const lvl0 = fibSet.find((l) => Math.abs(l.ratio) < 0.001) ?? fibSet[0];
+        const lvl1 =
+          fibSet.find((l) => Math.abs(l.ratio - 1) < 0.001) ?? fibSet[fibSet.length - 1];
+
+        let ts0: number | undefined;
+        let ts1: number | undefined;
+        if (
+          activeFibComputation.mode === 'MANUAL' &&
+          fibAnchorA &&
+          fibAnchorB &&
+          fibAnchorA.time !== undefined &&
+          fibAnchorB.time !== undefined
+        ) {
+          const d0ToA = lvl0 ? Math.abs(lvl0.price - fibAnchorA.price) : 0;
+          const d0ToB = lvl0 ? Math.abs(lvl0.price - fibAnchorB.price) : 1;
+          ts0 = (d0ToA <= d0ToB ? fibAnchorA.time : fibAnchorB.time) * 1000;
+          ts1 = (d0ToA <= d0ToB ? fibAnchorB.time : fibAnchorA.time) * 1000;
+        } else if (detectedSwings) {
+          const d0ToHi = lvl0 ? Math.abs(lvl0.price - detectedSwings.swingHigh.price) : 0;
+          const d0ToLo = lvl0 ? Math.abs(lvl0.price - detectedSwings.swingLow.price) : 1;
+          ts0 = d0ToHi <= d0ToLo ? detectedSwings.swingHigh.timestamp : detectedSwings.swingLow.timestamp;
+          ts1 = d0ToHi <= d0ToLo ? detectedSwings.swingLow.timestamp : detectedSwings.swingHigh.timestamp;
+        }
+
+        const rawX0 = snapTimestampToX(ts0, Math.round(plotRight * 0.72));
+        const rawX1 = snapTimestampToX(ts1, Math.round(plotRight * 0.28));
+        let xLeft = Math.max(8, Math.min(rawX0, rawX1));
+        let xRight = Math.min(plotRight - 8, Math.max(rawX0, rawX1));
+        if (xRight - xLeft < 96) {
+          const mid = Math.max(60, Math.min(plotRight - 60, (xLeft + xRight) / 2));
+          xLeft = Math.max(8, Math.round(mid - 70));
+          xRight = Math.min(plotRight - 8, Math.round(mid + 70));
+        }
+
+        if (lvl0 && lvl1) {
+          const y0Raw = series.priceToCoordinate(lvl0.price);
+          const y1Raw = series.priceToCoordinate(lvl1.price);
+          if (y0Raw !== null && y1Raw !== null) {
+            const y0 = Math.max(0, Math.min(plotBottom, Number(y0Raw)));
+            const y1 = Math.max(0, Math.min(plotBottom, Number(y1Raw)));
+            const topPx = Math.min(y0, y1);
+            const hPx = Math.abs(y1 - y0);
+            if (hPx >= 2) {
+              ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
+              ctx.fillRect(xLeft, topPx, xRight - xLeft, hPx);
+            }
+            const trendX0 = rawX0 <= rawX1 ? xLeft : xRight;
+            const trendX1 = rawX0 <= rawX1 ? xRight : xLeft;
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(trendX0, y0);
+            ctx.lineTo(trendX1, y1);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+
+        for (const lvl of fibSet) {
+          const yRaw = series.priceToCoordinate(lvl.price);
+          if (yRaw === null) continue;
+          const y = Math.round(Number(yRaw)) + 0.5;
+          if (y < 2 || y > plotBottom - 2) continue;
+          const isEq = Math.abs(lvl.ratio - 0.5) < 0.001;
+          ctx.strokeStyle = isEq ? '#22c55e' : '#94a3b8';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(xLeft, y);
+          ctx.lineTo(xRight, y);
+          ctx.stroke();
+
+          const ratioLabel = isEq ? '0.5' : Math.abs(lvl.ratio) < 0.001 ? '0' : '1';
+          const tag = `${ratioLabel} (${lvl.price.toFixed(priceDecimals)})`;
+          ctx.font = '10px ui-monospace, monospace';
+          ctx.textBaseline = 'middle';
+          const tw = Math.ceil(ctx.measureText(tag).width) + 4;
+          const prefLeftX = xLeft - tw - 4;
+          const lx = prefLeftX >= 4 ? prefLeftX : Math.min(plotRight - tw - 4, xLeft + 4);
+          ctx.fillStyle = isEq ? '#22c55e' : '#94a3b8';
+          ctx.fillText(tag, lx, y);
+        }
+      }
+
+      // 3. Shaded OB / FVG / iFVG / Supply-Demand structural boxes (collision-checked labels)
+      if (activeScoutForPair) {
+        const occupiedLabelRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+        const zoneBoxes = activeScoutForPair.overlays.filter(
+          (ov): ov is Extract<ScoutChartOverlay, { kind: 'zone' }> =>
+            ov.kind === 'zone' &&
+            (ov.category === 'OB' ||
+              ov.category === 'FVG' ||
+              ov.category === 'IFVG' ||
+              ov.category === 'SUPPLY_DEMAND')
+        );
+
+        const lastX = snapTimestampToX(lastSec * 1000, plotRight - 8);
+        for (const box of zoneBoxes.slice(0, 12)) {
+          const yTop = series.priceToCoordinate(box.top);
+          const yBot = series.priceToCoordinate(box.bottom);
+          if (yTop === null || yBot === null) continue;
+          const topPx = Math.max(0, Math.min(Number(yTop), Number(yBot)));
+          const botPx = Math.min(plotBottom, Math.max(Number(yTop), Number(yBot)));
+          if (botPx <= 0 || topPx >= plotBottom) continue;
+
+          const xStart = snapTimestampToX(box.startTs, 8);
+          const xEnd = Math.max(xStart + 28, Math.min(plotRight, lastX + 12));
+          const boxW = Math.max(18, xEnd - xStart);
+          const boxH = Math.max(4, botPx - topPx);
+
+          ctx.fillStyle = fillAlpha(box.color || '#38bdf8', box.category === 'OB' ? 0.17 : 0.14);
+          ctx.fillRect(xStart, topPx, boxW, boxH);
+          ctx.strokeStyle = fillAlpha(box.color || '#38bdf8', 0.72);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(xStart, topPx, boxW, boxH);
+
+          const tagText = box.label
+            .replace(/Bullish Pivot Order Block/i, 'Bull OB')
+            .replace(/Bearish Pivot Order Block/i, 'Bear OB')
+            .replace(/Bullish Order Block/i, 'Bull OB')
+            .replace(/Bearish Order Block/i, 'Bear OB')
+            .slice(0, 22);
+          ctx.font = 'bold 10px ui-monospace, monospace';
+          const tw = ctx.measureText(tagText).width + 8;
+          const th = 14;
+          const lx = Math.max(4, Math.min(plotRight - tw - 4, xStart + 4));
+          const ly = Math.max(2, Math.min(plotBottom - th - 2, topPx + 2));
+          const overlaps = occupiedLabelRects.some(
+            (r) => !(lx + tw + 3 < r.x || lx > r.x + r.w + 3 || ly + th + 2 < r.y || ly > r.y + r.h + 2)
+          );
+          if (!overlaps) {
+            occupiedLabelRects.push({ x: lx, y: ly, w: tw, h: th });
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+            ctx.fillRect(lx, ly, tw, th);
+            ctx.strokeStyle = fillAlpha(box.color || '#38bdf8', 0.65);
+            ctx.strokeRect(lx, ly, tw, th);
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = box.color || '#e2e8f0';
+            ctx.fillText(tagText, lx + 4, ly + th / 2);
+          }
+        }
+      }
+    };
+
+    drawOverlayRef.current = drawOverlay;
+    drawOverlay();
+  }, [normalizedCandles, activeScoutForPair, activeFibComputation, showZones]);
 
   return (
     <div className="space-y-3">
@@ -841,6 +1100,17 @@ export const LightweightChartView: React.FC = () => {
             }`}
           >
             Auto-Fib
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowZones((v) => !v)}
+            className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] cursor-pointer whitespace-nowrap shrink-0 ${
+              showZones
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                : 'bg-black/40 border-white/10 text-slate-400'
+            }`}
+          >
+            OB/FVG Boxes
           </button>
           <button
             type="button"
@@ -989,6 +1259,11 @@ export const LightweightChartView: React.FC = () => {
           ref={containerRef}
           data-testid="lightweight-chart-canvas"
           className={`w-full h-[480px] sm:h-[560px] ${fibToolActive ? 'cursor-crosshair' : ''}`}
+        />
+        <canvas
+          ref={overlayCanvasRef}
+          data-testid="lightweight-overlay-canvas"
+          className="pointer-events-none absolute inset-0 z-[2]"
         />
 
         {normalizedCandles.length === 0 && (

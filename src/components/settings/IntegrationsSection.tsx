@@ -13,6 +13,7 @@ import {
 } from '../../types/trade';
 import { getLocalSecrets, maskSecretValue } from '../../lib/localVault';
 import { AI_PROVIDER_PRESETS, DEFAULT_AI_MODELS, PROVIDER_BASE_URL_DEFAULTS } from '../../lib/config/defaults';
+import type { DiscoveredAiModel } from '../../lib/clientAiRouter';
 export { AI_PROVIDER_PRESETS };
 import {
   CheckCircle2,
@@ -32,6 +33,7 @@ import {
   Rss,
   ShieldCheck,
   AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 
 function isValidHttpsUrl(raw: string, allowLoopbackHttp = false): boolean {
@@ -140,6 +142,7 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     saveIntegrationSecret,
     deleteIntegrationSecret,
     testIntegrationSecret,
+    discoverAiModels,
     migrationNotice,
     dismissMigrationNotice,
     localVaultRemembered,
@@ -166,8 +169,13 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [aiFeedback, setAiFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [isSavingAi, setIsSavingAi] = useState(false);
+  const [detectedModels, setDetectedModels] = useState<DiscoveredAiModel[]>([]);
+  const [isDetectingModels, setIsDetectingModels] = useState(false);
+  const [modelDetectStatus, setModelDetectStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [modelFilter, setModelFilter] = useState('');
   const aiInputRef = useRef<HTMLInputElement | null>(null);
   const aiBackupInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoDetectedKeyRef = useRef<string>('');
 
   // 2. Market Data state
   const [marketProvider, setMarketProvider] = useState<MarketDataProviderId>(
@@ -544,12 +552,112 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     }
   };
 
+  const handleDetectModels = useCallback(
+    async (opts?: {
+      silentNoKey?: boolean;
+      overrideProvider?: AiProvider;
+      overrideModel?: string;
+      overrideBaseUrl?: string;
+    }) => {
+      if (!discoverAiModels) return;
+      const targetProvider = opts?.overrideProvider ?? aiProvider;
+      const targetModel = opts?.overrideModel ?? aiModel;
+      const targetBaseUrl = opts?.overrideBaseUrl ?? aiBaseUrl;
+      const effKey = (opts?.overrideProvider ? '' : aiKeyDraft.trim()) || getSavedAiKeyForProvider(targetProvider);
+      const effBackup =
+        (opts?.overrideProvider ? '' : aiBackupKeyDraft.trim()) || getSavedAiBackupKeyForProvider(targetProvider);
+      const hasVaultConfiguredForTarget = Boolean(
+        secretsMetadata.ai?.meta?.providerKeysLast4?.[String(targetProvider).toUpperCase()] ||
+          (secretsMetadata.ai?.configured &&
+            String(secretsMetadata.ai?.meta?.provider || '').toUpperCase() ===
+              String(targetProvider).toUpperCase())
+      );
+
+      if (!effKey && !effBackup && targetProvider !== 'CUSTOM' && !(isCloudVaultMode && hasVaultConfiguredForTarget)) {
+        if (!opts?.silentNoKey) {
+          setModelDetectStatus({
+            ok: false,
+            text: `Enter or save a ${targetProvider} API key first to detect available models.`,
+          });
+        }
+        return;
+      }
+
+      setIsDetectingModels(true);
+      if (!opts?.silentNoKey) setModelDetectStatus(null);
+      const res = await discoverAiModels({
+        aiConfig: {
+          provider: targetProvider,
+          apiKey: effKey,
+          backupApiKey: effBackup,
+          model: targetModel.trim(),
+          baseUrl: targetBaseUrl.trim(),
+        },
+      });
+      setIsDetectingModels(false);
+
+      if (res.ok && res.models.length > 0) {
+        setDetectedModels(res.models);
+        setModelDetectStatus({
+          ok: true,
+          text: `Detected ${res.models.length} model(s) on your ${targetProvider} key.`,
+        });
+        if (!targetModel.trim()) {
+          setAiModel(res.models[0].id);
+        }
+      } else if (res.ok) {
+        setDetectedModels([]);
+        setModelDetectStatus({
+          ok: false,
+          text: `Connected to ${targetProvider}, but no chat models were returned for this key.`,
+        });
+      } else if (!opts?.silentNoKey) {
+        setModelDetectStatus({
+          ok: false,
+          text: res.error || `Could not auto-detect models for ${targetProvider}.`,
+        });
+      }
+    },
+    [
+      discoverAiModels,
+      aiProvider,
+      aiKeyDraft,
+      aiBackupKeyDraft,
+      aiModel,
+      aiBaseUrl,
+      isCloudVaultMode,
+      secretsMetadata.ai,
+      getSavedAiKeyForProvider,
+      getSavedAiBackupKeyForProvider,
+    ]
+  );
+
+  // Debounced automatic model detection when pasting/entering a new API key
+  useEffect(() => {
+    const draft = (aiKeyDraft || aiBackupKeyDraft).trim();
+    if (draft.length < 12) return;
+    const sig = `${aiProvider}:${draft}:${aiBaseUrl.trim()}`;
+    if (lastAutoDetectedKeyRef.current === sig) return;
+    const timer = setTimeout(() => {
+      lastAutoDetectedKeyRef.current = sig;
+      void handleDetectModels({ silentNoKey: true });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [aiProvider, aiKeyDraft, aiBackupKeyDraft, aiBaseUrl, handleDetectModels]);
+
   const handleTestAi = async () => {
     setIsTestingAi(true);
     setAiFeedback(null);
     const res = await testIntegrationSecret('ai', buildLocalDraftOverride());
     setIsTestingAi(false);
     setAiFeedback({ ok: res.ok, text: res.message });
+    if (res.detectedModels && res.detectedModels.length > 0) {
+      setDetectedModels(res.detectedModels);
+      setModelDetectStatus({
+        ok: true,
+        text: `Detected ${res.detectedModels.length} model(s) on your ${aiProvider} key.`,
+      });
+    }
   };
 
   // Handlers: Market Data Card
@@ -956,14 +1064,38 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
               key={p.id}
               type="button"
               onClick={() => {
+                const savedModelForProv = String(
+                  aiMetaRaw?.meta?.modelsByProvider?.[p.id] || ''
+                ).trim();
+                const savedBaseUrlForProv = String(
+                  aiMetaRaw?.meta?.baseUrlsByProvider?.[p.id] || ''
+                ).trim();
+                const nextModel = savedModelForProv || p.defaultModel;
+                const nextBaseUrl = savedBaseUrlForProv || p.defaultBaseUrl || '';
                 if (p.id !== aiProvider) {
                   setAiProvider(p.id);
-                  setAiModel(p.defaultModel);
-                  setAiBaseUrl(p.defaultBaseUrl || '');
+                  setAiModel(nextModel);
+                  setAiBaseUrl(nextBaseUrl);
+                  setDetectedModels([]);
+                  setModelDetectStatus(null);
+                  setModelFilter('');
+                  const hasSavedKey = Boolean(
+                    getSavedAiKeyForProvider(p.id) ||
+                      getSavedAiBackupKeyForProvider(p.id) ||
+                      aiMetaRaw?.meta?.providerKeysLast4?.[p.id]
+                  );
+                  if (hasSavedKey) {
+                    void handleDetectModels({
+                      silentNoKey: true,
+                      overrideProvider: p.id,
+                      overrideModel: nextModel,
+                      overrideBaseUrl: nextBaseUrl,
+                    });
+                  }
                 } else {
-                  setAiModel(p.defaultModel);
-                  if (p.defaultBaseUrl && !aiBaseUrl) {
-                    setAiBaseUrl(p.defaultBaseUrl);
+                  setAiModel(nextModel);
+                  if (nextBaseUrl && !aiBaseUrl) {
+                    setAiBaseUrl(nextBaseUrl);
                   }
                 }
               }}
@@ -1119,18 +1251,103 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label htmlFor="settings-ai-model" className="text-xs font-medium text-slate-300">
-                Model ID
-              </label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="settings-ai-model" className="text-xs font-medium text-slate-300">
+                  Model ID
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleDetectModels()}
+                  disabled={isDetectingModels}
+                  className="text-[11px] font-medium text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Sparkles className={`w-3 h-3 ${isDetectingModels ? 'animate-spin' : ''}`} />
+                  <span>{isDetectingModels ? 'Detecting...' : 'Detect Models'}</span>
+                </button>
+              </div>
               <input
                 id="settings-ai-model"
                 type="text"
                 value={aiModel}
                 onChange={(e) => setAiModel(e.target.value)}
-                placeholder="e.g. gemini-4-hydrogen or gpt-6.2-sol"
+                placeholder="e.g. meta/llama-3.3-70b-instruct or gemini-4-hydrogen"
                 className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400"
               />
+              {modelDetectStatus && (
+                <p className={`text-[11px] font-mono ${modelDetectStatus.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {modelDetectStatus.text}
+                </p>
+              )}
+              {detectedModels.length > 0 &&
+                aiModel.trim() &&
+                !detectedModels.some((m) => m.id === aiModel.trim()) && (
+                  <p className="text-[11px] font-mono text-amber-300">
+                    "{aiModel.trim()}" is not in your detected model catalog — select one of the available models below.
+                  </p>
+                )}
+              {detectedModels.length > 0 && (() => {
+                const q = modelFilter.trim().toLowerCase();
+                const filtered = q
+                  ? detectedModels.filter(
+                      (m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)
+                    )
+                  : detectedModels;
+                return (
+                  <div className="p-2.5 rounded-xl bg-black/50 border border-emerald-500/30 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="settings-ai-detected-models"
+                        className="text-[11px] font-semibold text-emerald-300"
+                      >
+                        Available Models on Your Key ({filtered.length})
+                      </label>
+                      {detectedModels.length > 10 && (
+                        <input
+                          type="text"
+                          value={modelFilter}
+                          onChange={(e) => setModelFilter(e.target.value)}
+                          placeholder="Filter models..."
+                          aria-label="Filter detected models"
+                          className="px-2 py-0.5 rounded bg-black/70 border border-white/15 text-[11px] text-white font-mono focus:outline-none focus:border-amber-400 w-36"
+                        />
+                      )}
+                    </div>
+                    <select
+                      id="settings-ai-detected-models"
+                      aria-label="Available models on your API key"
+                      value={detectedModels.some((m) => m.id === aiModel) ? aiModel : ''}
+                      onChange={(e) => {
+                        if (e.target.value) setAiModel(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-white text-xs font-mono focus:outline-none focus:border-amber-400 cursor-pointer"
+                    >
+                      <option value="">Select a detected model...</option>
+                      {filtered.map((m) => (
+                        <option key={m.id} value={m.id} className="bg-slate-950 text-white">
+                          {m.label && m.label !== m.id ? `${m.id} (${m.label})` : m.id}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex flex-wrap gap-1">
+                      {filtered.slice(0, 8).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setAiModel(m.id)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer transition-colors ${
+                            aiModel === m.id
+                              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 font-bold'
+                              : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
+                          }`}
+                        >
+                          {m.id}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {AI_PROVIDER_PRESETS.find((p) => p.id === aiProvider)?.recommendedModels.map((m) => (
                   <button

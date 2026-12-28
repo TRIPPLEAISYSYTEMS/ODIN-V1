@@ -92,6 +92,11 @@ describe('Phase 4: Cloud Mode Legacy Secret Migration & Vault Metadata', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url === '/api/healthz') {
+          return new Response(JSON.stringify({ ok: true, serverVaultEnabled: true, cloudAuthEnabled: true }), {
+            status: 200,
+          });
+        }
         if (url.startsWith('/api/secrets/') && init?.method === 'PUT') {
           putCalls.push({ url, body: JSON.parse(String(init.body || '{}')) });
           return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -169,6 +174,11 @@ describe('Phase 4: Cloud Mode Legacy Secret Migration & Vault Metadata', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url === '/api/healthz') {
+          return new Response(JSON.stringify({ ok: true, serverVaultEnabled: true, cloudAuthEnabled: true }), {
+            status: 200,
+          });
+        }
         if (url.startsWith('/api/secrets/') && init?.method === 'PUT') {
           return new Response(JSON.stringify({ error: 'Vault temporarily unavailable' }), { status: 500 });
         }

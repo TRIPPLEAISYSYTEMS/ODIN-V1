@@ -23,15 +23,9 @@ import type {
 } from '../../types/scout';
 
 const STANDARD_FIB_RATIOS: ReadonlyArray<{ ratio: number; label: string; isGoldenZone?: boolean }> = [
-  { ratio: 0, label: '0.0%' },
-  { ratio: 0.236, label: '23.6%' },
-  { ratio: 0.382, label: '38.2%' },
-  { ratio: 0.5, label: '50.0% EQ' },
-  { ratio: 0.618, label: '61.8% Golden', isGoldenZone: true },
-  { ratio: 0.705, label: '70.5% OTE', isGoldenZone: true },
-  { ratio: 0.786, label: '78.6% OTE', isGoldenZone: true },
-  { ratio: 1, label: '100.0%' },
-  { ratio: -0.272, label: '-27.2% Ext' },
+  { ratio: 0, label: '0' },
+  { ratio: 0.5, label: '0.5' },
+  { ratio: 1, label: '1' },
 ];
 
 export function getMarkupPriceDecimals(pair: string, samplePrice?: number): number {
@@ -147,6 +141,23 @@ export function findMajorSwingAnchors(
     }
     if (sw.type === 'LOW' && (!bestLowBar || sw.price <= bestLowBar.price)) {
       bestLowBar = { price: sw.price, timestamp: ts };
+    }
+  }
+
+  // Include active unconfirmed edge bars (last 4 bars) if price already broke beyond the prior confirmed swing
+  const tailBars = window.slice(-4);
+  if (bestHighBar) {
+    for (const c of tailBars) {
+      if (c.high > bestHighBar.price) {
+        bestHighBar = { price: c.high, timestamp: c.timestamp };
+      }
+    }
+  }
+  if (bestLowBar) {
+    for (const c of tailBars) {
+      if (c.low < bestLowBar.price) {
+        bestLowBar = { price: c.low, timestamp: c.timestamp };
+      }
     }
   }
 
@@ -461,10 +472,35 @@ export function computeFullTradeMarkups(params: {
 
   // 7. HTF + LTF Swing High / Swing Low & Fib Retracement (HTF Premium & Discount Zones)
   const ltfMajor = findMajorSwingAnchors(candles, decimals);
-  const htfMajor = findMajorSwingAnchors(effectiveHtfCandles, decimals) ?? ltfMajor;
+  const rawHtfMajor = findMajorSwingAnchors(effectiveHtfCandles, decimals) ?? ltfMajor;
 
-  const htfSwingHigh = htfMajor?.swingHigh;
-  const htfSwingLow = htfMajor?.swingLow;
+  // Keep HTF swing bounds aligned with active LTF price expansion when LTF broke beyond the latest closed HTF pivot
+  let htfSwingHigh = rawHtfMajor?.swingHigh;
+  let htfSwingLow = rawHtfMajor?.swingLow;
+  const recentLtfBars = candles.slice(-60);
+  if (recentLtfBars.length > 0 && htfSwingHigh && htfSwingLow) {
+    let ltfMaxBar = recentLtfBars[0];
+    let ltfMinBar = recentLtfBars[0];
+    for (const c of recentLtfBars) {
+      if (c.high > ltfMaxBar.high) ltfMaxBar = c;
+      if (c.low < ltfMinBar.low) ltfMinBar = c;
+    }
+    if (ltfMaxBar.high > htfSwingHigh.price) {
+      htfSwingHigh = {
+        type: 'HIGH',
+        price: roundMarkupPrice(ltfMaxBar.high, decimals),
+        timestamp: ltfMaxBar.timestamp,
+      };
+    }
+    if (ltfMinBar.low < htfSwingLow.price) {
+      htfSwingLow = {
+        type: 'LOW',
+        price: roundMarkupPrice(ltfMinBar.low, decimals),
+        timestamp: ltfMinBar.timestamp,
+      };
+    }
+  }
+
   const ltfSwingHigh = ltfMajor?.swingHigh;
   const ltfSwingLow = ltfMajor?.swingLow;
 

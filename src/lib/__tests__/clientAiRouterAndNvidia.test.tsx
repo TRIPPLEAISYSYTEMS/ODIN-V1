@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_USER_SETTINGS, type UserSettings } from '../../types/trade';
 import {
   postAiEndpointWithFallback,
+  discoverAiModelsWithFallback,
   resolveClientAiCredentials,
   extractJsonFromAiTextClient,
 } from '../clientAiRouter';
@@ -502,5 +503,145 @@ describe('Client AI Router, Non-JSON Gateway Errors & Static Host Fallback', () 
     expect(res.ok).toBe(false);
     expect(res.error).toContain('CORS');
     expect(res.error).toContain('NVIDIA NIM');
+  });
+
+  it('discovers Gemini/Groq models via direct fallback on static hosts and retries OpenAI max_completion_tokens', async () => {
+    let oaiTries = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input.toString();
+        if (url.includes('/api/ai/')) {
+          return new Response('<html>404</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+        }
+        if (url.startsWith('https://generativelanguage.googleapis.com/v1beta/models')) {
+          return new Response(
+            JSON.stringify({
+              models: [
+                { name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', supportedGenerationMethods: ['generateContent'] },
+                { name: 'models/embedding-001', supportedGenerationMethods: ['embedContent'] },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url === 'https://api.groq.com/openai/v1/models') {
+          const auth = new Headers(init?.headers).get('Authorization');
+          if (auth === 'Bearer gsk_p') {
+            return new Response(JSON.stringify({ error: { message: 'rate limit' } }), { status: 429 });
+          }
+          return new Response(
+            JSON.stringify({ data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'whisper-large-v3' }] }),
+            { status: 200 }
+          );
+        }
+        if (url === 'https://api.openai.com/v1/chat/completions') {
+          oaiTries += 1;
+          const body = init?.body ? JSON.parse(String(init.body)) : {};
+          if (oaiTries === 1) {
+            return new Response(
+              JSON.stringify({
+                error: { message: "Use 'max_completion_tokens' instead and default temperature" },
+              }),
+              { status: 400 }
+            );
+          }
+          expect(body.max_completion_tokens).toBe(512);
+          expect(body.temperature).toBeUndefined();
+          return new Response(JSON.stringify({ choices: [{ message: { content: 'OAI OK' } }] }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      })
+    );
+
+    const gemDisc = await discoverAiModelsWithFallback({
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'GEMINI', apiKey: 'gm-1', model: '', baseUrl: '' },
+      },
+    });
+    expect(gemDisc.ok).toBe(true);
+    expect(gemDisc.source).toBe('direct');
+    expect(gemDisc.models).toEqual([{ id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }]);
+
+    const groqDisc = await discoverAiModelsWithFallback({
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'GROQ', apiKey: 'gsk_p', backupApiKey: 'gsk_b', model: '', baseUrl: '' },
+      },
+    });
+    expect(groqDisc.ok).toBe(true);
+    expect(groqDisc.usedBackupKey).toBe(true);
+    expect(groqDisc.models.map((m) => m.id)).toEqual(['llama-3.3-70b-versatile']);
+
+    const oaiChat = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'OPENAI', apiKey: 'sk-1', model: 'o3-mini', baseUrl: '' },
+      },
+      directFallback: {
+        params: { prompt: 'OK', temperature: 0, maxTokens: 512 },
+        buildResponseData: (t) => ({ reply: t }),
+      },
+    });
+    expect(oaiChat.ok).toBe(true);
+    expect(oaiChat.data?.reply).toBe('OAI OK');
+  });
+
+  it('retries NVIDIA NIM HTTP 400 temperature/system-role rejections via direct OpenAI-compatible router', async () => {
+    let nvAttempts = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input.toString();
+        if (url.includes('/api/ai/')) {
+          return new Response('<html>404</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+        }
+        if (url === 'https://proxy.example.com/v1/chat/completions') {
+          nvAttempts += 1;
+          const body = init?.body ? JSON.parse(String(init.body)) : {};
+          if (nvAttempts === 1) {
+            return new Response(
+              JSON.stringify({
+                error: { message: 'Unsupported temperature parameter and system role rejected' },
+              }),
+              { status: 400 }
+            );
+          }
+          expect(body.temperature).toBeUndefined();
+          expect(body.messages.every((m: any) => m.role !== 'system')).toBe(true);
+          return new Response(JSON.stringify({ choices: [{ message: { content: 'NV OK' } }] }), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      })
+    );
+
+    const nvRes = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: {
+          provider: 'NVIDIA',
+          apiKey: 'nvapi-test-key',
+          model: 'meta/llama-3.3-70b-instruct',
+          baseUrl: 'https://proxy.example.com/v1',
+        },
+      },
+      directFallback: {
+        params: {
+          prompt: 'Verify setup',
+          systemInstruction: 'Be concise.',
+          temperature: 0.2,
+          maxTokens: 512,
+        },
+        buildResponseData: (t) => ({ reply: t }),
+      },
+    });
+    expect(nvRes.ok).toBe(true);
+    expect(nvRes.data?.reply).toBe('NV OK');
+    expect(nvAttempts).toBe(2);
   });
 });

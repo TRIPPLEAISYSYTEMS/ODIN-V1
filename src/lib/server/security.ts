@@ -174,6 +174,19 @@ export const ChatInputSchema = z.object({
   }).optional(),
 });
 
+export const AiModelsInputSchema = z.object({
+  provider: z.string().trim().max(40).optional(),
+  apiKey: z.string().trim().max(512).optional(),
+  backupApiKey: z.string().trim().max(512).optional(),
+  baseUrl: z.string().trim().max(512).optional(),
+  aiConfig: z.object({
+    provider: z.string().optional(),
+    apiKey: z.string().optional(),
+    backupApiKey: z.string().optional(),
+    baseUrl: z.string().optional(),
+  }).optional(),
+}).optional().default({});
+
 export const BacktestAiInputSchema = z.object({
   strategyPrompt: z.string().min(1, 'Strategy prompt is required'),
   markets: z.union([z.array(z.string()), z.string()]).optional(),

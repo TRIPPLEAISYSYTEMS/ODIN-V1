@@ -112,6 +112,19 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
         if (url === '/api/secrets/marketdata/test') {
           return new Response(JSON.stringify({ ok: true, status: 'PASSED', message: 'Received 5 candle(s) from TwelveData.' }), { status: 200 });
         }
+        if (url === '/api/ai/models') {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              provider: 'NVIDIA',
+              models: [
+                { id: 'nvidia/llama-3.1-nemotron-70b-instruct', label: 'Llama 3.1 Nemotron 70B' },
+                { id: 'qwen/qwen2.5-72b-instruct', label: 'Qwen 2.5 72B' },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
         return new Response(JSON.stringify({ configured: false, events: [] }), { status: 200 });
       })
     );
@@ -153,6 +166,14 @@ describe('Dedicated LoginPageView & IntegrationsSection Routing/Draft Tests', ()
       baseUrl: '',
       apiKey: 'nv-unsaved-draft-key',
     });
+
+    // Click Detect Models and pick a discovered model from dropdown
+    fireEvent.click(screen.getByRole('button', { name: /Detect Models/i }));
+    const modelDropdown = (await screen.findByLabelText(/Available models on your API key/i)) as HTMLSelectElement;
+    fireEvent.change(modelDropdown, { target: { value: 'nvidia/llama-3.1-nemotron-70b-instruct' } });
+    expect((screen.getByLabelText(/Model ID/i) as HTMLInputElement).value).toBe(
+      'nvidia/llama-3.1-nemotron-70b-instruct'
+    );
 
     // Select TwelveData, enter unsaved API key, and click Test Market Feed
     fireEvent.change(screen.getByLabelText(/Market Data Provider/i), {

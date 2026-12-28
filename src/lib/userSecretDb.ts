@@ -310,13 +310,16 @@ export async function syncUserSecretsToCloudDb(
     const metadata = buildUserVaultKeyMetadata(secrets, settings);
     const updatedIso = new Date(metadata.updatedAt || Date.now()).toISOString();
 
-    const primaryRes = await client.from('user_client_vault').upsert({
-      user_id: userId,
-      version: 1,
-      encrypted_payload: envelope,
-      key_metadata: metadata,
-      updated_at: updatedIso,
-    });
+    const primaryRes = await client.from('user_client_vault').upsert(
+      {
+        user_id: userId,
+        version: 1,
+        encrypted_payload: envelope,
+        key_metadata: metadata,
+        updated_at: updatedIso,
+      },
+      { onConflict: 'user_id' }
+    );
 
     if (!primaryRes?.error) {
       return { ok: true };
@@ -346,11 +349,14 @@ export async function syncUserSecretsToCloudDb(
       encryptedVaultMeta: metadata,
     };
 
-    const fallbackRes = await client.from('user_settings').upsert({
-      user_id: userId,
-      preferences_meta: nextMeta,
-      updated_at: updatedIso,
-    });
+    const fallbackRes = await client.from('user_settings').upsert(
+      {
+        user_id: userId,
+        preferences_meta: nextMeta,
+        updated_at: updatedIso,
+      },
+      { onConflict: 'user_id' }
+    );
 
     if (fallbackRes?.error) {
       return {
@@ -449,11 +455,14 @@ export async function deleteUserSecretsFromCloudDb(client: any, userId: string):
     const meta = existingRowRes?.data?.preferences_meta;
     if (meta && typeof meta === 'object' && ('encryptedVault' in meta || 'encryptedVaultMeta' in meta)) {
       const { encryptedVault: _v, encryptedVaultMeta: _m, ...restMeta } = meta;
-      await client.from('user_settings').upsert({
-        user_id: userId,
-        preferences_meta: restMeta,
-        updated_at: new Date().toISOString(),
-      });
+      await client.from('user_settings').upsert(
+        {
+          user_id: userId,
+          preferences_meta: restMeta,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
     }
   } catch {}
 }

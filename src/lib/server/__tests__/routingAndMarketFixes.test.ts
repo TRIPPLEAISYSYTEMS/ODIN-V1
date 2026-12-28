@@ -574,5 +574,269 @@ describe('TwelveData API Key, NVIDIA NIM Routing, Vault Draft Testing & IPv4 Pin
       }
     );
   });
+
+  it('discovers available models via POST /api/ai/models, retries OpenAI max_completion_tokens, and returns detectedModels when ai test fails on invalid model', async () => {
+    const fakeSupabase = makeFakeSupabase({ 'tok-models': { id: 'user-models' } });
+    const store = new InMemorySecretStore();
+    let openAiAttempts = 0;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      const headers = new Headers(init?.headers);
+
+      if (url.startsWith('https://generativelanguage.googleapis.com/v1beta/models')) {
+        expect(headers.get('x-goog-api-key')).toBe('gm-live-key');
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: 'models/gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/text-embedding-004', displayName: 'Embedding', supportedGenerationMethods: ['embedContent'] },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === 'https://api.openai.com/v1/chat/completions') {
+        openAiAttempts += 1;
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (openAiAttempts === 1) {
+          expect(body.max_tokens).toBe(1024);
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead. Unsupported value: 'temperature' does not support 0 with this model.",
+              },
+            }),
+            { status: 400 }
+          );
+        }
+        expect(body.max_completion_tokens).toBe(1024);
+        expect(body.temperature).toBeUndefined();
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: 'OK' } }] }),
+          { status: 200 }
+        );
+      }
+
+      if (url === 'https://api.groq.com/openai/v1/chat/completions') {
+        return new Response(
+          JSON.stringify({ error: { message: 'The model `old-llama` does not exist' } }),
+          { status: 404 }
+        );
+      }
+
+      if (url === 'https://api.groq.com/openai/v1/models') {
+        const auth = headers.get('Authorization');
+        if (auth === 'Bearer gsk-rate-limited') {
+          return new Response(JSON.stringify({ error: { message: 'Rate limit exceeded' } }), { status: 429 });
+        }
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'llama-3.3-70b-versatile' },
+              { id: 'whisper-large-v3' },
+              { id: 'mixtral-8x7b-32768' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      return new Response('unexpected', { status: 404 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        vaultMasterKey: KEY_V1,
+        secretStore: store,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['93.184.216.34'],
+      },
+      async (baseUrl) => {
+        // 1. Gemini /api/ai/models discovery
+        const gemRes = await fetch(`${baseUrl}/api/ai/models`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-models',
+          },
+          body: JSON.stringify({ provider: 'GEMINI', apiKey: 'gm-live-key' }),
+        });
+        expect(gemRes.status).toBe(200);
+        const gemJson: any = await gemRes.json();
+        expect(gemJson.models).toEqual([{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }]);
+
+        // 2. Groq /api/ai/models discovery with 429 backup failover + whisper filtering
+        const groqRes = await fetch(`${baseUrl}/api/ai/models`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-models',
+          },
+          body: JSON.stringify({
+            provider: 'GROQ',
+            apiKey: 'gsk-rate-limited',
+            backupApiKey: 'gsk-good-backup',
+          }),
+        });
+        expect(groqRes.status).toBe(200);
+        const groqJson: any = await groqRes.json();
+        expect(groqJson.usedBackupKey).toBe(true);
+        expect(groqJson.models.map((m: any) => m.id)).toEqual([
+          'llama-3.3-70b-versatile',
+          'mixtral-8x7b-32768',
+        ]);
+
+        // 3. OpenAI reasoning model auto-retry with max_completion_tokens + omitted temperature
+        const oaiRes = await fetch(`${baseUrl}/api/secrets/ai/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-models',
+          },
+          body: JSON.stringify({
+            provider: 'OPENAI',
+            apiKey: 'sk-oai-key',
+            model: 'o3-mini',
+            baseUrl: '',
+          }),
+        });
+        expect(oaiRes.status).toBe(200);
+        expect(openAiAttempts).toBe(2);
+
+        // 4. Failed model test attaches detectedModels on that key
+        const badModelRes = await fetch(`${baseUrl}/api/secrets/ai/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-models',
+          },
+          body: JSON.stringify({
+            provider: 'GROQ',
+            apiKey: 'gsk-good-backup',
+            model: 'old-llama',
+            baseUrl: '',
+          }),
+        });
+        expect(badModelRes.status).toBe(404);
+        const badJson: any = await badModelRes.json();
+        expect(badJson.ok).toBe(false);
+        expect(badJson.message).toContain('2 model(s) detected');
+        expect(badJson.detectedModels).toHaveLength(2);
+      }
+    );
+  });
+
+  it('resolves multi-provider Cloud Vault credentials per requested provider and retries NVIDIA parameter incompatibility on HTTP 400', async () => {
+    const fakeSupabase = makeFakeSupabase({
+      'tok-multi': { id: 'user-multi', email: 'multi@odin.local' },
+    });
+    const store = new InMemorySecretStore();
+    let nvidiaAttempts = 0;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      const auth = new Headers(init?.headers).get('Authorization');
+
+      if (url === 'https://integrate.api.nvidia.com/v1/models') {
+        expect(auth).toBe('Bearer nv-saved-primary');
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'meta/llama-3.3-70b-instruct' },
+              { id: 'qwen/qwen2.5-72b-instruct' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === 'https://integrate.api.nvidia.com/v1/chat/completions') {
+        expect(auth).toBe('Bearer nv-saved-primary');
+        nvidiaAttempts += 1;
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (nvidiaAttempts === 1) {
+          return new Response(
+            JSON.stringify({
+              error: { message: 'Unsupported parameter: temperature=0 not allowed; system role rejected' },
+            }),
+            { status: 400 }
+          );
+        }
+        expect(body.temperature).toBeUndefined();
+        expect(body.messages.every((m: any) => m.role !== 'system')).toBe(true);
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: 'OK' } }] }),
+          { status: 200 }
+        );
+      }
+
+      return new Response('unexpected', { status: 404 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        vaultMasterKey: KEY_V1,
+        secretStore: store,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['93.184.216.34'],
+      },
+      async (baseUrl) => {
+        // Save NVIDIA key & model first, then save CUSTOM with localhost/other baseUrl as active provider
+        const saveNv = await fetch(`${baseUrl}/api/secrets/ai`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-multi' },
+          body: JSON.stringify({
+            provider: 'NVIDIA',
+            apiKey: 'nv-saved-primary',
+            backupApiKey: 'nv-saved-backup',
+            model: 'meta/llama-3.3-70b-instruct',
+            baseUrl: '',
+          }),
+        });
+        expect(saveNv.status).toBe(200);
+
+        const saveGroq = await fetch(`${baseUrl}/api/secrets/ai`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-multi' },
+          body: JSON.stringify({
+            provider: 'GROQ',
+            apiKey: 'gsk-other-key',
+            model: 'llama-3.3-70b-versatile',
+            baseUrl: 'https://api.groq.com/openai/v1',
+          }),
+        });
+        expect(saveGroq.status).toBe(200);
+
+        // Model discovery targeting NVIDIA using saved vault key (must not use GROQ's baseUrl!)
+        const modelsRes = await fetch(`${baseUrl}/api/ai/models`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok-multi' },
+          body: JSON.stringify({ provider: 'NVIDIA' }),
+        });
+        expect(modelsRes.status).toBe(200);
+        const modelsJson: any = await modelsRes.json();
+        expect(modelsJson.models.map((m: any) => m.id)).toContain('meta/llama-3.3-70b-instruct');
+
+        // Chat routed to NVIDIA even though GROQ was last saved primary provider
+        const chatRes = await fetch(`${baseUrl}/api/ai/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-multi',
+            'x-ai-provider': 'NVIDIA',
+          },
+          body: JSON.stringify({ userMessage: 'Confirm status' }),
+        });
+        expect(chatRes.status).toBe(200);
+        const chatJson: any = await chatRes.json();
+        expect(chatJson.reply).toBe('OK');
+        expect(nvidiaAttempts).toBe(2);
+      }
+    );
+  });
 });
 

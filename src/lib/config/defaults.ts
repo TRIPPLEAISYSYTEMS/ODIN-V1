@@ -42,8 +42,8 @@ export const PROVIDER_BASE_URL_DEFAULTS: Record<string, string> = {
 
 export const DEFAULT_AI_MODELS: Record<AiProviderId, string> = {
   GEMINI: 'gemini-4-hydrogen',
-  OPENAI: 'gpt-6.2-sol',
-  ANTHROPIC: 'claude-sonnet-5-5',
+  OPENAI: 'gpt-4o-mini',
+  ANTHROPIC: 'claude-sonnet-4-5',
   DEEPSEEK: 'deepseek-chat',
   GROQ: 'llama-3.3-70b-versatile',
   NVIDIA: 'meta/llama-3.3-70b-instruct',
@@ -62,16 +62,16 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
   {
     id: 'OPENAI',
     name: 'OpenAI',
-    desc: 'Direct OpenAI Chat Completions (GPT-6.2 Sol & Astra)',
+    desc: 'Direct OpenAI Chat Completions (GPT-4.1, GPT-4o & o-series)',
     defaultModel: DEFAULT_AI_MODELS.OPENAI,
-    recommendedModels: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+    recommendedModels: ['gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'o4-mini', 'o3-mini'],
   },
   {
     id: 'ANTHROPIC',
     name: 'Anthropic Claude',
-    desc: 'Claude Sonnet 5.5, Opus 5.5 & Haiku 5.5',
+    desc: 'Claude Sonnet 4.5, 3.5 Sonnet & Haiku',
     defaultModel: DEFAULT_AI_MODELS.ANTHROPIC,
-    recommendedModels: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
+    recommendedModels: ['claude-sonnet-4-5', 'claude-3-5-sonnet-latest', 'claude-3-5-haiku-latest'],
   },
   {
     id: 'DEEPSEEK',
@@ -99,7 +99,7 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
     defaultModel: DEFAULT_AI_MODELS.NVIDIA,
     recommendedModels: [
       'meta/llama-3.3-70b-instruct',
-      'nvidia/nemotron-3.5-decision-8b',
+      'meta/llama-3.1-70b-instruct',
       'deepseek-ai/deepseek-r1',
       'qwen/qwen2.5-72b-instruct',
       'nvidia/llama-3.1-nemotron-70b-instruct',
@@ -113,7 +113,8 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
     recommendedModels: [
       'deepseek/deepseek-chat',
       'deepseek/deepseek-r1',
-      'anthropic/claude-sonnet-5-5',
+      'anthropic/claude-sonnet-4-5',
+      'openai/gpt-4o',
     ],
   },
   {

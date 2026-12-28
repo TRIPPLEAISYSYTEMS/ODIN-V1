@@ -42,6 +42,21 @@ export interface AiRouterResponse<T = any> {
   usedBackupKey?: boolean;
 }
 
+export interface DiscoveredAiModel {
+  id: string;
+  label: string;
+}
+
+export interface DiscoverModelsResponse {
+  ok: boolean;
+  status: number;
+  provider: string;
+  models: DiscoveredAiModel[];
+  error?: string;
+  source: 'backend' | 'direct';
+  usedBackupKey?: boolean;
+}
+
 export function resolveClientAiCredentials(settings?: UserSettings): ResolvedClientAiCredentials {
   const aiCfg = settings?.aiConfig;
   const localSecrets = getLocalSecrets();
@@ -78,7 +93,7 @@ export function resolveClientAiCredentials(settings?: UserSettings): ResolvedCli
   return { provider, apiKey, backupApiKey, model, baseUrl };
 }
 
-function normalizeOpenAiEndpoint(provider: string, rawBaseUrl: string): string {
+function normalizeOpenAiBaseUrlClient(provider: string, rawBaseUrl: string): string {
   const defaultBaseUrl = PROVIDER_BASE_URL_DEFAULTS[provider] || '';
   let normalizedBaseUrl = (rawBaseUrl || defaultBaseUrl).trim().replace(/\/+$/, '');
   if (!normalizedBaseUrl) return '';
@@ -97,7 +112,12 @@ function normalizeOpenAiEndpoint(provider: string, rawBaseUrl: string): string {
       normalizedBaseUrl = `${parsedBase.origin}/v1`;
     }
   } catch {}
+  return normalizedBaseUrl;
+}
 
+function normalizeOpenAiEndpoint(provider: string, rawBaseUrl: string): string {
+  const normalizedBaseUrl = normalizeOpenAiBaseUrlClient(provider, rawBaseUrl);
+  if (!normalizedBaseUrl) return '';
   return normalizedBaseUrl.endsWith('/chat/completions')
     ? normalizedBaseUrl
     : `${normalizedBaseUrl}/chat/completions`;
@@ -286,22 +306,76 @@ async function executeDirectAiSingleKey(
     headers.Authorization = `Bearer ${keyToUse}`;
   }
 
-  const res = await fetch(endpointUrl, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
+  const sendCompat = async (
+    useMaxCompletionTokens: boolean,
+    omitTemp: boolean,
+    mergeSystemIntoUser: boolean = false,
+    overrideMaxTokens?: number
+  ) => {
+    const effectiveMessages = mergeSystemIntoUser
+      ? (() => {
+          const sysParts = messages.filter((m) => m.role === 'system').map((m) => String(m.content || ''));
+          const nonSys = messages.filter((m) => m.role !== 'system').map((m) => ({ ...m }));
+          if (sysParts.length > 0 && nonSys.length > 0) {
+            const prefix = `${sysParts.join('\n\n')}\n\n`;
+            if (typeof nonSys[0].content === 'string') {
+              nonSys[0].content = `${prefix}${nonSys[0].content}`;
+            } else if (Array.isArray(nonSys[0].content)) {
+              nonSys[0].content = [{ type: 'text', text: prefix }, ...nonSys[0].content];
+            }
+          }
+          return nonSys;
+        })()
+      : messages;
+
+    const tokenBudget = overrideMaxTokens ?? params.maxTokens ?? 4096;
+    const payload: Record<string, any> = {
       model,
-      messages,
-      ...(typeof params.temperature === 'number' ? { temperature: params.temperature } : {}),
-      max_tokens: params.maxTokens ?? 4096,
+      messages: effectiveMessages,
       stream: false,
-    }),
-  });
-  const raw = await res.text().catch(() => '');
-  let data: any = null;
-  try {
-    data = raw ? JSON.parse(raw) : null;
-  } catch {}
+    };
+    if (!omitTemp && typeof params.temperature === 'number') {
+      payload.temperature = params.temperature;
+    }
+    if (useMaxCompletionTokens) {
+      payload.max_completion_tokens = tokenBudget;
+    } else {
+      payload.max_tokens = tokenBudget;
+    }
+    const resp = await fetch(endpointUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const rawText = await resp.text().catch(() => '');
+    let parsed: any = null;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {}
+    return { res: resp, raw: rawText, data: parsed };
+  };
+
+  let { res, raw, data } = await sendCompat(false, false, false);
+
+  if (!res.ok && (res.status === 400 || res.status === 422)) {
+    const errText = String(
+      (typeof data?.error === 'string' ? data.error : data?.error?.message) || data?.message || raw
+    );
+    const needsCompletionTokens = /max_completion_tokens|max_tokens.*unsupported/i.test(errText);
+    const needsTokenCap = /max_tokens|max_completion_tokens|context_length|token limit|too large/i.test(errText);
+    const needsDefaultTemp = /temperature/i.test(errText);
+    const needsMergeSystem = /system role|developer instruction|role\s*[:=]\s*system/i.test(errText);
+    if (needsCompletionTokens || needsDefaultTemp || needsMergeSystem || needsTokenCap) {
+      const cappedTokens = needsTokenCap && !needsCompletionTokens ? Math.min(params.maxTokens ?? 1024, 1024) : undefined;
+      ({ res, raw, data } = await sendCompat(
+        needsCompletionTokens,
+        needsDefaultTemp,
+        needsMergeSystem,
+        cappedTokens
+      ));
+    }
+  }
+
   if (!res.ok || data?.error) {
     const errObj = data?.error;
     const msg =
@@ -488,6 +562,297 @@ export async function postAiEndpointWithFallback<T = any>(options: {
     ok: false,
     status: 404,
     error: `ODIN AI endpoint ${endpoint} is unavailable on this static host. Run the ODIN Express server to use server-side AI proxies.`,
+    source: 'backend',
+  };
+}
+
+function filterAndDedupeClientModels(
+  rawItems: Array<{ id: string; label?: string }>
+): DiscoveredAiModel[] {
+  const seen = new Set<string>();
+  const cleaned: DiscoveredAiModel[] = [];
+  for (const item of rawItems) {
+    const id = String(item?.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    cleaned.push({ id, label: String(item?.label || id).trim() || id });
+  }
+  const chatLikely = cleaned.filter(
+    (m) =>
+      !/\b(whisper|tts|dall-e|embedding|moderation|realtime|transcribe|sora|audio|aqa)\b/i.test(
+        m.id
+      )
+  );
+  return (chatLikely.length > 0 ? chatLikely : cleaned).slice(0, 120);
+}
+
+async function discoverDirectAiModelsSingleKey(
+  creds: ResolvedClientAiCredentials,
+  keyToUse: string
+): Promise<{ ok: boolean; status: number; models: DiscoveredAiModel[]; error?: string }> {
+  const { provider, baseUrl } = creds;
+
+  if (!keyToUse && provider !== 'CUSTOM') {
+    return {
+      ok: false,
+      status: 401,
+      models: [],
+      error: `API key required to detect models for ${provider}.`,
+    };
+  }
+
+  if (provider === 'GEMINI') {
+    const geminiBase = (baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+    const res = await fetch(`${geminiBase}/models?pageSize=100`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'x-goog-api-key': keyToUse,
+      },
+    });
+    const raw = await res.text().catch(() => '');
+    let data: any = null;
+    try {
+      data = raw ? JSON.parse(raw) : null;
+    } catch {}
+    if (!res.ok || data?.error) {
+      const msg = data?.error?.message || raw.slice(0, 200) || `HTTP ${res.status}`;
+      return { ok: false, status: data?.error?.code || res.status || 502, models: [], error: `Gemini API Error: ${msg}` };
+    }
+    const rawModels = Array.isArray(data?.models) ? data.models : [];
+    const usable = rawModels.filter(
+      (m: any) =>
+        !Array.isArray(m?.supportedGenerationMethods) ||
+        m.supportedGenerationMethods.includes('generateContent')
+    );
+    return {
+      ok: true,
+      status: 200,
+      models: filterAndDedupeClientModels(
+        usable.map((m: any) => {
+          const cleanId = String(m?.name || '').replace(/^models\//, '').trim();
+          return { id: cleanId, label: m?.displayName || cleanId };
+        })
+      ),
+    };
+  }
+
+  if (provider === 'ANTHROPIC') {
+    let modelsUrl = 'https://api.anthropic.com/v1/models';
+    if (baseUrl) {
+      const trimmed = baseUrl.replace(/\/+$/, '');
+      try {
+        const parsed = new URL(trimmed);
+        const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/messages$/, '');
+        modelsUrl =
+          cleanPath === '' || cleanPath === '/v1'
+            ? `${parsed.origin}/v1/models`
+            : `${parsed.origin}${cleanPath}/models`;
+      } catch {}
+    }
+    const res = await fetch(modelsUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'x-api-key': keyToUse,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+    });
+    const raw = await res.text().catch(() => '');
+    let data: any = null;
+    try {
+      data = raw ? JSON.parse(raw) : null;
+    } catch {}
+    if (!res.ok || data?.error) {
+      const msg = data?.error?.message || raw.slice(0, 200) || `HTTP ${res.status}`;
+      return { ok: false, status: res.status || 502, models: [], error: `Anthropic API Error (${res.status}): ${msg}` };
+    }
+    const rows = Array.isArray(data?.data) ? data.data : [];
+    return {
+      ok: true,
+      status: 200,
+      models: filterAndDedupeClientModels(
+        rows.map((m: any) => ({ id: String(m?.id || ''), label: m?.display_name || m?.id }))
+      ),
+    };
+  }
+
+  const normalizedBaseUrl = normalizeOpenAiBaseUrlClient(provider, baseUrl);
+  if (!normalizedBaseUrl) {
+    return {
+      ok: false,
+      status: 400,
+      models: [],
+      error: `Custom Base URL is required for ${provider}.`,
+    };
+  }
+  const baseWithoutChat = normalizedBaseUrl.replace(/\/chat\/completions$/, '');
+  const modelsUrl = baseWithoutChat.endsWith('/models')
+    ? baseWithoutChat
+    : `${baseWithoutChat}/models`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (keyToUse) headers.Authorization = `Bearer ${keyToUse}`;
+  const res = await fetch(modelsUrl, { method: 'GET', headers });
+  const raw = await res.text().catch(() => '');
+  let data: any = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {}
+  if (!res.ok || data?.error) {
+    const errObj = data?.error;
+    const msg =
+      (typeof errObj === 'string' ? errObj : errObj?.message) ||
+      data?.message ||
+      raw.slice(0, 200) ||
+      `HTTP ${res.status}`;
+    const errStatus = !res.ok ? res.status : Number(errObj?.code) || 502;
+    return { ok: false, status: errStatus, models: [], error: `${provider} API Error (${errStatus}): ${msg}` };
+  }
+  const rows = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+  return {
+    ok: true,
+    status: 200,
+    models: filterAndDedupeClientModels(
+      rows.map((m: any) => ({
+        id: String(m?.id || m?.name || ''),
+        label: String(m?.name || m?.id || ''),
+      }))
+    ),
+  };
+}
+
+export async function discoverAiModelsWithFallback(options: {
+  settings?: UserSettings;
+  extraHeaders?: Record<string, string>;
+}): Promise<DiscoverModelsResponse> {
+  const creds = resolveClientAiCredentials(options.settings);
+  const aiHeaders = await getAiHeadersAsync(options.settings);
+  const headers: Record<string, string> = {
+    ...aiHeaders,
+    ...(options.extraHeaders || {}),
+  };
+
+  let backendMissing = false;
+  try {
+    const res = await fetch(resolveBackendApiUrl('/api/ai/models'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        provider: creds.provider,
+        ...(creds.apiKey ? { apiKey: creds.apiKey } : {}),
+        ...(creds.backupApiKey ? { backupApiKey: creds.backupApiKey } : {}),
+        ...(creds.baseUrl !== undefined ? { baseUrl: creds.baseUrl } : {}),
+      }),
+    });
+    const didFailover = notifyFailoverFromResponse(
+      res,
+      'AI',
+      creds.provider || 'AI',
+      '/api/ai/models'
+    );
+    const rawText = await res.text().catch(() => '');
+    let data: any = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {}
+
+    if (res.ok && data && Array.isArray(data.models)) {
+      return {
+        ok: true,
+        status: res.status,
+        provider: creds.provider,
+        models: data.models,
+        source: 'backend',
+        ...(didFailover || data.usedBackupKey ? { usedBackupKey: true } : {}),
+      };
+    }
+
+    if (!isMissingBackendResponse(res, data)) {
+      return {
+        ok: false,
+        status: res.status,
+        provider: creds.provider,
+        models: [],
+        error: data?.error || `Model discovery returned HTTP ${res.status}.`,
+        source: 'backend',
+        ...(didFailover ? { usedBackupKey: true } : {}),
+      };
+    }
+    backendMissing = true;
+  } catch (err: any) {
+    backendMissing = true;
+  }
+
+  if (backendMissing) {
+    const primaryKey = creds.apiKey;
+    const backupKey = creds.backupApiKey;
+    const activeKey = primaryKey || backupKey;
+    try {
+      const directRes = await discoverDirectAiModelsSingleKey(creds, activeKey);
+      if (directRes.ok) {
+        return {
+          ok: true,
+          status: directRes.status,
+          provider: creds.provider,
+          models: directRes.models,
+          source: 'direct',
+          ...(!primaryKey && backupKey ? { usedBackupKey: true } : {}),
+        };
+      }
+      if (primaryKey && backupKey && isRateLimitOrQuotaError(directRes.status, directRes.error)) {
+        emitKeyFailoverEvent({
+          kind: 'AI',
+          provider: creds.provider,
+          reason: directRes.error || 'Rate limit reached',
+          endpoint: '/api/ai/models',
+          timestamp: Date.now(),
+        });
+        const backupRes = await discoverDirectAiModelsSingleKey(creds, backupKey);
+        return {
+          ok: backupRes.ok,
+          status: backupRes.status,
+          provider: creds.provider,
+          models: backupRes.models,
+          error: backupRes.error,
+          source: 'direct',
+          usedBackupKey: true,
+        };
+      }
+      return {
+        ok: false,
+        status: directRes.status,
+        provider: creds.provider,
+        models: [],
+        error: directRes.error,
+        source: 'direct',
+      };
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const isCorsOrNetwork =
+        err?.name === 'TypeError' || /failed to fetch|networkerror|cors|load failed/i.test(msg);
+      return {
+        ok: false,
+        status: 0,
+        provider: creds.provider,
+        models: [],
+        error:
+          isCorsOrNetwork && creds.provider === 'NVIDIA' && !creds.baseUrl
+            ? 'NVIDIA NIM blocks direct browser CORS requests on static hosts. Run ODIN with the Express server or add a CORS proxy Base URL to auto-detect models.'
+            : isCorsOrNetwork
+              ? `${creds.provider} /models request blocked or unreachable (${msg || 'CORS / network error'}).`
+              : msg || 'Model discovery failed.',
+        source: 'direct',
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: 404,
+    provider: creds.provider,
+    models: [],
+    error: 'Unable to detect AI models.',
     source: 'backend',
   };
 }

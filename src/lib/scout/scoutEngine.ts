@@ -637,6 +637,22 @@ export function detectMajorSwingHighLow(
     }
   }
 
+  const tailBars = window.slice(-4);
+  if (bestHighBar) {
+    for (const c of tailBars) {
+      if (c.high > bestHighBar.price) {
+        bestHighBar = { price: c.high, timestamp: c.timestamp };
+      }
+    }
+  }
+  if (bestLowBar) {
+    for (const c of tailBars) {
+      if (c.low < bestLowBar.price) {
+        bestLowBar = { price: c.low, timestamp: c.timestamp };
+      }
+    }
+  }
+
   if (!bestHighBar) {
     let hi = window[0];
     for (const c of window) {
