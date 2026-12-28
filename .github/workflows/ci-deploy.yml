@@ -22,12 +22,8 @@ concurrency:
 
 jobs:
   bump_version:
-    name: Auto-Bump Version on Push
-    if: >-
-      (github.event_name == 'push' &&
-       !contains(github.event.head_commit.message, '[skip ci]') &&
-       !startsWith(github.event.head_commit.message, 'chore(release): bump version')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.bump_version == true)
+    name: Manual Version Bump (Optional)
+    if: github.event_name == 'workflow_dispatch' && inputs.bump_version == true
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.bump.outputs.version }}
@@ -47,14 +43,7 @@ jobs:
 
       - name: Bump semver in package.json and package-lock.json
         id: bump
-        env:
-          HEAD_COMMIT_MSG: ${{ github.event.head_commit.message }}
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            node scripts/bump-version.mjs --commit-msg "$HEAD_COMMIT_MSG"
-          else
-            node scripts/bump-version.mjs --mode patch
-          fi
+        run: node scripts/bump-version.mjs --mode patch
 
       - name: Commit and push version bump to GitHub
         run: |

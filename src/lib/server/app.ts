@@ -68,10 +68,26 @@ import {
   SessionPolicyTracker,
   resolveUserRole,
   validateUploadedDocument,
+  logOperationalWarning,
   MAX_SESSION_AGE_MS,
   IDLE_SESSION_TIMEOUT_MS,
   LOG_RETENTION_DAYS,
 } from './governance.js';
+
+function parseJwtIssuedAtMs(token: string): number | undefined {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return undefined;
+    const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+    const payload = JSON.parse(payloadJson);
+    if (typeof payload?.iat === 'number' && Number.isFinite(payload.iat) && payload.iat > 0) {
+      return payload.iat * 1000;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface CreateAppOptions {
   trustProxyHops?: number;
@@ -410,7 +426,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
         return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
       }
       const sessionKey = crypto.createHash('sha256').update(token).digest('hex');
+      const tokenIssuedAtMs = parseJwtIssuedAtMs(token);
       const sessionCheck = sessionTracker.evaluateAndTouch(sessionKey, user.id, {
+        tokenIssuedAtMs,
         nowMs: nowFn(),
       });
       if (!sessionCheck.allowed) {
@@ -421,6 +439,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
         return res.status(401).json({ error: message, code: sessionCheck.reason });
       }
       (req as any).user = user;
+      (req as any).sessionKey = sessionKey;
       (req as any).userRole = resolveUserRole(user, options.ownerAdminEmails);
       return next();
     } else {
@@ -1616,6 +1635,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
   });
 
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    const sessionKey = (req as any).sessionKey as string | undefined;
+    const revoked = sessionKey ? sessionTracker.clearSession(sessionKey) : false;
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, revoked });
+  });
+
   app.get('/api/admin/status', (req: Request, res: Response) => {
     if (!isCloudMode) {
       return res.status(403).json({ error: 'Forbidden: Admin status requires cloud authentication.' });
@@ -1687,11 +1713,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
           const { error: tblErr } = await supabaseAdmin.from(tbl).delete().eq('user_id', userId);
           if (!tblErr) {
             deletedTables.push(tbl);
+          } else {
+            logOperationalWarning(`account-delete:${tbl}`, tblErr.message || tblErr);
           }
         }
         const { error: profErr } = await supabaseAdmin.from('profiles').delete().eq('id', userId);
         if (!profErr) {
           deletedTables.push('profiles');
+        } else {
+          logOperationalWarning('account-delete:profiles', profErr.message || profErr);
         }
       }
 
@@ -3889,7 +3919,7 @@ Respond strictly as JSON matching the schema.`;
       token: issued.token,
       last4: issued.last4,
       issuedAt: issued.issuedAt,
-      feedPath: `/api/widget/feed?token=${issued.token}`,
+      feedPath: '/api/widget/feed',
     });
   });
 
@@ -3904,16 +3934,21 @@ Respond strictly as JSON matching the schema.`;
 
   app.get('/api/widget/feed', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (req.query.token !== undefined || req.query.access_token !== undefined) {
+      return res.status(401).json({
+        error: 'Unauthorized: Query-string tokens are forbidden. Send the token in Authorization: Bearer.',
+      });
+    }
     const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
-    const candidateToken = bearerToken || queryToken;
 
-    if (!candidateToken) {
-      return res.status(401).json({ error: 'Unauthorized: Widget feed token is required.' });
+    if (!bearerToken) {
+      return res.status(401).json({
+        error: 'Unauthorized: Widget feed token must be provided via Authorization: Bearer header.',
+      });
     }
 
-    const userId = widgetRegistry.resolveUserIdByToken(candidateToken);
+    const userId = widgetRegistry.resolveUserIdByToken(bearerToken);
     if (!userId) {
       return res.status(401).json({ error: 'Unauthorized: Invalid or revoked widget feed token.' });
     }

@@ -93,6 +93,10 @@ export class SessionPolicyTracker {
     return { allowed: true, record: updated };
   }
 
+  clearSession(sessionKey: string): boolean {
+    return this.sessions.delete(sessionKey);
+  }
+
   clearUser(userId: string): number {
     let removed = 0;
     for (const [key, rec] of this.sessions.entries()) {

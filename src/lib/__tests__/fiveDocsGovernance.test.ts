@@ -168,6 +168,15 @@ describe('Five-Document Governance & Security Enforcement', () => {
       });
       expect(expired.allowed).toBe(false);
       expect(expired.reason).toBe('max_age_exceeded');
+
+      // POST /api/auth/logout revokes only the signing-out session
+      const logoutRes = await fetch(`${srv.baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer sess-tok' },
+      });
+      expect(logoutRes.status).toBe(200);
+      const logoutBody = await logoutRes.json();
+      expect(logoutBody.ok).toBe(true);
     } finally {
       await srv.close();
     }

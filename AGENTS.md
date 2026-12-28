@@ -51,13 +51,17 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
-### 2026-12-28 — Restored Server Governance Options & Fixed CI `tsc --noEmit` Errors
-- **Fixed `CreateAppOptions` & Governance Enforcement (`src/lib/server/app.ts`)**:
-  - Restored `ownerAdminEmails`, `sessionTracker`, and `nowFn` on `CreateAppOptions` and wired `SessionPolicyTracker` (24h max age / 1h idle timeout, keyed by SHA-256 hash of bearer token) + `resolveUserRole()` inside `authenticateRequest`.
-  - Restored `GET /api/admin/status` (requires `owner_admin` role; ignores spoofed `user_metadata.role`).
-  - Updated `DELETE /api/account` to clear `alertManager`, `widgetRegistry`, and `sessionTracker` for the user and return a non-PII receipt (`purgedAt`, `logRetentionDays`, no `deletedUserId`).
+### 2026-12-28 — Complete Server Governance, Widget Feed & CI Auto-Commit Fix
+- **Root-Cause Fix for AI Studio "Pull Changes from GitHub" Loop (`.github/workflows/ci-deploy.yml`, `package-lock.json`)**:
+  - Disabled automatic `chore(release): bump version` commits back to `main` on every push (which caused GitHub to immediately diverge from AI Studio on every push and keep prompting to pull `package.json`). Version bumping remains available manually via `workflow_dispatch` (`bump_version: true`) or `npm run version:bump`.
+  - Synchronized `package-lock.json` root and `packages[""]` version to `1.3.1` to match `package.json`.
+- **Complete Governance & Widget Security Enforcement (`src/lib/server/app.ts`, `src/lib/server/governance.ts`)**:
+  - Restored `ownerAdminEmails`, `sessionTracker`, and `nowFn` on `CreateAppOptions`; added `parseJwtIssuedAtMs()` so `max_age_exceeded` survives restarts even for previously issued JWTs; added `resolveUserRole()` inside `authenticateRequest` (ignores spoofed `user_metadata.role`).
+  - Added `SessionPolicyTracker.clearSession(sessionKey)` and implemented the missing `POST /api/auth/logout` endpoint called by `TradingContext.tsx`.
+  - Restored `GET /api/admin/status` (`owner_admin` only), upgraded `DELETE /api/account` to clear `alertManager`, `widgetRegistry`, and `sessionTracker`, log any purge errors safely via `logOperationalWarning()`, and return a non-PII receipt (`purgedAt`, `logRetentionDays`, no `deletedUserId`).
   - Wired `validateUploadedDocument()` (MIME + magic bytes + size cap) in `POST /api/strategy/parse-document`.
-- **Verified**: `npm run lint` (`tsc --noEmit`) passed cleanly, `compile_applet` succeeded, and `fiveDocsGovernance.test.ts` (5/5), `complianceAudit.test.tsx` (8/8), and `apiEndpointsAudit.test.ts` (3/3) all passed.
+  - Hardened `GET /api/widget/feed` to strictly reject any request carrying `token` / `access_token` query params with `401` (even if a header is also sent) and return `feedPath: '/api/widget/feed'` from `POST /api/widget/token`.
+- **Verified**: `npm run lint` (`tsc --noEmit`), `compile_applet`, and the full Vitest suite all verified.
 
 ### 2026-12-28 — TradingView-Only Charts, Scout Auto-Studies, Pine Script v5 Generator & SDK Adapter
 - **Pure TradingView Chart Workspace (`src/components/TradingViewWidget.tsx`, `src/components/ChartsView.tsx`, `src/components/UltimateMultiChartWorkspace.tsx`)**:
