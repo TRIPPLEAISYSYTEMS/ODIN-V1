@@ -1,0 +1,397 @@
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+
+stderr | src/components/__tests__/LoginGlassShatter.test.tsx > LoginPageView cracked glass shatter on Google sign-in > triggers the shatter overlay when Continue with Google is clicked and restores if OAuth fails
+Failed to save app state to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveAppStateToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:506:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4046:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/components/__tests__/LoginGlassShatter.test.tsx > LoginPageView cracked glass shatter on Google sign-in > triggers the shatter overlay when Continue with Google is clicked and restores if OAuth fails
+Failed to read trades from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:195:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4058:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/components/__tests__/LoginGlassShatter.test.tsx > LoginPageView cracked glass shatter on Google sign-in > triggers the shatter overlay when Continue with Google is clicked and restores if OAuth fails
+Failed to read accounts from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at getAllAccountsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:246:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4071:35)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/components/__tests__/LoginGlassShatter.test.tsx > LoginPageView cracked glass shatter on Google sign-in > triggers the shatter overlay when Continue with Google is clicked and restores if OAuth fails
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:287:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4089:37)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+ ✓ src/components/__tests__/LoginGlassShatter.test.tsx (1 test) 1268ms
+   ✓ LoginPageView cracked glass shatter on Google sign-in (1)
+     ✓ triggers the shatter overlay when Continue with Google is clicked and restores if OAuth fails 1265ms
+ ✓ src/lib/backtest/__tests__/positionStats.test.ts (3 tests) 22ms
+ ✓ src/lib/instruments/__tests__/instruments.test.ts (4 tests) 10ms
+ ✓ src/lib/backtest/__tests__/fixtureSanity.test.ts (3 tests) 20ms
+ ✓ src/lib/__tests__/glassShatter.test.ts (3 tests) 27ms
+stderr | src/components/__tests__/KillZoneNairobiTime.test.tsx > Nairobi (EAT) Kill Zone Time Display > renders Nairobi time, session window, and rollover in KillZoneBar without UTC
+Failed to save app state to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveAppStateToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:506:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:738:12
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+    at recursivelyTraversePassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16851:13)
+Failed to save accounts to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveAccountsBatchToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:265:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4190:7
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+    at commitPassiveMountOnFiber (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16906:13)
+    at recursivelyTraversePassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:16851:13)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+Failed to save strategy to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveStrategyToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:297:22)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:33
+    at Array.forEach (<anonymous>)
+    at /home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4196:18
+    at Object.react_stack_bottom_frame (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:28656:20)
+    at runWithFiberInDEV (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:1048:13)
+    at commitHookEffectListMount (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13748:29)
+    at commitHookPassiveMountEffects (/home/runner/work/ODIN-V1/ODIN-V1/node_modules/react-dom/cjs/react-dom-client.development.js:13835:11)
+
+stderr | src/components/__tests__/KillZoneNairobiTime.test.tsx > Nairobi (EAT) Kill Zone Time Display > renders Nairobi time, session window, and rollover in KillZoneBar without UTC
+Failed to save app state to IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at saveAppStateToIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:506:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4046:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/components/__tests__/KillZoneNairobiTime.test.tsx > Nairobi (EAT) Kill Zone Time Display > renders Nairobi time, session window, and rollover in KillZoneBar without UTC
+Failed to read trades from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at getAllTradesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:195:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4058:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/components/__tests__/KillZoneNairobiTime.test.tsx > Nairobi (EAT) Kill Zone Time Display > renders Nairobi time, session window, and rollover in KillZoneBar without UTC
+Failed to read accounts from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at getAllAccountsFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:246:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4071:35)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+stderr | src/components/__tests__/KillZoneNairobiTime.test.tsx > Nairobi (EAT) Kill Zone Time Display > renders Nairobi time, session window, and rollover in KillZoneBar without UTC
+Failed to read strategies from IndexedDB: ReferenceError: indexedDB is not defined
+    at openDB (file:///home/runner/work/ODIN-V1/ODIN-V1/node_modules/idb/build/index.js:164:21)
+    at getDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:144:17)
+    at getAllStrategiesFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/lib/db.ts:287:22)
+    at hydrateFromIDB (/home/runner/work/ODIN-V1/ODIN-V1/src/context/TradingContext.tsx:4089:37)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+ ✓ src/components/__tests__/KillZoneNairobiTime.test.tsx (2 tests) 208ms
+ ✓ src/lib/backtest/__tests__/hash.test.ts (5 tests) 23ms
+ ✓ src/components/__tests__/TradingViewCalendarWidget.test.tsx (1 test) 275ms
+ ✓ src/components/__tests__/UltimateChartCanvas.test.tsx (1 test) 128ms
+
+ Test Files  73 passed (73)
+      Tests  458 passed (458)
+   Start at  10:09:43
+   Duration  63.68s (tests 52%, environment 23%, import 19%, transform 5%, worker 2%)
+
+    Isolate  73 workers spawned · ~673ms startup each (spawn + environment, per file)
+             at least ~15.70s faster with isolate: false — reuses workers across files instead of one per file
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   74.92 |    63.89 |   65.07 |   77.03 |                   
+ src               |   51.58 |    38.75 |   44.44 |   48.45 |                   
+  App.tsx          |   53.71 |    42.73 |   44.44 |   51.08 | ...18-228,278-464 
+  instrument.ts    |       0 |        0 |     100 |       0 | 4-10              
+ src/components    |   55.63 |    49.98 |   45.25 |   57.59 |                   
+  ...izerModal.tsx |   86.53 |       68 |      50 |   86.27 | ...65-194,220-242 
+  ...esTracker.tsx |   63.63 |    52.67 |      44 |   66.17 | ...64-347,429-459 
+  AddPairModal.tsx |    87.5 |      100 |      50 |   85.71 | 24                
+  ...ingStudio.tsx |       0 |      100 |       0 |       0 | 9-10              
+  ...radeCoach.tsx |   75.43 |    53.27 |   73.91 |   76.36 | ...31-446,462-483 
+  ...ookCenter.tsx |    63.6 |    49.52 |   44.11 |    65.3 | ...3-881,948-1044 
+  ...yticsView.tsx |   73.68 |    46.87 |   85.71 |   74.07 | 30-34,77,94       
+  ...stingView.tsx |   62.37 |    51.26 |   43.18 |   63.54 | ...1594,1746-1832 
+  ...FlowModal.tsx |   79.41 |    73.33 |      70 |   78.78 | ...,48-50,158,185 
+  ChartsView.tsx   |    87.5 |    92.85 |      60 |    87.5 | 46,80             
+  ...irmDialog.tsx |     100 |      100 |     100 |     100 |                   
+  ...entBanner.tsx |   52.94 |    77.77 |      25 |   52.94 | 28-29,60-199      
+  ...boardView.tsx |    58.9 |    57.28 |   38.23 |      60 | ...13,543-591,604 
+  ...mentModal.tsx |   47.61 |     30.3 |    7.69 |   48.78 | ...8,63-67,83-212 
+  ...rBoundary.tsx |     100 |    92.85 |     100 |     100 | 61                
+  ...erOverlay.tsx |   30.37 |    34.32 |   54.54 |   29.16 | 27-86,93-108,122  
+  ...ionCanvas.tsx |   84.65 |    61.53 |   84.61 |   86.03 | ...29-335,340-348 
+  Header.tsx       |    53.7 |    52.17 |    56.6 |   54.92 | ...02-635,648,699 
+  ...ckupModal.tsx |   47.36 |       50 |   14.28 |   47.36 | 32-36,52-167      
+  ...alogModal.tsx |   56.81 |       50 |   43.75 |   59.49 | ...77,314-381,414 
+  JournalView.tsx  |    54.4 |    64.11 |   47.16 |   57.79 | ...97,515,588-779 
+  KillZoneBar.tsx  |   95.45 |       55 |      80 |      95 | 115               
+  ...umentView.tsx |   51.85 |    64.28 |   38.46 |   51.85 | ...73-181,394-413 
+  ...ChartView.tsx |       0 |        0 |       0 |       0 | 44-1293           
+  ...nPageView.tsx |   68.51 |    60.86 |   41.17 |   69.23 | ...,73-78,178-204 
+  ...eenerView.tsx |    64.6 |    52.38 |   71.87 |   65.68 | ...19,409,452-524 
+  ...aElements.tsx |    87.5 |    68.18 |    87.5 |   89.65 | 23-24,30          
+  ...iFeedView.tsx |   71.42 |    65.93 |   68.96 |   77.77 | ...93,240-267,366 
+  OdinSigil.tsx    |     100 |     87.5 |     100 |     100 | 4-5               
+  ...Indicator.tsx |     100 |      100 |     100 |     100 |                   
+  ...TourModal.tsx |   58.33 |       70 |   38.09 |   60.97 | ...53,176,248-295 
+  ...allButton.tsx |   63.15 |     62.5 |      25 |   66.66 | 33-79             
+  PairManager.tsx  |   39.51 |    34.17 |    28.2 |   41.73 | ...34-445,486-516 
+  ...ngineView.tsx |     100 |    58.69 |     100 |     100 | 43-183            
+  ...mandModal.tsx |   60.55 |    61.81 |    41.3 |   61.61 | ...62,371,393,413 
+  RiskRulesHub.tsx |   84.72 |    66.27 |    61.9 |    84.5 | ...55,225-386,448 
+  ...AgentView.tsx |   60.81 |    37.44 |   54.16 |    62.2 | ...1038-1077,1082 
+  ...shotModal.tsx |    90.9 |       80 |      50 |      90 | 30                
+  ...ingsModal.tsx |     100 |      100 |     100 |     100 |                   
+  ...ingsPanel.tsx |   48.76 |    47.31 |   40.55 |   51.53 | ...2030,2093-2427 
+  SettingsView.tsx |     100 |    88.46 |     100 |     100 | 65-68             
+  ...lderModal.tsx |   28.47 |    21.09 |   16.66 |   30.59 | ...26-628,659-691 
+  ...eAuthForm.tsx |   59.45 |     61.4 |   46.29 |      63 | ...1154,1203-1218 
+  ...AuthModal.tsx |      50 |       50 |      40 |   46.66 | 47-60             
+  TradeModal.tsx   |   69.42 |    63.29 |   34.48 |   70.56 | ...9-865,952-1201 
+  ...darWidget.tsx |   78.04 |    82.35 |   54.54 |   81.57 | ...65,116,163-164 
+  ...gViewPane.tsx |   56.36 |    41.93 |   77.77 |    61.7 | ...16,124-136,159 
+  ...iewWidget.tsx |   69.29 |    73.67 |      57 |   72.03 | ...1674,1704-1725 
+  ...artCanvas.tsx |   59.26 |    53.24 |   56.79 |   60.62 | ...2368-2385,2408 
+  ...Workspace.tsx |   42.44 |    27.81 |   22.72 |   48.79 | ...93-879,889-920 
+  ...aloneView.tsx |   77.77 |       50 |   83.33 |      75 | 20-23,140         
+ ...nents/backtest |   73.99 |    43.82 |   54.86 |   74.04 |                   
+  ...ticsPanel.tsx |   95.65 |    60.37 |   93.75 |   95.23 | 34,249            
+  ...arloPanel.tsx |    92.3 |       50 |     100 |   94.11 | 23,28             
+  ...isonPanel.tsx |    87.5 |    48.23 |   78.94 |   85.96 | ...49,167,227-235 
+  ...ionEditor.tsx |   38.59 |    25.29 |   24.24 |   39.04 | ...84,703,725-782 
+  ...playModal.tsx |   91.25 |    77.77 |      75 |   93.05 | 182,326-355       
+  ...wardPanel.tsx |   76.66 |    53.57 |   61.53 |   75.86 | 82,87,125-183     
+ ...nents/charting |   94.74 |     86.8 |   96.55 |    97.1 |                   
+  ...kupCanvas.tsx |   94.74 |     86.8 |   96.55 |    97.1 | ...83,713,834-836 
+ ...ponents/charts |   78.19 |    61.33 |   76.68 |   80.25 |                   
+  ...ownCharts.tsx |   80.28 |    59.25 |   89.65 |      75 | 18-32,98,251      
+  ...ngToolbar.tsx |     100 |    90.47 |     100 |     100 | 65,93             
+  ...urveChart.tsx |   78.68 |     58.6 |   66.66 |   80.35 | ...21,545-552,664 
+  ...TreePanel.tsx |    69.9 |    50.51 |   71.66 |   75.32 | ...33,145,374-381 
+  ...dingPanel.tsx |   82.81 |    72.82 |   79.41 |   87.27 | 197-255,275,304   
+ ...mponents/scout |     100 |    63.15 |     100 |     100 |                   
+  ...tupDrawer.tsx |     100 |    63.15 |     100 |     100 | 58-203,281-283    
+ ...nents/settings |   64.79 |     58.2 |   51.44 |   65.81 |                   
+  ...nsSection.tsx |   66.86 |    61.14 |   49.54 |   67.73 | ...1947,2004,2069 
+  ...tsSection.tsx |   56.69 |    41.46 |   59.25 |   58.33 | ...55-263,286-330 
+ src/context       |   71.51 |    58.44 |   62.78 |   74.49 |                   
+  ...ntContext.tsx |   72.41 |    58.33 |   43.47 |   73.58 | ...36-139,148-149 
+  ...ngContext.tsx |   71.49 |    58.44 |   63.82 |    74.5 | ...5627-5629,5640 
+ src/data          |      86 |    70.49 |     100 |   88.88 |                   
+  ...alAccounts.ts |     100 |      100 |     100 |     100 |                   
+  ...Strategies.ts |     100 |      100 |     100 |     100 |                   
+  initialTrades.ts |       0 |      100 |     100 |       0 | 4-6               
+  newsEvents.ts    |   88.63 |    70.49 |     100 |    92.3 | 90-93             
+  ...lanPresets.ts |     100 |      100 |     100 |     100 |                   
+ src/hooks         |   87.23 |    61.53 |    90.9 |   92.85 |                   
+  ...lineStatus.ts |   92.85 |       50 |     100 |     100 | 5-9               
+  usePWAInstall.ts |   84.84 |    66.66 |   83.33 |   90.32 | 32-33,54          
+ src/lib           |      84 |    71.67 |   88.61 |   86.47 |                   
+  ...tIdScoping.ts |     100 |    84.05 |     100 |     100 | ...67,115,119,136 
+  aiClient.ts      |    97.7 |    89.83 |   91.66 |    97.7 | 13,94             
+  auditRunner.ts   |   96.15 |    69.38 |     100 |   95.83 | 144-145           
+  chunkRecovery.ts |    62.5 |    66.66 |   52.94 |   69.56 | ...-58,89,111-114 
+  ...ntAiRouter.ts |   83.84 |    61.77 |   68.75 |   86.12 | ...72,784,822-850 
+  db.ts            |   67.32 |    56.09 |      75 |      68 | ...29-544,568-584 
+  glassShatter.ts  |   98.87 |     82.5 |     100 |   98.66 | 212               
+  importExport.ts  |   92.85 |    74.24 |     100 |   94.73 | 148,159,165,241   
+  keyFailover.ts   |   74.46 |    51.56 |    87.5 |   86.84 | 71,139-147        
+  ledger.ts        |    92.3 |    75.55 |     100 |   97.77 | 29                
+  localVault.ts    |   75.63 |    75.84 |   86.79 |   78.12 | ...01,605,612,616 
+  mediaStorage.ts  |   87.75 |     67.9 |      84 |   91.95 | ...23-124,134,194 
+  metrics.ts       |   96.04 |    84.37 |     100 |   96.47 | ...08-509,547-548 
+  ...WireClient.ts |   84.82 |    67.22 |   94.73 |   92.78 | ...33,137,154,195 
+  paperTrading.ts  |   90.09 |    76.33 |     100 |   95.29 | 200-202,250       
+  ...TradeCoach.ts |   92.61 |    77.69 |   97.36 |   95.83 | 109,116-118,340   
+  riskGate.ts      |   98.26 |    85.48 |     100 |   98.05 | 77,98             
+  ...sMigration.ts |   82.22 |    65.81 |      90 |   91.89 | 109,193,197       
+  soundAlert.ts    |   26.08 |    33.33 |      25 |    23.8 | 15-20,29-41,45    
+  supabase.ts      |   81.91 |    79.48 |   76.47 |   83.51 | ...89,196,209-219 
+  tradeMappers.ts  |   97.84 |    78.01 |   94.73 |    98.8 | 296               
+  tradeTracker.ts  |    89.6 |    76.02 |     100 |   95.57 | 41,62,167,315,326 
+  tradingDay.ts    |   83.49 |    66.12 |   94.73 |   88.23 | ...65-173,215-218 
+  tutorialState.ts |   72.72 |    63.33 |     100 |   73.68 | 19-30             
+  useFocusTrap.ts  |   82.25 |    69.49 |     100 |   84.74 | ...0,66,85-87,114 
+  userSecretDb.ts  |   62.27 |    51.15 |   91.66 |   64.19 | ...06,438,445-458 
+  ...nIsolation.ts |   77.65 |    68.18 |   85.71 |   84.14 | ...37,164,184-186 
+  version.ts       |     100 |       75 |     100 |     100 | 4                 
+  ...ctObserver.ts |   77.77 |    71.42 |     100 |   77.77 | 13,23             
+ src/lib/alerts    |   68.08 |    69.67 |     100 |   83.11 |                   
+  ...tEvaluator.ts |   68.08 |    69.67 |     100 |   83.11 | ...01-102,110,141 
+ src/lib/backtest  |   87.44 |    77.36 |   90.75 |   89.41 |                   
+  ...est.worker.ts |   57.14 |    38.88 |   66.66 |   57.14 | 23-24,43-50,65-69 
+  backtestSync.ts  |   66.66 |       42 |      75 |   64.86 | 20,31,73-98       
+  engine.ts        |    90.1 |     80.6 |     100 |   92.68 | ...1470,1479-1480 
+  formatters.ts    |   71.42 |       75 |     100 |     100 | 2-4,11-21         
+  hash.ts          |     100 |    66.66 |     100 |     100 | 20                
+  journalExport.ts |   98.11 |    76.92 |     100 |     100 | 18,34-60,73,81,98 
+  monteCarlo.ts    |   96.47 |    74.19 |     100 |   97.33 | 38,91             
+  runExport.ts     |   95.23 |    66.66 |     100 |     100 | 4,42-63           
+  ...tegySchema.ts |     100 |      100 |     100 |     100 |                   
+  ...teStrategy.ts |    87.5 |    86.45 |     100 |    87.5 | ...37,64,67,97,99 
+  ...ctStrategy.ts |   84.78 |    90.34 |     100 |   85.05 | ...,90,98,107,148 
+  walkForward.ts   |   92.85 |    65.15 |    92.3 |   92.47 | ...46,198,234,318 
+  workerClient.ts  |   62.62 |    49.12 |   57.14 |   65.26 | ...61-165,174-198 
+ src/lib/calendar  |      85 |       75 |    92.3 |   95.83 |                   
+  ...icCalendar.ts |      85 |       75 |    92.3 |   95.83 | 18,35             
+ src/lib/charting  |   95.06 |    79.14 |   97.61 |   96.75 |                   
+  drawings.ts      |     100 |    88.43 |     100 |     100 | ...74,378,437,515 
+  ...tGenerator.ts |   91.42 |    82.56 |   94.44 |   91.39 | 21,28,31-34,41,64 
+  tradeMarkups.ts  |    90.3 |    72.42 |     100 |   94.05 | ...76,235,496,734 
+  ...aryAdapter.ts |   92.15 |    69.84 |     100 |   95.74 | 63,198            
+  ...iewStudies.ts |   95.32 |    84.09 |   94.73 |   97.87 | 257,327           
+ ...lib/compliance |     100 |      100 |     100 |     100 |                   
+  legalConfig.ts   |     100 |      100 |     100 |     100 |                   
+ src/lib/config    |     100 |      100 |     100 |     100 |                   
+  defaults.ts      |     100 |      100 |     100 |     100 |                   
+ src/lib/detectors |   94.27 |    89.02 |   97.67 |   96.65 |                   
+  index.ts         |   92.59 |    87.85 |     100 |   95.16 | ...69-470,479-481 
+  patterns.ts      |    95.1 |       90 |     100 |   96.74 | 295,310,468-477   
+  structure.ts     |    94.5 |    87.77 |      95 |   97.83 | 201,446-458,575   
+  supplyDemand.ts  |   97.29 |    94.36 |     100 |   96.96 | 125-126           
+ ...lib/indicators |   96.87 |    83.99 |     100 |    98.8 |                   
+  customScript.ts  |   95.61 |    81.67 |     100 |   98.26 | ...95,333,335,345 
+  index.ts         |   97.81 |    87.27 |     100 |   99.21 | 110,385,555       
+ ...ib/instruments |   85.58 |    64.51 |   81.48 |   87.12 |                   
+  registry.ts      |   88.88 |    66.66 |     100 |   88.88 | 210               
+  ...nstruments.ts |   85.29 |       64 |   80.76 |   86.95 | ...50-155,162,166 
+ ...lib/marketData |   88.73 |    72.87 |   94.16 |   91.48 |                   
+  cache.ts         |   83.72 |    69.56 |      85 |   87.28 | ...41-242,280-284 
+  ...Transforms.ts |   94.83 |       93 |     100 |   96.89 | 83-94             
+  ...rketRouter.ts |   93.29 |    74.11 |      88 |   94.73 | ...37-439,525,553 
+  csvImporter.ts   |   94.02 |    68.51 |     100 |   96.61 | 83,97             
+  formulaParser.ts |   90.64 |     80.9 |     100 |   92.39 | ...00-111,233-234 
+  ...lAnalytics.ts |   95.75 |     70.7 |     100 |   98.59 | 69,333            
+  newsCsv.ts       |   81.25 |    66.17 |     100 |   82.69 | 21-22,41,61-65,94 
+  qualityReport.ts |   69.84 |    60.86 |     100 |   70.68 | ...13-127,140,143 
+  resampler.ts     |   71.57 |    50.72 |   85.71 |      80 | ...63,109,163-167 
+ src/lib/scout     |   88.38 |    71.74 |   94.33 |   91.96 |                   
+  scoutEngine.ts   |   89.89 |    75.14 |   94.59 |   93.06 | ...1138,1151,1162 
+  ...rketLoader.ts |   79.06 |     52.3 |      90 |   78.04 | ...5-86,90,96,110 
+  scoutStorage.ts  |   83.72 |    56.75 |     100 |   97.22 | 15                
+ src/lib/server    |   76.88 |    62.61 |   80.26 |    79.2 |                   
+  alertService.ts  |   87.27 |    73.68 |   83.33 |   90.19 | 46,81-82,141,147  
+  app.ts           |   75.37 |    59.38 |   84.12 |   77.14 | ...4151,4170-4173 
+  ...dAlertLoop.ts |   69.23 |    63.15 |      80 |   69.84 | ...10-327,336-342 
+  governance.ts    |   69.04 |    60.63 |   66.66 |    71.6 | ...25,229,255-263 
+  grounding.ts     |   86.79 |    73.91 |     100 |      90 | 86,93,96,118-121  
+  ...etProvider.ts |   82.86 |    72.82 |   80.48 |   85.52 | ...20-534,627-647 
+  safeFetch.ts     |   77.21 |    69.71 |   70.27 |   81.61 | ...99-700,728,732 
+  security.ts      |   83.05 |    85.34 |   81.81 |   85.84 | ...31,338,370-375 
+  vault.ts         |   79.28 |       52 |   75.75 |   82.16 | ...38,193,265-325 
+  ...etRegistry.ts |   86.48 |       50 |      90 |   94.11 | 34,64             
+ ...lib/validation |   93.38 |    82.69 |      95 |    94.3 |                   
+  dbRowSchemas.ts  |   93.38 |    82.69 |      95 |    94.3 | ...54,263,275-278 
+ src/lib/widgets   |     100 |    65.33 |     100 |     100 |                   
+  ...etSnapshot.ts |     100 |    65.33 |     100 |     100 | ...16-224,232-235 
+ src/utils         |   92.35 |    84.04 |     100 |   94.19 |                   
+  ...aGenerator.ts |   92.35 |    84.04 |     100 |   94.19 | 82-96,259-263,460 
+-------------------|---------|----------|---------|---------|-------------------
+ERROR: Coverage for statements (74.92%) does not meet global threshold (75%)
+Error: Process completed with exit code 1.

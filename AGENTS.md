@@ -46,6 +46,8 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
    - Every push to `main` automatically bumps the semantic version in both `package.json` and `package-lock.json` via GitHub Actions (`.github/workflows/ci-deploy.yml` + `scripts/bump-version.mjs`), rebuilds with the new version injected via Vite (`__ODIN_APP_VERSION__` → `src/lib/version.ts`), and exposes it in the Footer, Settings header, and `/healthz`.
 8. **Lockfile & Clean CI Discipline**
    - Whenever dependencies or versions change, `package-lock.json` **must** remain 100% synchronized with `package.json` so `npm ci` passes cleanly in CI (`npm ci --dry-run` should always succeed).
+9. **Mandatory GitHub Pages CI Gate Before Delivering Code**
+   - Before finishing any code change, run `npm run lint`, `npx vitest run --coverage` (all tests green AND meeting coverage thresholds including 75% statements), `npm ci --dry-run`, and a GitHub Pages base-path production build (`PUBLIC_BASE_PATH="/ODIN-V1/" npm run build`).
 
 ---
 
