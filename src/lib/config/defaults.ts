@@ -99,6 +99,7 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
     defaultModel: DEFAULT_AI_MODELS.NVIDIA,
     recommendedModels: [
       'meta/llama-3.3-70b-instruct',
+      'nvidia/nemotron-3.5-decision-8b',
       'deepseek-ai/deepseek-r1',
       'qwen/qwen2.5-72b-instruct',
       'nvidia/llama-3.1-nemotron-70b-instruct',

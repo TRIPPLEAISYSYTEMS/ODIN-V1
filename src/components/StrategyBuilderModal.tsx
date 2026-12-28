@@ -21,9 +21,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
-import { getAiHeaders, getAiHeadersAsync } from '../lib/aiClient';
-import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
-import { notifyFailoverFromResponse } from '../lib/keyFailover';
+import {
+  extractJsonFromAiTextClient,
+  postAiEndpointWithFallback,
+} from '../lib/clientAiRouter';
 import { storeMediaFile, resolveMediaDataUrl, removeMediaUrl } from '../lib/mediaStorage';
 import { ResolvedMediaImage, ResolvedMediaLink } from './MediaElements';
 import { useFocusTrap } from '../lib/useFocusTrap';
@@ -176,27 +177,36 @@ export const StrategyBuilderModal: React.FC = () => {
         ? 'application/pdf'
         : (dataUrl.split(';')[0].replace('data:', '') || 'image/jpeg');
 
-      const headers = await getAiHeadersAsync(settings);
-      const response = await fetch(resolveBackendApiUrl('/api/strategy/parse-document'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const result = await postAiEndpointWithFallback<{ success?: boolean; data?: any }>({
+        endpoint: '/api/strategy/parse-document',
+        body: {
           fileDataUrl: dataUrl,
           fileName: attachment.name,
           mimeType: derivedMimeType,
-        }),
+        },
+        settings,
+        directFallback: {
+          params: {
+            systemInstruction:
+              'Extract a structured trading strategy as JSON with keys: strategyName, category, description, minTargetRR (number), preferredTimeframes (string[]), rules (string[]).',
+            prompt: `Extract rules and strategy metadata from attached file "${attachment.name}" as strict JSON.`,
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            inlineData: { mimeType: derivedMimeType, data: base64Data },
+          },
+          buildResponseData: (text) => {
+            const parsed = extractJsonFromAiTextClient(text);
+            return parsed ? { success: true, data: parsed } : { success: false };
+          },
+        },
       });
-      notifyFailoverFromResponse(response, 'AI', settings.aiConfig?.provider || 'AI', '/api/strategy/parse-document');
 
-      if (!response.ok) {
-        let errJson: any = null;
-        try {
-          errJson = await response.json();
-        } catch {}
-        throw new Error(errJson?.error || `Server returned HTTP ${response.status}`);
+      if (!result.ok) {
+        throw new Error(result.error || `Server returned HTTP ${result.status}`);
       }
 
-      const resData = await response.json();
+      const resData = result.data || {};
       if (resData.success && resData.data) {
         const parsed = resData.data;
 

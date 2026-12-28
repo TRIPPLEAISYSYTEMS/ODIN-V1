@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
@@ -7,6 +8,15 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/bundler-plugins/vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
+
+function readPackageVersion(): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+    return typeof pkg?.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '1.0.1';
+  } catch {
+    return '1.0.1';
+  }
+}
 
 function resolvePublicBasePath(): string {
   const raw = (process.env.PUBLIC_BASE_PATH || '/').trim();
@@ -17,6 +27,7 @@ function resolvePublicBasePath(): string {
 
 export default defineConfig(({ command, mode }) => {
   const base = resolvePublicBasePath();
+  const appVersion = readPackageVersion();
   const isVitest = Boolean(process.env.VITEST);
   const env = loadEnv(mode, rootDir, '');
   const sentryAuthToken = (env.SENTRY_AUTH_TOKEN || process.env.SENTRY_AUTH_TOKEN || '').trim();
@@ -53,17 +64,18 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base,
-    ...(hasStaticSupabase
-      ? {
-          define: {
+    define: {
+      __ODIN_APP_VERSION__: JSON.stringify(appVersion),
+      ...(hasStaticSupabase
+        ? {
             __ODIN_STATIC_PUBLIC_CONFIG__: JSON.stringify({
               supabaseUrl: staticSupabaseUrl,
               supabaseAnonKey: staticSupabaseAnonKey,
               cloudAuthEnabled: true,
             }),
-          },
-        }
-      : {}),
+          }
+        : {}),
+    },
     plugins: [
       react(),
       tailwindcss(),

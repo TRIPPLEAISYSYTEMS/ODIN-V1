@@ -125,18 +125,17 @@ import {
 } from '../lib/mediaStorage';
 import {
   getAuthHeadersAsync,
-  getAiHeadersAsync,
   getCalendarHeadersAsync,
   registerServerVaultProbe,
   setServerVaultEnabled,
 } from '../lib/aiClient';
+import { postAiEndpointWithFallback } from '../lib/clientAiRouter';
 import {
   requestMarketQuotes,
   isMissingBackendResponse,
   resolveBackendApiUrl,
 } from '../lib/marketData/clientMarketRouter';
 import {
-  notifyFailoverFromResponse,
   subscribeKeyFailover,
 } from '../lib/keyFailover';
 import {
@@ -2027,7 +2026,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const hasNewSecretInput = Boolean(
         updates.aiConfig?.apiKey?.trim() ||
+        updates.aiConfig?.backupApiKey?.trim() ||
         updates.marketDataConfig?.apiKey?.trim() ||
+        updates.marketDataConfig?.backupApiKey?.trim() ||
         updates.calendarConfig?.apiKey?.trim() ||
         updates.webhookConfig?.secretToken?.trim() ||
         updates.supabaseOverride?.anonKey?.trim()
@@ -2567,6 +2568,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         model: overrideDraft.aiConfig.model ?? '',
         baseUrl: overrideDraft.aiConfig.baseUrl ?? '',
         ...(overrideDraft.aiConfig.apiKey?.trim() ? { apiKey: overrideDraft.aiConfig.apiKey.trim() } : {}),
+        ...(overrideDraft.aiConfig.backupApiKey?.trim()
+          ? { backupApiKey: overrideDraft.aiConfig.backupApiKey.trim() }
+          : {}),
       };
     }
     if (kind === 'marketdata' && overrideDraft.marketDataConfig) {
@@ -2574,6 +2578,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         provider: overrideDraft.marketDataConfig.provider,
         ...(overrideDraft.marketDataConfig.apiKey?.trim()
           ? { apiKey: overrideDraft.marketDataConfig.apiKey.trim() }
+          : {}),
+        ...(overrideDraft.marketDataConfig.backupApiKey?.trim()
+          ? { backupApiKey: overrideDraft.marketDataConfig.backupApiKey.trim() }
           : {}),
         accountId: overrideDraft.marketDataConfig.oandaAccountId ?? '',
         oandaEnvironment: overrideDraft.marketDataConfig.oandaEnv === 'live' ? 'live' : 'practice',
@@ -2654,21 +2661,30 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         : settingsRef.current;
 
       if (kind === 'ai') {
-        const headers = await getAiHeadersAsync(effSettings);
-        const res = await fetch(resolveBackendApiUrl('/api/ai/chat'), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ userMessage: 'ODIN connection test ping' }),
+        const result = await postAiEndpointWithFallback<{ reply?: string }>({
+          endpoint: '/api/ai/chat',
+          body: { userMessage: 'Reply with OK.', testConnection: true },
+          settings: effSettings,
+          directFallback: {
+            params: {
+              prompt: 'Reply with OK.',
+              temperature: 0,
+              maxTokens: 1024,
+            },
+            buildResponseData: (text) => ({ reply: text || 'OK' }),
+          },
         });
-        notifyFailoverFromResponse(res, 'AI', effSettings.aiConfig?.provider || 'AI', '/api/ai/chat');
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.reply) {
+        if (result.ok && result.data?.reply) {
+          const viaSuffix = result.source === 'direct' ? ' · direct' : '';
           return recordLocalResult(
             true,
-            `Connection successful (${effSettings.aiConfig.provider})! Reply: "${String(data.reply).slice(0, 70)}..."`
+            `Connection successful (${effSettings.aiConfig.provider}${viaSuffix})! Reply: "${String(result.data.reply).slice(0, 70)}..."`
           );
         }
-        return recordLocalResult(false, data?.error || 'Connection failed. Check API Key and model.');
+        return recordLocalResult(
+          false,
+          result.error || `Connection failed (HTTP ${result.status || 'network'}). Check API Key and model.`
+        );
       }
 
       if (kind === 'marketdata') {

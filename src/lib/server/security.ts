@@ -159,6 +159,7 @@ export function resolveLocalByoAiConfig(req: Request, options: { isCloudMode?: b
 // Zod schemas for endpoint inputs
 export const ChatInputSchema = z.object({
   userMessage: z.string().optional(),
+  testConnection: z.boolean().optional(),
   messages: z.array(z.object({
     role: z.string(),
     content: z.string().optional(),
@@ -167,6 +168,7 @@ export const ChatInputSchema = z.object({
   aiConfig: z.object({
     provider: z.string().optional(),
     apiKey: z.string().optional(),
+    backupApiKey: z.string().optional(),
     model: z.string().optional(),
     baseUrl: z.string().optional(),
   }).optional(),

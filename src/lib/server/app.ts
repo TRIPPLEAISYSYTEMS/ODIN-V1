@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { Express, Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -495,13 +497,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
     });
   }
 
+  const serverVersion = (() => {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
+      return typeof pkg?.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '1.0.1';
+    } catch {
+      return '1.0.1';
+    }
+  })();
+
   app.get('/healthz', (_req: Request, res: Response) => {
-    res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+    res.status(200).json({ status: 'ok', version: serverVersion, timestamp: new Date().toISOString() });
   });
 
   app.get('/api/healthz', (_req: Request, res: Response) => {
     res.status(200).json({
       status: 'ok',
+      version: serverVersion,
       timestamp: new Date().toISOString(),
       cloudAuthEnabled: isCloudMode,
       serverVaultEnabled: Boolean(vault),
@@ -1018,6 +1030,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           messages: formattedMessages,
           temperature,
           max_tokens: maxTokens ?? 4096,
+          stream: false,
         }),
       },
       {
@@ -1030,15 +1043,46 @@ export function createApp(options: CreateAppOptions = {}): Express {
       }
     );
 
+    const rawBodyText = await response.text().catch(() => '');
+    let data: any = null;
+    if (rawBodyText) {
+      try {
+        data = JSON.parse(rawBodyText);
+      } catch {
+        data = null;
+      }
+    }
+
     if (!response.ok) {
-      const errText = await response.text().catch(() => '');
+      const upstreamMsg =
+        (typeof data?.error === 'string' ? data.error : data?.error?.message) ||
+        data?.message ||
+        rawBodyText;
       throw new HttpStatusError(
         mapUpstreamHttpStatus(response.status, 502),
-        `${provider} API Error (${response.status}): ${sanitizeSnippet(errText, `HTTP ${response.status}`, 240)}`
+        `${provider} API Error (${response.status}): ${sanitizeSnippet(upstreamMsg, `HTTP ${response.status}`, 240)}`
       );
     }
 
-    const data: any = await response.json();
+    if (!data || typeof data !== 'object') {
+      throw new HttpStatusError(
+        502,
+        `${provider} API returned a non-JSON response (${sanitizeSnippet(rawBodyText, 'empty body', 160)}).`
+      );
+    }
+
+    if (data.error) {
+      const errMsg =
+        (typeof data.error === 'string' ? data.error : data.error?.message) ||
+        data.message ||
+        'Upstream provider error';
+      const errStatus = mapUpstreamHttpStatus(data.error?.code ?? data.code ?? data.status, 502);
+      throw new HttpStatusError(
+        errStatus,
+        `${provider} API Error (${errStatus}): ${sanitizeSnippet(errMsg, 'Upstream provider error', 240)}`
+      );
+    }
+
     const choiceMsg = data?.choices?.[0]?.message;
     let text = '';
     if (typeof choiceMsg?.content === 'string') {
@@ -1048,9 +1092,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
         .map((part: any) => (typeof part?.text === 'string' ? part.text : ''))
         .join('');
     }
-    const reasoning = typeof choiceMsg?.reasoning_content === 'string' ? choiceMsg.reasoning_content : '';
+    const reasoning =
+      (typeof choiceMsg?.reasoning_content === 'string' ? choiceMsg.reasoning_content : '') ||
+      (typeof choiceMsg?.reasoning === 'string' ? choiceMsg.reasoning : '');
     if (!text.trim() && reasoning.trim()) {
       text = reasoning.trim();
+    }
+    if (!text.trim() && typeof data?.choices?.[0]?.text === 'string') {
+      text = data.choices[0].text;
     }
     const strippedThink = text
       .replace(/<think>[\s\S]*?<\/think>/gi, '')
@@ -1068,6 +1117,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     systemInstruction?: string;
     messages?: any[];
     temperature?: number;
+    maxTokens?: number;
     responseMimeType?: string;
     enableSearch?: boolean;
     inlineData?: { mimeType: string; data: string };
@@ -1724,17 +1774,58 @@ export function createApp(options: CreateAppOptions = {}): Express {
           });
         }
 
-        const result = await executeAiWithConfig({
-          config: {
-            provider,
-            apiKey,
-            model,
-            baseUrl: validatedBaseUrl,
-          },
-          prompt: 'Reply with OK.',
-          temperature: 0,
-          maxTokens: 1024,
-        });
+        const draftBackupKey = typeof draft?.backupApiKey === 'string' ? draft.backupApiKey.trim() : '';
+        const savedBackupMapKey =
+          existing?.payload?.backupKeysByProvider && typeof existing.payload.backupKeysByProvider === 'object'
+            ? String(existing.payload.backupKeysByProvider[provider] || '').trim()
+            : '';
+        const savedBackupKey =
+          savedBackupMapKey ||
+          (existing && savedProvider === provider ? String(existing.payload.backupApiKey || '').trim() : '');
+        const rawBackupKey = draftBackupKey || savedBackupKey;
+        const backupApiKey = rawBackupKey && rawBackupKey !== apiKey ? rawBackupKey : '';
+
+        let result: { text: string };
+        try {
+          result = await executeAiWithConfig({
+            config: {
+              provider,
+              apiKey: apiKey || backupApiKey,
+              model,
+              baseUrl: validatedBaseUrl,
+            },
+            prompt: 'Reply with OK.',
+            temperature: 0,
+            maxTokens: 1024,
+          });
+        } catch (err: any) {
+          const status =
+            err instanceof HttpStatusError || err instanceof SafeFetchError ? err.statusCode : undefined;
+          const errMsg = sanitizeSnippet(err?.message, 'AI rate limit reached', 180);
+          if (apiKey && backupApiKey && isRateLimitOrQuotaError(status, errMsg)) {
+            res.setHeader(
+              KEY_FAILOVER_HEADER,
+              encodeKeyFailoverHeader({
+                kind: 'AI',
+                provider,
+                reason: errMsg,
+              })
+            );
+            result = await executeAiWithConfig({
+              config: {
+                provider,
+                apiKey: backupApiKey,
+                model,
+                baseUrl: validatedBaseUrl,
+              },
+              prompt: 'Reply with OK.',
+              temperature: 0,
+              maxTokens: 1024,
+            });
+          } else {
+            throw err;
+          }
+        }
         const msg = sanitizeSnippet(result.text || 'AI connection verified.', 'AI connection verified.', 120);
         if (existing) {
           await vault.updateTestStatus(userId, 'ai', 'PASSED', msg);
@@ -2353,10 +2444,25 @@ Respond in strict JSON with:
     }
 
     try {
-      const { messages, userMessage } = parseResult.data;
+      const { messages, userMessage, testConnection } = parseResult.data;
 
       if (!userMessage && (!messages || messages.length === 0)) {
         return res.status(400).json({ error: 'Message is required' });
+      }
+
+      if (testConnection) {
+        const { text } = await executeUniversalAiCompletion({
+          prompt: userMessage || 'Reply with OK.',
+          systemInstruction: '',
+          temperature: 0,
+          maxTokens: 1024,
+          enableSearch: false,
+          req,
+        });
+        return res.json({
+          reply: text || 'OK',
+          groundingSources: [],
+        });
       }
 
       const systemInstruction = `You are ODIN AI, institutional Forex & Commodities risk officer, Smart Money Concepts (ICT) analyst, and live market sentinel.

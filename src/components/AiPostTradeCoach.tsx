@@ -5,9 +5,11 @@ import {
   analyzeCoachTelemetry,
   AiCoachResponse,
 } from '../lib/postTradeCoach';
-import { getAiHeadersAsync, getAuthHeadersAsync } from '../lib/aiClient';
-import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
-import { notifyFailoverFromResponse } from '../lib/keyFailover';
+import { getAuthHeadersAsync } from '../lib/aiClient';
+import {
+  extractJsonFromAiTextClient,
+  postAiEndpointWithFallback,
+} from '../lib/clientAiRouter';
 import {
   Brain,
   ShieldAlert,
@@ -70,10 +72,7 @@ export const AiPostTradeCoach: React.FC<AiPostTradeCoachProps> = ({ trades }) =>
     setIsAnalyzing(true);
     setAiError(null);
     try {
-      const [authHeaders, aiHeaders] = await Promise.all([
-        getAuthHeadersAsync(),
-        getAiHeadersAsync(settings),
-      ]);
+      const authHeaders = await getAuthHeadersAsync();
 
       const payload = {
         telemetrySummary: {
@@ -141,16 +140,48 @@ export const AiPostTradeCoach: React.FC<AiPostTradeCoachProps> = ({ trades }) =>
         ...(customQuestion.trim() ? { question: customQuestion.trim() } : {}),
       };
 
-      const res = await fetch(resolveBackendApiUrl('/api/ai/coach'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders, ...aiHeaders },
-        body: JSON.stringify(payload),
+      const result = await postAiEndpointWithFallback<{ coaching?: AiCoachResponse }>({
+        endpoint: '/api/ai/coach',
+        body: payload,
+        settings,
+        extraHeaders: authHeaders,
+        directFallback: {
+          params: {
+            systemInstruction:
+              'You are ODIN institutional Post-Trade Performance Coach. Respond strictly as JSON with keys headlineSummary, tiltDiagnosis { riskLevel, triggerPatterns, correctiveProtocol }, checklistEdgeInsights { strongestHabit, costliestSkip, recommendation }, actionableDrills, tradeDebrief.',
+            prompt: JSON.stringify(payload),
+            temperature: 0.2,
+            responseMimeType: 'application/json',
+          },
+          buildResponseData: (text) => {
+            const parsed = extractJsonFromAiTextClient(text);
+            if (parsed && typeof parsed === 'object') {
+              return { coaching: parsed as AiCoachResponse };
+            }
+            return {
+              coaching: {
+                headlineSummary: text.slice(0, 180) || 'Coach debrief generated.',
+                tiltDiagnosis: {
+                  riskLevel: telemetry.tiltStatus,
+                  triggerPatterns: [],
+                  correctiveProtocol: text,
+                },
+                checklistEdgeInsights: {
+                  strongestHabit: 'Verified checklist adherence',
+                  costliestSkip: 'Incomplete pre-trade checks',
+                  recommendation: 'Complete all required checklist items before execution.',
+                },
+                actionableDrills: ['Review execution checklist prior to every session'],
+                tradeDebrief: '',
+              },
+            };
+          },
+        },
       });
-      notifyFailoverFromResponse(res, 'AI', settings.aiConfig?.provider || 'AI', '/api/ai/coach');
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || `AI Coach request failed (HTTP ${res.status})`);
+      if (!result.ok) {
+        throw new Error(result.error || `AI Coach request failed (HTTP ${result.status})`);
       }
+      const data = result.data;
       if (data?.coaching) {
         setAiCoaching(data.coaching);
         pushNotification?.({

@@ -71,10 +71,29 @@ export function resolveBackendApiUrl(apiPath: string): string {
 }
 
 export function isMissingBackendResponse(res: Response, parsedJson: any): boolean {
-  if (res.status !== 404) return false;
-  // Our Express backend always returns JSON { error: "..." } on 404.
-  // Static hosts / Vite preview / GitHub Pages return HTML 404 or empty body -> parsedJson.error is absent.
-  return !(parsedJson && typeof parsedJson.error === 'string' && parsedJson.error.trim().length > 0);
+  const hasJsonError = Boolean(
+    parsedJson && typeof parsedJson.error === 'string' && parsedJson.error.trim().length > 0
+  );
+  if (hasJsonError) return false;
+  if (res.status === 404 || res.status === 405) {
+    return true;
+  }
+  const contentType = (res.headers?.get('content-type') || '').toLowerCase();
+  if (
+    res.status >= 200 &&
+    res.status < 400 &&
+    contentType.includes('text/html') &&
+    !parsedJson?.reply &&
+    !parsedJson?.ok &&
+    !parsedJson?.secrets &&
+    !parsedJson?.brief &&
+    !parsedJson?.coaching &&
+    !parsedJson?.quotes &&
+    !parsedJson?.candles
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function shouldFallbackToTwelveDataDirect(

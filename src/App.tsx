@@ -22,6 +22,7 @@ import { formatSessionWindowInTimezone, NAIROBI_TIMEZONE } from './lib/tradingDa
 import type { LegalDocTab } from './components/LegalDocumentView';
 import { QuickCommandModal } from './components/QuickCommandModal';
 import { retryLazyImport } from './lib/chunkRecovery';
+import { APP_VERSION } from './lib/version';
 
 // Route-level code splitting with stale-chunk auto-recovery across deploys
 const DashboardView = lazy(retryLazyImport(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))));
@@ -426,6 +427,9 @@ const AppContent: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>
+            <span className="font-mono text-[11px] text-amber-300/90 shrink-0" data-testid="app-version">
+              v{APP_VERSION}
+            </span>
             <span aria-hidden="true" className="text-slate-400">·</span>
             <span>Quantitative Trading Journal &amp; Execution Framework</span>
             <span aria-hidden="true" className="text-slate-400">·</span>

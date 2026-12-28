@@ -474,5 +474,105 @@ describe('TwelveData API Key, NVIDIA NIM Routing, Vault Draft Testing & IPv4 Pin
       }
     );
   });
+
+  it('handles nvidia/nemotron-3.5-decision-8b testConnection fast path, reasoning field fallback, and backup key failover on 429', async () => {
+    const fakeSupabase = makeFakeSupabase({ 'tok-nv': { id: 'user-nv' } });
+    const store = new InMemorySecretStore();
+    const capturedCalls: Array<{ auth: string | null; body: any }> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = input.toString();
+      const auth = new Headers(init?.headers).get('Authorization');
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (url === 'https://integrate.api.nvidia.com/v1/chat/completions') {
+        capturedCalls.push({ auth, body });
+        if (auth === 'Bearer nvapi-primary-MAA0') {
+          return new Response(
+            JSON.stringify({ error: { message: 'Rate limit exceeded for key', code: 429 } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (auth === 'Bearer nvapi-backup-4bRi') {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    reasoning: 'Verified OK',
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+      }
+      return new Response('unexpected', { status: 404 });
+    };
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        allowMissingVaultConfig: true,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['93.184.216.34'],
+      },
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/ai/chat`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-nv',
+            'x-ai-provider': 'NVIDIA',
+            'x-ai-api-key': 'nvapi-primary-MAA0',
+            'x-ai-backup-api-key': 'nvapi-backup-4bRi',
+            'x-ai-model': 'nvidia/nemotron-3.5-decision-8b',
+          },
+          body: JSON.stringify({ userMessage: 'Reply with OK.', testConnection: true }),
+        });
+
+        expect(res.status).toBe(200);
+        const json: any = await res.json();
+        expect(json.reply).toBe('Verified OK');
+        expect(res.headers.get('x-odin-key-failover')).toBeTruthy();
+        expect(capturedCalls).toHaveLength(2);
+        expect(capturedCalls[0].body.model).toBe('nvidia/nemotron-3.5-decision-8b');
+        expect(capturedCalls[0].body.max_tokens).toBe(1024);
+        expect(capturedCalls[0].body.stream).toBe(false);
+        expect(capturedCalls[0].body.messages.every((m: any) => m.role !== 'system')).toBe(true);
+      }
+    );
+
+    await withServer(
+      {
+        supabaseClient: fakeSupabase,
+        vaultMasterKey: KEY_V1,
+        secretStore: store,
+        fetchImpl: mockFetch,
+        lookupImpl: async () => ['93.184.216.34'],
+      },
+      async (baseUrl) => {
+        const vaultTestRes = await fetch(`${baseUrl}/api/secrets/ai/test`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer tok-nv',
+          },
+          body: JSON.stringify({
+            provider: 'NVIDIA',
+            apiKey: 'nvapi-primary-MAA0',
+            backupApiKey: 'nvapi-backup-4bRi',
+            model: 'nvidia/nemotron-3.5-decision-8b',
+            baseUrl: '',
+          }),
+        });
+        expect(vaultTestRes.status).toBe(200);
+        const vaultJson: any = await vaultTestRes.json();
+        expect(vaultJson.ok).toBe(true);
+        expect(vaultTestRes.headers.get('x-odin-key-failover')).toBeTruthy();
+      }
+    );
+  });
 });
 

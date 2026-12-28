@@ -19,9 +19,7 @@ import {
 import { useTrading } from '../context/TradingContext';
 import type { CandleData } from '../lib/indicators';
 import { getAllUserDatasetsFromIDB } from '../lib/db';
-import { getAiHeadersAsync } from '../lib/aiClient';
-import { resolveBackendApiUrl } from '../lib/marketData/clientMarketRouter';
-import { notifyFailoverFromResponse } from '../lib/keyFailover';
+import { extractJsonFromAiTextClient, postAiEndpointWithFallback } from '../lib/clientAiRouter';
 import { classifyTradeSession } from '../lib/tradingDay';
 import {
   buildChartFocusFromScoutAlert,
@@ -40,6 +38,7 @@ import {
   saveScoutCooldowns,
 } from '../lib/scout/scoutStorage';
 import type {
+  ScoutAiBrief,
   ScoutAlert,
   ScoutAutoInterval,
   ScoutCooldownMap,
@@ -416,54 +415,88 @@ export const ScoutAgentView: React.FC = () => {
     setIsGeneratingBrief(true);
     setBriefError(null);
     try {
-      const headers = await getAiHeadersAsync(settings);
-      const res = await fetch(resolveBackendApiUrl('/api/ai/scout-brief'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          pair: alert.pair,
-          direction: alert.direction,
-          htfTimeframe: alert.htfTimeframe,
-          ltfTimeframe: alert.ltfTimeframe,
-          triggerEvent: alert.triggerEvent,
-          primaryLabel: alert.primaryLabel,
-          zoneStatus: alert.zoneStatus,
-          zoneTop: alert.zoneTop,
-          zoneBottom: alert.zoneBottom,
-          currentPrice: alert.currentPrice,
-          sessionLabel: alert.sessionLabel,
-          htfEvidence: alert.htfEvidence.map((e) => ({
-            label: e.label,
-            detail: e.detail,
-            freshness: e.freshness,
-          })),
-          ltfEvidence: alert.ltfEvidence.map((e) => ({
-            label: e.label,
-            detail: e.detail,
-            triggerEvent: e.triggerEvent,
-            freshness: e.freshness,
-          })),
-          geometry: {
-            entryPrice: alert.geometry.entryPrice,
-            stopLossPrice: alert.geometry.stopLossPrice,
-            takeProfitPrice: alert.geometry.takeProfitPrice,
-            projectedRR: alert.geometry.projectedRR,
-            invalidationNote: alert.geometry.invalidationNote,
-            zoneType: alert.geometry.zoneType,
-            primaryPoiType: alert.geometry.primaryPoiType,
+      const payload = {
+        pair: alert.pair,
+        direction: alert.direction,
+        htfTimeframe: alert.htfTimeframe,
+        ltfTimeframe: alert.ltfTimeframe,
+        triggerEvent: alert.triggerEvent,
+        primaryLabel: alert.primaryLabel,
+        zoneStatus: alert.zoneStatus,
+        zoneTop: alert.zoneTop,
+        zoneBottom: alert.zoneBottom,
+        currentPrice: alert.currentPrice,
+        sessionLabel: alert.sessionLabel,
+        htfEvidence: alert.htfEvidence.map((e) => ({
+          label: e.label,
+          detail: e.detail,
+          freshness: e.freshness,
+        })),
+        ltfEvidence: alert.ltfEvidence.map((e) => ({
+          label: e.label,
+          detail: e.detail,
+          triggerEvent: e.triggerEvent,
+          freshness: e.freshness,
+        })),
+        geometry: {
+          entryPrice: alert.geometry.entryPrice,
+          stopLossPrice: alert.geometry.stopLossPrice,
+          takeProfitPrice: alert.geometry.takeProfitPrice,
+          projectedRR: alert.geometry.projectedRR,
+          invalidationNote: alert.geometry.invalidationNote,
+          zoneType: alert.geometry.zoneType,
+          primaryPoiType: alert.geometry.primaryPoiType,
+        },
+      };
+      const result = await postAiEndpointWithFallback<{ brief?: ScoutAiBrief }>({
+        endpoint: '/api/ai/scout-brief',
+        body: payload,
+        settings,
+        directFallback: {
+          params: {
+            systemInstruction:
+              'You are ODIN ICT Trade Desk Analyst. Respond strictly as JSON with keys: summary, confluenceStrength ("HIGH"|"MODERATE"|"CAUTIOUS"), keyRisks (string[]), entryConfirmationPlan, invalidationNote without altering Entry, SL, or TP.',
+            prompt: JSON.stringify(payload),
+            temperature: 0.2,
+            maxTokens: 1024,
+            responseMimeType: 'application/json',
           },
-        }),
+          buildResponseData: (text) => {
+            const parsed = extractJsonFromAiTextClient(text);
+            const strength =
+              parsed?.confluenceStrength === 'HIGH' ||
+              parsed?.confluenceStrength === 'MODERATE' ||
+              parsed?.confluenceStrength === 'CAUTIOUS'
+                ? parsed.confluenceStrength
+                : 'MODERATE';
+            return {
+              brief: {
+                summary: typeof parsed?.summary === 'string' && parsed.summary ? parsed.summary : text,
+                confluenceStrength: strength,
+                keyRisks: Array.isArray(parsed?.keyRisks) ? parsed.keyRisks.map(String) : [],
+                entryConfirmationPlan:
+                  typeof parsed?.entryConfirmationPlan === 'string' && parsed.entryConfirmationPlan
+                    ? parsed.entryConfirmationPlan
+                    : `Execute ${alert.direction} limit/confirmation at ${alert.geometry.entryPrice}.`,
+                invalidationNote:
+                  typeof parsed?.invalidationNote === 'string' && parsed.invalidationNote
+                    ? parsed.invalidationNote
+                    : alert.geometry.invalidationNote,
+                generatedAt: Date.now(),
+                provider: settings.aiConfig?.provider,
+              },
+            };
+          },
+        },
       });
-      notifyFailoverFromResponse(res, 'AI', settings.aiConfig?.provider || 'AI', '/api/ai/scout-brief');
-      const data: any = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.brief) {
+      if (!result.ok || !result.data?.brief) {
         setBriefError(
-          data?.error || 'Could not generate AI brief. Check your AI provider configuration in Settings.'
+          result.error || 'Could not generate AI brief. Check your AI provider configuration in Settings.'
         );
         return;
       }
       setAlerts((prev) =>
-        prev.map((a) => (a.id === alert.id ? { ...a, aiBrief: data.brief } : a))
+        prev.map((a) => (a.id === alert.id ? { ...a, aiBrief: result.data!.brief } : a))
       );
     } catch (err: any) {
       setBriefError(err?.message || 'Network error while requesting AI brief.');

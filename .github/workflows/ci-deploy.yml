@@ -4,9 +4,15 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      bump_version:
+        description: 'Auto-bump version before deploying'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -15,13 +21,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  bump_version:
+    name: Auto-Bump Version on Push
+    if: >-
+      (github.event_name == 'push' &&
+       !contains(github.event.head_commit.message, '[skip ci]') &&
+       !startsWith(github.event.head_commit.message, 'chore(release): bump version')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.bump_version == true)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bump semver in package.json and package-lock.json
+        id: bump
+        env:
+          HEAD_COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            node scripts/bump-version.mjs --commit-msg "$HEAD_COMMIT_MSG"
+          else
+            node scripts/bump-version.mjs --mode patch
+          fi
+
+      - name: Commit and push version bump to GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "No version file changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(release): bump version to v${{ steps.bump.outputs.version }} [skip ci]"
+          git pull --rebase origin "${{ github.ref_name }}" || true
+          git push origin "HEAD:${{ github.ref_name }}"
+
   ci:
     name: CI (Typecheck, Tests, Audit & Build)
+    needs: [bump_version]
+    if: always() && (needs.bump_version.result == 'success' || needs.bump_version.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -62,7 +120,8 @@ jobs:
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: ci
+    needs: [bump_version, ci]
+    if: always() && needs.ci.result == 'success' && (needs.bump_version.result == 'success' || needs.bump_version.result == 'skipped')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -71,6 +130,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
