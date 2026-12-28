@@ -30,6 +30,10 @@ import {
 } from '../lib/scout/scoutEngine';
 import { loadScoutCandlesForPair } from '../lib/scout/scoutMarketLoader';
 import {
+  getStrategyIndicatorOption,
+  resolveStrategyIndicatorKeys,
+} from '../lib/scout/strategyIndicators';
+import {
   loadScoutAlerts,
   loadScoutConfig,
   loadScoutCooldowns,
@@ -81,6 +85,8 @@ type SortField = 'newest' | 'pair' | 'rr' | 'confluence';
 export const ScoutAgentView: React.FC = () => {
   const {
     settings,
+    updateSettings,
+    strategies,
     availablePairs,
     accountEquity,
     defaultRiskPercent,
@@ -92,6 +98,21 @@ export const ScoutAgentView: React.FC = () => {
     pendingScoutAlertId,
     clearPendingScoutAlertId,
   } = useTrading();
+
+  const selectedStrategy = useMemo(() => {
+    const list = Array.isArray(strategies) ? strategies : [];
+    if (list.length === 0) return undefined;
+    if (settings.activeScoutStrategyId) {
+      const matched = list.find((s) => s.id === settings.activeScoutStrategyId);
+      if (matched) return matched;
+    }
+    return list.find((s) => s.isDefault) || list[0];
+  }, [strategies, settings.activeScoutStrategyId]);
+
+  const selectedStrategyIndicatorKeys = useMemo(
+    () => resolveStrategyIndicatorKeys(selectedStrategy, settings),
+    [selectedStrategy, settings]
+  );
 
   const pairPool = useMemo(() => {
     const merged = Array.from(new Set([...(settings.activePairs || []), ...(availablePairs || [])]));
@@ -232,6 +253,13 @@ export const ScoutAgentView: React.FC = () => {
         dataSource: loaded.dataSource,
         nowMs,
         cooldownMap: nextCooldowns,
+        strategy: selectedStrategy
+          ? {
+              id: selectedStrategy.id,
+              name: selectedStrategy.name,
+              indicatorKeys: selectedStrategyIndicatorKeys,
+            }
+          : undefined,
       });
 
       for (const a of evaluated) {
@@ -329,7 +357,15 @@ export const ScoutAgentView: React.FC = () => {
 
     scanningRef.current = false;
     setIsScanning(false);
-  }, [config, pairPool, pushNotification, selectedAlertId, settings]);
+  }, [
+    config,
+    pairPool,
+    pushNotification,
+    selectedAlertId,
+    selectedStrategy,
+    selectedStrategyIndicatorKeys,
+    settings,
+  ]);
 
   // Auto-scan interval timer
   useEffect(() => {
@@ -370,7 +406,20 @@ export const ScoutAgentView: React.FC = () => {
     );
     const pairKey = alert.pair.trim().toUpperCase();
     const cached = scannedCandlesRef.current.get(pairKey);
-    const focus = buildChartFocusFromScoutAlert(alert, cached?.ltfCandles, cached?.htfCandles);
+    const alertWithStrategy: ScoutAlert =
+      alert.strategyIndicatorKeys !== undefined
+        ? alert
+        : {
+            ...alert,
+            strategyId: alert.strategyId ?? selectedStrategy?.id,
+            strategyName: alert.strategyName ?? selectedStrategy?.name,
+            strategyIndicatorKeys: selectedStrategyIndicatorKeys,
+          };
+    const focus = buildChartFocusFromScoutAlert(
+      alertWithStrategy,
+      cached?.ltfCandles,
+      cached?.htfCandles
+    );
     if (typeof openScoutChartFocus === 'function') {
       openScoutChartFocus(focus);
       const lastCachedTs = cached?.ltfCandles?.[cached.ltfCandles.length - 1]?.timestamp ?? 0;
@@ -395,7 +444,7 @@ export const ScoutAgentView: React.FC = () => {
                 ltfCandles: loaded.ltfCandles,
               });
               openScoutChartFocus(
-                buildChartFocusFromScoutAlert(alert, loaded.ltfCandles, loaded.htfCandles)
+                buildChartFocusFromScoutAlert(alertWithStrategy, loaded.ltfCandles, loaded.htfCandles)
               );
             }
           } catch {
@@ -779,6 +828,65 @@ export const ScoutAgentView: React.FC = () => {
             </div>
           </div>
 
+          {/* Strategy Playbook & Chart Indicators */}
+          {Array.isArray(strategies) && strategies.length > 0 && (
+            <div className="pt-3 border-t border-white/10 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <label htmlFor="scout-strategy-select" className="font-semibold text-slate-200 whitespace-nowrap">
+                    Strategy Playbook
+                  </label>
+                  <select
+                    id="scout-strategy-select"
+                    aria-label="Scout Strategy Playbook"
+                    value={selectedStrategy?.id || ''}
+                    onChange={(e) => updateSettings?.({ activeScoutStrategyId: e.target.value })}
+                    className="bg-slate-950/70 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 max-w-[260px]"
+                  >
+                    {strategies.map((s) => (
+                      <option key={s.id} value={s.id} className="bg-slate-900">
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openSettingsSection?.('strategies')}
+                  className="text-[11px] text-amber-300 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Settings className="w-3 h-3" aria-hidden="true" />
+                  <span>Customize in Settings</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedStrategyIndicatorKeys.length > 0 ? (
+                  selectedStrategyIndicatorKeys.map((key) => {
+                    const opt = getStrategyIndicatorOption(key);
+                    const isNative = opt?.nativeTradingView !== false;
+                    return (
+                      <span
+                        key={key}
+                        className={`px-2 py-0.5 rounded-md border text-[11px] font-mono ${
+                          isNative
+                            ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                            : 'bg-amber-500/12 border-amber-400/35 text-amber-200'
+                        }`}
+                      >
+                        {opt?.shortLabel || key}
+                        {!isNative ? ' · Pine/Scout' : ''}
+                      </span>
+                    );
+                  })
+                ) : (
+                  <span className="text-[11px] text-slate-400">
+                    No strategy indicators enabled — charts will keep only your default TradingView studies.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Watchlist Pairs */}
           <div className="pt-3 border-t border-white/10 space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -1005,7 +1113,37 @@ export const ScoutAgentView: React.FC = () => {
                               {alert.triggerEvent === 'FIRST_TAP' ? 'First Fresh Tap' : 'Formation'}
                               <span aria-hidden="true"> · </span>
                               <span className="font-mono tabular-nums">{alert.confluenceCount} aligned</span>
+                              {alert.strategyName && (
+                                <>
+                                  <span aria-hidden="true"> · </span>
+                                  <span className="text-slate-300">{alert.strategyName}</span>
+                                </>
+                              )}
                             </div>
+                            {alert.indicatorSignals && alert.indicatorSignals.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {alert.indicatorSignals.slice(0, 4).map((sig) => (
+                                  <span
+                                    key={sig.key}
+                                    title={sig.summary}
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono leading-none ${
+                                      sig.direction === 'BULLISH'
+                                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                                        : sig.direction === 'BEARISH'
+                                          ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                                          : 'bg-white/[0.05] border-white/10 text-slate-300'
+                                    }`}
+                                  >
+                                    {sig.label} {sig.direction === 'BULLISH' ? '↑' : sig.direction === 'BEARISH' ? '↓' : '•'}
+                                  </span>
+                                ))}
+                                {alert.indicatorSignals.length > 4 && (
+                                  <span className="px-1 py-0.5 text-[10px] font-mono text-slate-400">
+                                    +{alert.indicatorSignals.length - 4}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </td>
 
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-200 whitespace-nowrap">

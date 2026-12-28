@@ -133,6 +133,14 @@ export interface ScoutFibLevel {
   zone?: ScoutFibZone;
 }
 
+export interface ScoutIndicatorSignal {
+  key: string;
+  label: string;
+  direction: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  valueText: string;
+  summary: string;
+}
+
 export interface ScoutAlert {
   id: string;
   pair: string;
@@ -168,6 +176,10 @@ export interface ScoutAlert {
   htfFibLevels?: ScoutFibLevel[];
   ltfSwingHigh?: ScoutSwingAnchor;
   ltfSwingLow?: ScoutSwingAnchor;
+  strategyId?: string;
+  strategyName?: string;
+  strategyIndicatorKeys?: string[];
+  indicatorSignals?: ScoutIndicatorSignal[];
   overlays: ScoutChartOverlay[];
 }
 
@@ -263,6 +275,10 @@ export interface ScoutChartFocus {
   exitTime?: number;
   exitPrice?: number;
   entryZone?: ScoutFibZone;
+  strategyId?: string;
+  strategyName?: string;
+  strategyIndicatorKeys?: string[];
+  indicatorSignals?: ScoutIndicatorSignal[];
 }
 
 export type ScoutCooldownMap = Record<string, number>;

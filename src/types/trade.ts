@@ -568,6 +568,9 @@ export interface UserSettings {
   notificationPreferences?: NotificationPreferences;
   widgetPreferences?: WidgetPreferences;
   tradingViewStudies?: string[];
+  strategyIndicators?: Record<string, string[]>;
+  autoApplyScoutStudies?: boolean;
+  activeScoutStrategyId?: string;
   onboardingCompletedVersion?: number;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;

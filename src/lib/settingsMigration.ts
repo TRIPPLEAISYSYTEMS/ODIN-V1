@@ -108,6 +108,21 @@ export function hydrateSettingsWithDefaults(
     ...(Array.isArray(src.tradingViewStudies)
       ? { tradingViewStudies: src.tradingViewStudies.filter((s): s is string => typeof s === 'string') }
       : {}),
+    ...(src.strategyIndicators && typeof src.strategyIndicators === 'object' && !Array.isArray(src.strategyIndicators)
+      ? {
+          strategyIndicators: Object.fromEntries(
+            Object.entries(src.strategyIndicators)
+              .filter(([k, v]) => typeof k === 'string' && Array.isArray(v))
+              .map(([k, v]) => [k, (v as unknown[]).filter((s): s is string => typeof s === 'string')])
+          ),
+        }
+      : {}),
+    ...(typeof src.autoApplyScoutStudies === 'boolean'
+      ? { autoApplyScoutStudies: src.autoApplyScoutStudies }
+      : {}),
+    ...(typeof src.activeScoutStrategyId === 'string' && src.activeScoutStrategyId.trim()
+      ? { activeScoutStrategyId: src.activeScoutStrategyId.trim() }
+      : {}),
   };
 
   return stripSecretsFromSettings(merged);

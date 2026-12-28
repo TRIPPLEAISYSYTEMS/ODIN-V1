@@ -19,6 +19,7 @@ import { EditInstrumentModal } from './EditInstrumentModal';
 import { ImportBackupModal } from './ImportBackupModal';
 import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/IntegrationsSection';
 import { WidgetsSection } from './settings/WidgetsSection';
+import { StrategyIndicatorsCard } from './settings/StrategyIndicatorsCard';
 import type { ImportPreview } from '../lib/importExport';
 import { TRADE_PLAN_PRESETS, type TradePlanPreset } from '../data/tradePlanPresets';
 import {
@@ -870,6 +871,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 </div>
               ))}
             </div>
+            <StrategyIndicatorsCard
+              strategies={strategies}
+              settings={settings}
+              onUpdateSettings={updateSettings}
+            />
           </div>
         )}
 

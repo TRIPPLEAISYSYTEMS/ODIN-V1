@@ -232,6 +232,51 @@ export const ScoutSetupDrawer: React.FC<ScoutSetupDrawerProps> = ({
         </div>
       </div>
 
+      {/* Strategy Indicator Signals */}
+      {(alert.strategyName || (alert.indicatorSignals && alert.indicatorSignals.length > 0)) && (
+        <div className="space-y-2.5 border-b border-white/10 pb-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-slate-200">
+              {alert.strategyName ? `${alert.strategyName} Indicators` : 'Strategy Indicators'}
+            </h3>
+            {alert.indicatorSignals && alert.indicatorSignals.length > 0 && (
+              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                {alert.indicatorSignals.length} evaluated
+              </span>
+            )}
+          </div>
+          {alert.indicatorSignals && alert.indicatorSignals.length > 0 ? (
+            <ul className="space-y-1.5">
+              {alert.indicatorSignals.map((sig) => {
+                const badgeClass =
+                  sig.direction === 'BULLISH'
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                    : sig.direction === 'BEARISH'
+                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                      : 'bg-white/[0.06] border-white/15 text-slate-300';
+                return (
+                  <li key={sig.key} className="flex items-start justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${badgeClass}`}>
+                          {sig.label} · {sig.direction === 'BULLISH' ? 'Bull' : sig.direction === 'BEARISH' ? 'Bear' : 'Neutral'}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-200 tabular-nums">{sig.valueText}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">{sig.summary}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-[11px] text-slate-400">
+              No chart indicators selected for this strategy. Customize in Settings → Strategies.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Optional On-Tap AI Brief */}
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">

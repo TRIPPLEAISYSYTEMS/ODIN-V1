@@ -194,6 +194,74 @@ export const TRADINGVIEW_STUDY_CATALOG: TradingViewStudyPreset[] = [
     tvStudyId: 'MF@tv-basicstudies',
     catalogType: 'MFI',
   },
+  {
+    key: 'wma_20',
+    label: 'WMA 20',
+    shortLabel: 'WMA 20',
+    category: 'Trend',
+    tvStudyId: 'MAWeighted@tv-basicstudies',
+    inputs: { length: 20 },
+    catalogType: 'WMA',
+  },
+  {
+    key: 'vwma',
+    label: 'VWMA (Volume Weighted MA)',
+    shortLabel: 'VWMA',
+    category: 'Trend',
+    tvStudyId: 'VWMA@tv-basicstudies',
+  },
+  {
+    key: 'adx',
+    label: 'Directional Movement / ADX',
+    shortLabel: 'ADX',
+    category: 'Trend',
+    tvStudyId: 'DM@tv-basicstudies',
+    catalogType: 'ADX',
+  },
+  {
+    key: 'keltner',
+    label: 'Keltner Channels',
+    shortLabel: 'Keltner',
+    category: 'Volatility',
+    tvStudyId: 'KeltnerChannels@tv-basicstudies',
+    catalogType: 'KELTNER',
+  },
+  {
+    key: 'donchian',
+    label: 'Donchian Channels',
+    shortLabel: 'Donchian',
+    category: 'Volatility',
+    tvStudyId: 'DonchianChannels@tv-basicstudies',
+    catalogType: 'DONCHIAN',
+  },
+  {
+    key: 'roc',
+    label: 'Rate of Change (ROC)',
+    shortLabel: 'ROC',
+    category: 'Momentum',
+    tvStudyId: 'ROC@tv-basicstudies',
+  },
+  {
+    key: 'momentum',
+    label: 'Momentum (MOM)',
+    shortLabel: 'MOM',
+    category: 'Momentum',
+    tvStudyId: 'MOM@tv-basicstudies',
+  },
+  {
+    key: 'williams_r',
+    label: 'Williams %R',
+    shortLabel: 'Will %R',
+    category: 'Momentum',
+    tvStudyId: 'WilliamR@tv-basicstudies',
+  },
+  {
+    key: 'cmf',
+    label: 'Chaikin Money Flow (CMF)',
+    shortLabel: 'CMF',
+    category: 'Volume',
+    tvStudyId: 'CMF@tv-basicstudies',
+  },
 ];
 
 const STUDY_PRESET_BY_KEY = new Map<string, TradingViewStudyPreset>(
@@ -213,10 +281,6 @@ const CATALOG_TYPE_LABELS: Record<string, string> = {
   FRVP: 'Fixed Range VP',
   ANCHORED_VWAP: 'Anchored VWAP',
   SUPERTREND: 'Supertrend',
-  KELTNER: 'Keltner Channels',
-  DONCHIAN: 'Donchian Channels',
-  WMA: 'WMA',
-  ADX: 'ADX / DI',
   SMC_SWINGS: 'SMC Swings',
   SMC_MSS: 'SMC MSS/BOS',
   SMC_FVG: 'SMC FVG',
@@ -226,7 +290,7 @@ const CATALOG_TYPE_LABELS: Record<string, string> = {
   CANDLE_PATTERNS: 'Candle Patterns',
 };
 
-export const DEFAULT_TRADINGVIEW_STUDY_KEYS: string[] = ['volume'];
+export const DEFAULT_TRADINGVIEW_STUDY_KEYS: string[] = [];
 
 export const MAX_TRADINGVIEW_STUDIES = 12;
 
@@ -329,35 +393,56 @@ export function getTradingViewStudyPreset(key: string): TradingViewStudyPreset |
 
 /**
  * Resolves native TradingView built-in studies to apply when viewing a Scout setup.
- * Always preserves the user's preferred studies, then layers context-matched native
- * TradingView indicators for the setup (without exceeding MAX_TRADINGVIEW_STUDIES).
+ * Always preserves the user's preferred studies, then layers either:
+ *   1. The explicit strategy-selected indicators (`strategyIndicatorKeys` / `focus.strategyIndicatorKeys`), OR
+ *   2. Context-matched native TradingView defaults when no strategy selection is supplied.
  */
 export function buildScoutTradingViewStudies(
   focus: {
     timeframe?: string;
     primaryLabel?: string;
     entryZone?: string;
+    strategyIndicatorKeys?: string[];
     overlays?: Array<{ kind?: string; category?: string; id?: string }>;
   } | null | undefined,
   preferredStudyKeys: string[],
-  autoApplyScoutStudies = true
-): { studyKeys: string[]; autoAddedKeys: string[] } {
+  autoApplyScoutStudies = true,
+  strategyIndicatorKeys?: string[]
+): { studyKeys: string[]; autoAddedKeys: string[]; nonNativeKeys: string[] } {
   const baseKeys = sanitizeTradingViewStudies(preferredStudyKeys) ?? [...DEFAULT_TRADINGVIEW_STUDY_KEYS];
   if (!focus || !autoApplyScoutStudies) {
-    return { studyKeys: baseKeys, autoAddedKeys: [] };
+    return { studyKeys: baseKeys, autoAddedKeys: [], nonNativeKeys: [] };
   }
 
   const combined = [...baseKeys];
   const existing = new Set(baseKeys);
   const autoAddedKeys: string[] = [];
+  const nonNativeKeys: string[] = [];
 
   const addIfMissing = (key: string) => {
     if (existing.has(key) || combined.length >= MAX_TRADINGVIEW_STUDIES) return;
-    if (!STUDY_PRESET_BY_KEY.has(key)) return;
+    if (!STUDY_PRESET_BY_KEY.has(key)) {
+      if (!nonNativeKeys.includes(key)) nonNativeKeys.push(key);
+      return;
+    }
     existing.add(key);
     combined.push(key);
     autoAddedKeys.push(key);
   };
+
+  const explicitStrategyKeys =
+    strategyIndicatorKeys !== undefined
+      ? strategyIndicatorKeys
+      : focus.strategyIndicatorKeys;
+
+  if (Array.isArray(explicitStrategyKeys)) {
+    for (const rawKey of explicitStrategyKeys) {
+      if (typeof rawKey === 'string' && rawKey.trim()) {
+        addIfMissing(rawKey.trim());
+      }
+    }
+    return { studyKeys: combined, autoAddedKeys, nonNativeKeys };
+  }
 
   addIfMissing('volume');
 
@@ -399,7 +484,7 @@ export function buildScoutTradingViewStudies(
     addIfMissing('rsi');
   }
 
-  return { studyKeys: combined, autoAddedKeys };
+  return { studyKeys: combined, autoAddedKeys, nonNativeKeys };
 }
 
 /**
@@ -419,7 +504,14 @@ export function buildTradingViewStudyOverrides(): Record<string, unknown> {
     'bollinger bands.plots background.color': 'rgba(56, 189, 248, 0.06)',
     'moving average exponential.plot.color': '#f59e0b',
     'moving average.plot.color': '#38bdf8',
+    'moving average weighted.plot.color': '#2dd4bf',
+    'vwma.vwma.color': '#f472b6',
     'vwap.vwap.color': '#a855f7',
+    'keltner channels.upper.color': 'rgba(16, 185, 129, 0.65)',
+    'keltner channels.lower.color': 'rgba(16, 185, 129, 0.65)',
+    'donchian channels.upper.color': 'rgba(245, 158, 11, 0.7)',
+    'donchian channels.lower.color': 'rgba(245, 158, 11, 0.7)',
+    'chaikin money flow.plot.color': '#34d399',
   };
 }
 

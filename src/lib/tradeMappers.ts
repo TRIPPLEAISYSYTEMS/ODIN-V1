@@ -23,6 +23,7 @@ import {
   validateRowEnvelope,
 } from './validation/dbRowSchemas';
 import { sanitizeTradingViewStudies } from './charting/tradingViewStudies';
+import { sanitizeStrategyIndicatorsMap } from './scout/strategyIndicators';
 
 export function tradeToDbRecord(trade: Trade, userId: string) {
   return {
@@ -388,6 +389,18 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
       preferencesMeta.tradingViewStudies = cleanStudies;
     }
   }
+  if (safe.strategyIndicators && typeof safe.strategyIndicators === 'object') {
+    const cleanMap = sanitizeStrategyIndicatorsMap(safe.strategyIndicators);
+    if (cleanMap !== undefined) {
+      preferencesMeta.strategyIndicators = cleanMap;
+    }
+  }
+  if (typeof safe.autoApplyScoutStudies === 'boolean') {
+    preferencesMeta.autoApplyScoutStudies = safe.autoApplyScoutStudies;
+  }
+  if (typeof safe.activeScoutStrategyId === 'string' && safe.activeScoutStrategyId.trim()) {
+    preferencesMeta.activeScoutStrategyId = safe.activeScoutStrategyId.trim();
+  }
   if (typeof safe.onboardingCompletedVersion === 'number') {
     preferencesMeta.onboardingCompletedVersion = safe.onboardingCompletedVersion;
   }
@@ -445,6 +458,10 @@ export function dbRecordToSettings(row: any): UserSettings {
   const sanitizedTvStudies =
     prefsMeta.tradingViewStudies !== undefined
       ? sanitizeTradingViewStudies(prefsMeta.tradingViewStudies)
+      : undefined;
+  const sanitizedStrategyIndicators =
+    prefsMeta.strategyIndicators !== undefined
+      ? sanitizeStrategyIndicatorsMap(prefsMeta.strategyIndicators)
       : undefined;
 
   return {
@@ -581,6 +598,15 @@ export function dbRecordToSettings(row: any): UserSettings {
       : {}),
     ...(sanitizedWidgets ? { widgetPreferences: sanitizedWidgets } : {}),
     ...(sanitizedTvStudies !== undefined ? { tradingViewStudies: sanitizedTvStudies } : {}),
+    ...(sanitizedStrategyIndicators !== undefined
+      ? { strategyIndicators: sanitizedStrategyIndicators }
+      : {}),
+    ...(typeof prefsMeta.autoApplyScoutStudies === 'boolean'
+      ? { autoApplyScoutStudies: prefsMeta.autoApplyScoutStudies }
+      : {}),
+    ...(typeof prefsMeta.activeScoutStrategyId === 'string' && prefsMeta.activeScoutStrategyId.trim()
+      ? { activeScoutStrategyId: prefsMeta.activeScoutStrategyId.trim() }
+      : {}),
     ...(typeof prefsMeta.onboardingCompletedVersion === 'number'
       ? { onboardingCompletedVersion: prefsMeta.onboardingCompletedVersion }
       : {}),

@@ -53,6 +53,30 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-28 — Strict 7-Item ICT / SMC Default Indicators Only
+- **ICT / SMC Defaults (`src/lib/scout/strategyIndicators.ts`, `src/lib/charting/tradingViewStudies.ts`)**:
+  - Added dedicated `'ICT / SMC'` category at the top of `STRATEGY_INDICATOR_CATALOG` with strictly the 7 owner-selected tools: `fib_pd` (Fib Tool showing Premium & Discount), `liquidity` (Nearby Liquidity BSL/SSL), `fvg` (Fair Value Gap), `ifvg` (Inverse FVG), `ob` (Order Block), `sz` (Supply Zone), and `dz` (Demand Zone).
+  - Updated `getDefaultIndicatorsForStrategy()` so `strat-ict-smc`, `strat-general` (default playbook), `!strategy`, and custom ICT/SMC strategies default **exclusively** to `ICT_SMC_DEFAULT_INDICATOR_KEYS` (no `volume`, `vwap`, `pivots`, `atr`, `rsi`, or EMAs).
+  - Implemented deterministic real-detector evaluation inside `evaluateStrategyIndicators()` for all 7 ICT/SMC indicators using `findMajorSwingAnchors`, `classifyPriceDiscountPremium`, `detectNearbyLiquidityLevels`, `detectFairValueGap`, `detectInverseFairValueGaps`, `detectPivotOrderBlocks`/`detectOrderBlocks`, and `detectSupplyDemandZones`.
+  - Changed `DEFAULT_TRADINGVIEW_STUDY_KEYS` to `[]` so TradingView charts do not force `Volume` by default when unset.
+- **Pine Script v5 & Settings Alignment (`src/lib/charting/pineScriptGenerator.ts`, `src/components/settings/StrategyIndicatorsCard.tsx`, `src/components/TradingViewWidget.tsx`)**:
+  - Split Pine Script v5 toggles into separate `showFib`/`showHtfZones`, `showLiquidity`, `showFvgs`, `showIfvgs`, `showObs`, `showSz`, and `showDz`, honoring `focus.strategyIndicatorKeys` and defaulting `showEmas` and `showStructure` to `false` for clean ICT/SMC charts.
+  - Placed `'ICT / SMC'` first in **Settings → Strategies** (`StrategyIndicatorsCard`) and formatted non-native indicator labels nicely in the TradingView popover (`Fib P/D, Liq, FVG, iFVG, OB, SZ, DZ`).
+- **Verified**: `strategyIndicators.test.tsx` + `tradingViewStudies.test.tsx` (`16/16`), full `npx vitest run --coverage --maxWorkers=2 --reporter=dot` exited `0`, `npm ci --dry-run`, `PUBLIC_BASE_PATH="/ODIN-V1/" npm run build && cp dist/index.html dist/404.html`, `compile_applet`, and `lint_applet` passed.
+
+### 2026-12-28 — Strategy-Driven Scout & TradingView Indicators + Settings Selector
+- **Expanded Indicator Catalog & Evaluation Engine (`src/lib/charting/tradingViewStudies.ts`, `src/lib/scout/strategyIndicators.ts`)**:
+  - Added 9 verified `@tv-basicstudies` TradingView studies (`wma_20`, `vwma`, `adx`, `keltner`, `donchian`, `roc`, `momentum`, `williams_r`, `cmf`) with dark-theme style overrides, plus Scout/Pine-only `supertrend` (`nativeTradingView: false`).
+  - Added deterministic presets for built-in strategies (`strat-ict-smc`, `strat-trend-following`, `strat-breakout`, `strat-mean-reversion`, `strat-general`), keyword inference for custom strategies, and real-candle `evaluateStrategyIndicators()` covering all 30 indicators.
+- **Per-Strategy Persistence & Settings UI (`src/types/trade.ts`, `src/types/scout.ts`, `src/lib/settingsMigration.ts`, `src/lib/tradeMappers.ts`, `src/components/settings/StrategyIndicatorsCard.tsx`, `src/components/SettingsPanel.tsx`)**:
+  - Persisted `strategyIndicators`, `activeScoutStrategyId`, and `autoApplyScoutStudies` in `UserSettings` / Supabase `preferences_meta` (sanitized, capped at 12 per strategy, preserving explicit `[]`).
+  - Added `StrategyIndicatorsCard` under **Settings → Strategies** with an Auto-load toggle, active Scout strategy selector, grouped indicator toggles, honest `Pine/Scout` tags for non-native indicators, Clear All, and Reset to Recommended.
+- **Scout & TradingView Wiring (`src/lib/scout/scoutEngine.ts`, `src/components/ScoutAgentView.tsx`, `src/components/scout/ScoutSetupDrawer.tsx`, `src/components/TradingViewWidget.tsx`)**:
+  - Wired selected strategy and its indicator keys into `evaluatePairScout()`, `ScoutAlert`, `ScoutChartFocus`, `ScoutSetupDrawer`, radar feed badges, and trade ticket notes.
+  - Updated `ScoutAgentView` Playbook drawer with a Strategy Playbook selector, active indicator chips, and a **Customize in Settings** link.
+  - Updated `TradingViewWidget` to sync `autoApplyScoutStudies` with Settings, pass `strategyIndicatorKeys` to `buildScoutTradingViewStudies()`, and display the active Scout strategy plus non-native Pine/Scout notices in the **TV Indicators** popover.
+- **Verified**: `src/lib/__tests__/strategyIndicators.test.tsx` + `tradingViewStudies.test.tsx` (`16/16`), full `npx vitest run --coverage --maxWorkers=2 --reporter=dot` exited `0` (all thresholds met; `strategyIndicators.ts` `88.98%` stmts / `98.05%` lines), `npm ci --dry-run`, `PUBLIC_BASE_PATH="/ODIN-V1/" npm run build && cp dist/index.html dist/404.html` (`1.71s`, PWA `54` entries), `compile_applet`, and `lint_applet` passed.
+
 ### 2026-12-28 — Complete Server Governance, Widget Feed & CI Auto-Commit Fix
 - **Root-Cause Fix for AI Studio "Pull Changes from GitHub" Loop (`.github/workflows/ci-deploy.yml`, `package-lock.json`)**:
   - Disabled automatic `chore(release): bump version` commits back to `main` on every push (which caused GitHub to immediately diverge from AI Studio on every push and keep prompting to pull `package.json`). Version bumping remains available manually via `workflow_dispatch` (`bump_version: true`) or `npm run version:bump`.

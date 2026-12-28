@@ -16,6 +16,7 @@ import {
   computeFullTradeMarkups,
 } from '../charting/tradeMarkups';
 import { calculateATR, calculateEMA, type CandleData } from '../indicators';
+import { evaluateStrategyIndicators, sanitizeStrategyIndicatorKeys } from './strategyIndicators';
 import { classifyTradeSession } from '../tradingDay';
 import type { POIType, Timeframe, Trade, UserSettings } from '../../types/trade';
 import type {
@@ -847,6 +848,12 @@ export interface EvaluatePairScoutInput {
   dataSource: 'LIVE' | 'CACHED' | 'RESAMPLED';
   nowMs?: number;
   cooldownMap?: ScoutCooldownMap;
+  /** Optional user-selected strategy playbook & its chart/confluence indicators */
+  strategy?: {
+    id: string;
+    name: string;
+    indicatorKeys?: string[];
+  };
 }
 
 /**
@@ -866,9 +873,20 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
     dataSource,
     nowMs = Date.now(),
     cooldownMap = {},
+    strategy,
   } = input;
 
   if (ltfCandles.length < 10) return [];
+
+  const strategyIndicatorKeys =
+    strategy?.indicatorKeys !== undefined
+      ? sanitizeStrategyIndicatorKeys(strategy.indicatorKeys) ?? []
+      : undefined;
+  const strategyDecimals = getPriceDecimalsForPair(pair, ltfCandles[ltfCandles.length - 1].close);
+  const indicatorSignals =
+    strategyIndicatorKeys && strategyIndicatorKeys.length > 0
+      ? evaluateStrategyIndicators(ltfCandles, strategyIndicatorKeys, strategyDecimals)
+      : [];
 
   const htfEv = collectHtfEvidence(htfCandles, htfTimeframe, config);
   const ltfEv = collectLtfEvidence(ltfCandles, ltfTimeframe, config);
@@ -1007,6 +1025,9 @@ export function evaluatePairScout(input: EvaluatePairScoutInput): ScoutAlert[] {
       ...(fullMarkups.htfFibLevels.length > 0 ? { htfFibLevels: fullMarkups.htfFibLevels } : {}),
       ...(fullMarkups.ltfSwingHigh ? { ltfSwingHigh: fullMarkups.ltfSwingHigh } : {}),
       ...(fullMarkups.ltfSwingLow ? { ltfSwingLow: fullMarkups.ltfSwingLow } : {}),
+      ...(strategy ? { strategyId: strategy.id, strategyName: strategy.name } : {}),
+      ...(strategyIndicatorKeys !== undefined ? { strategyIndicatorKeys } : {}),
+      ...(indicatorSignals.length > 0 ? { indicatorSignals } : {}),
       overlays,
     });
   }
@@ -1240,6 +1261,12 @@ export function buildChartFocusFromScoutAlert(
     createdAt: Date.now(),
     source: 'SCOUT',
     entryZone,
+    ...(alert.strategyId ? { strategyId: alert.strategyId } : {}),
+    ...(alert.strategyName ? { strategyName: alert.strategyName } : {}),
+    ...(alert.strategyIndicatorKeys !== undefined ? { strategyIndicatorKeys: alert.strategyIndicatorKeys } : {}),
+    ...(alert.indicatorSignals && alert.indicatorSignals.length > 0
+      ? { indicatorSignals: alert.indicatorSignals }
+      : {}),
   };
 }
 
@@ -1259,8 +1286,16 @@ export function buildTradePrefillFromScoutAlert(
 
   const summaryLines = [
     `Scout Alert: ${alert.primaryLabel} (${alert.triggerEvent === 'FIRST_TAP' ? 'First Fresh Retest' : 'Formation'})`,
+    ...(alert.strategyName ? [`Strategy: ${alert.strategyName}`] : []),
     `HTF (${alert.htfTimeframe}): ${alert.htfEvidence.map((e) => e.label).join(', ')}`,
     `LTF (${alert.ltfTimeframe}): ${alert.ltfEvidence.map((e) => e.label).join(', ')}`,
+    ...(alert.indicatorSignals && alert.indicatorSignals.length > 0
+      ? [
+          `Indicators: ${alert.indicatorSignals
+            .map((s) => `${s.label} ${s.direction} (${s.valueText})`)
+            .join(', ')}`,
+        ]
+      : []),
     alert.geometry.invalidationNote,
     ...(alert.aiBrief?.summary ? [`AI Brief: ${alert.aiBrief.summary}`] : []),
   ];

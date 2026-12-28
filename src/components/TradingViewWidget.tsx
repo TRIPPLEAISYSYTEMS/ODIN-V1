@@ -7,6 +7,7 @@ import {
   computeFibRetracementLevels,
   getPriceDecimalsForPair,
 } from '../lib/scout/scoutEngine';
+import { getStrategyIndicatorOption } from '../lib/scout/strategyIndicators';
 import { classifyPriceDiscountPremium } from '../lib/charting/tradeMarkups';
 import {
   buildScoutTradingViewStudies,
@@ -137,6 +138,9 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   const [indicatorsNotice, setIndicatorsNotice] = useState<string | null>(null);
   const [showMarkupDock, setShowMarkupDock] = useState(Boolean(scoutChartFocus));
   const [autoApplyScoutStudies, setAutoApplyScoutStudies] = useState<boolean>(() => {
+    if (typeof settings?.autoApplyScoutStudies === 'boolean') {
+      return settings.autoApplyScoutStudies;
+    }
     try {
       const saved = localStorage.getItem('odin_tv_auto_scout_studies_v1');
       return saved === null ? true : saved === 'true';
@@ -144,6 +148,11 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
       return true;
     }
   });
+  useEffect(() => {
+    if (typeof settings?.autoApplyScoutStudies === 'boolean') {
+      setAutoApplyScoutStudies(settings.autoApplyScoutStudies);
+    }
+  }, [settings?.autoApplyScoutStudies]);
   const [pineMode, setPineMode] = useState<'SETUP' | 'LIVE'>('SETUP');
   const [showPinePreview, setShowPinePreview] = useState(false);
   const [fibScope, setFibScope] = useState<'HTF' | 'LTF'>('HTF');
@@ -161,22 +170,31 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   }, [scoutChartFocus, currentPairForStudies]);
 
   const preferredStudyKeys = useMemo(() => resolveTradingViewStudyKeys(settings), [settings]);
-  const { studyKeys: activeStudyKeys, autoAddedKeys: scoutAutoAddedKeys } = useMemo(
-    () => buildScoutTradingViewStudies(activeScoutForPair, preferredStudyKeys, autoApplyScoutStudies),
+  const {
+    studyKeys: activeStudyKeys,
+    autoAddedKeys: scoutAutoAddedKeys,
+    nonNativeKeys: scoutNonNativeKeys,
+  } = useMemo(
+    () =>
+      buildScoutTradingViewStudies(
+        activeScoutForPair,
+        preferredStudyKeys,
+        autoApplyScoutStudies,
+        activeScoutForPair?.strategyIndicatorKeys
+      ),
     [activeScoutForPair, preferredStudyKeys, autoApplyScoutStudies]
   );
   const studiesSignature = activeStudyKeys.join(',');
 
   const toggleAutoApplyScoutStudies = () => {
-    setAutoApplyScoutStudies((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('odin_tv_auto_scout_studies_v1', String(next));
-      } catch {
-        // Ignore storage restrictions
-      }
-      return next;
-    });
+    const next = !autoApplyScoutStudies;
+    setAutoApplyScoutStudies(next);
+    try {
+      localStorage.setItem('odin_tv_auto_scout_studies_v1', String(next));
+    } catch {
+      // Ignore storage restrictions
+    }
+    updateSettings?.({ autoApplyScoutStudies: next });
   };
 
   const toggleTradingViewStudy = (key: string) => {
@@ -910,6 +928,24 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                   </button>
                 )}
               </div>
+
+              {activeScoutForPair && (activeScoutForPair.strategyName || scoutNonNativeKeys.length > 0) && (
+                <div className="rounded-lg bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] text-amber-100 space-y-0.5">
+                  {activeScoutForPair.strategyName && (
+                    <div>
+                      Scout Strategy: <span className="font-semibold text-amber-200">{activeScoutForPair.strategyName}</span>
+                    </div>
+                  )}
+                  {scoutNonNativeKeys.length > 0 && (
+                    <div className="text-[10px] text-amber-200/90">
+                      Runs in Scout + Pine Script v5 (not a free TradingView built-in):{' '}
+                      {scoutNonNativeKeys
+                        .map((k) => getStrategyIndicatorOption(k)?.shortLabel || k)
+                        .join(', ')}.
+                    </div>
+                  )}
+                </div>
+              )}
 
               {indicatorsNotice && (
                 <div

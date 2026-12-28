@@ -73,23 +73,37 @@ export function generateScoutSetupPineScript(
   const [winLeft, winRightRaw] = sanitizeTimeSpan(startFallback, nowFallback, startFallback, nowFallback, stepMs);
   const winRight = winRightRaw + stepMs * 8;
 
+  const stratKeys = Array.isArray(focus.strategyIndicatorKeys)
+    ? new Set(focus.strategyIndicatorKeys)
+    : null;
+  const defFib = stratKeys ? stratKeys.has('fib_pd') : true;
+  const defLiq = stratKeys ? stratKeys.has('liquidity') : true;
+  const defFvg = stratKeys ? stratKeys.has('fvg') : true;
+  const defIfvg = stratKeys ? stratKeys.has('ifvg') : true;
+  const defOb = stratKeys ? stratKeys.has('ob') : true;
+  const defSz = stratKeys ? stratKeys.has('sz') : true;
+  const defDz = stratKeys ? stratKeys.has('dz') : true;
+  const defEmas = stratKeys ? (stratKeys.has('ema_20') || stratKeys.has('ema_50')) : false;
+
   const title = escapePineString(`ODIN Scout · ${focus.pair} ${focus.timeframe} (${focus.direction})`);
   const lines: string[] = [
     '//@version=5',
     `indicator("${title}", shorttitle="ODIN ${escapePineString(focus.pair)}", overlay=true, max_boxes_count=200, max_lines_count=200, max_labels_count=200)`,
     '',
     '// === Display Toggles ===',
-    'showFib       = input.bool(true,  "Show Fib Retracement (0 / 0.5 / 1)")',
-    'showHtfZones  = input.bool(true,  "Show HTF Premium & Discount Zones")',
-    'showObs       = input.bool(true,  "Show Pivot Order Blocks (OB)")',
-    'showFvgs      = input.bool(true,  "Show FVG & iFVG Boxes")',
-    'showSd        = input.bool(true,  "Show Supply & Demand Zones")',
-    'showStructure = input.bool(true,  "Show BOS / MSS & HH/HL/LH/LL Swings")',
-    'showLiquidity = input.bool(true,  "Show Nearby Liquidity (BSL / SSL)")',
+    `showFib       = input.bool(${defFib},  "Show Fib Retracement (0 / 0.5 / 1)")`,
+    `showHtfZones  = input.bool(${defFib},  "Show HTF Premium & Discount Zones")`,
+    `showLiquidity = input.bool(${defLiq},  "Show Nearby Liquidity (BSL / SSL)")`,
+    `showFvgs      = input.bool(${defFvg},  "Show Fair Value Gap (FVG) Boxes")`,
+    `showIfvgs     = input.bool(${defIfvg}, "Show Inverse FVG (iFVG) Boxes")`,
+    `showObs       = input.bool(${defOb},   "Show Pivot Order Blocks (OB)")`,
+    `showSz        = input.bool(${defSz},   "Show Supply Zones (SZ)")`,
+    `showDz        = input.bool(${defDz},   "Show Demand Zones (DZ)")`,
+    'showStructure = input.bool(false, "Show BOS / MSS & HH/HL/LH/LL Swings")',
     'showPlan      = input.bool(true,  "Show Entry / SL / TP Levels")',
-    'showEmas      = input.bool(true,  "Show EMA 20 / 50")',
+    `showEmas      = input.bool(${defEmas}, "Show EMA 20 / 50")`,
     '',
-    '// === Native Trend EMAs ===',
+    '// === Optional Trend EMAs (disabled by default for ICT/SMC) ===',
     'ema20 = ta.ema(close, 20)',
     'ema50 = ta.ema(close, 50)',
     'plot(showEmas ? ema20 : na, "EMA 20", color=color.new(#f59e0b, 0), linewidth=1)',
@@ -139,8 +153,14 @@ export function generateScoutSetupPineScript(
   // 2. Categorized Zone Boxes
   const htfZones = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'HTF_ZONE');
   const obs = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'OB').slice(0, 6);
-  const fvgs = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && (o.category === 'FVG' || o.category === 'IFVG')).slice(0, 8);
-  const sds = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'SUPPLY_DEMAND').slice(0, 4);
+  const fvgs = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'FVG').slice(0, 6);
+  const ifvgs = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'IFVG').slice(0, 6);
+  const szs = focus.overlays
+    .filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'SUPPLY_DEMAND' && /supply/i.test(o.label))
+    .slice(0, 4);
+  const dzs = focus.overlays
+    .filter((o): o is Extract<typeof o, { kind: 'zone' }> => o.kind === 'zone' && o.category === 'SUPPLY_DEMAND' && !/supply/i.test(o.label))
+    .slice(0, 4);
 
   const emitZones = (guard: string, items: typeof htfZones, transp: number) => {
     if (items.length === 0) return;
@@ -160,7 +180,9 @@ export function generateScoutSetupPineScript(
   emitZones('showHtfZones', htfZones, 92);
   emitZones('showObs', obs, 82);
   emitZones('showFvgs', fvgs, 84);
-  emitZones('showSd', sds, 86);
+  emitZones('showIfvgs', ifvgs, 84);
+  emitZones('showSz', szs, 86);
+  emitZones('showDz', dzs, 86);
 
   // 3. Structure Lines (BOS / MSS), Liquidity Lines, and Trade Plan Lines
   const bosMss = focus.overlays.filter((o): o is Extract<typeof o, { kind: 'line' }> => o.kind === 'line' && (o.category === 'BOS' || o.category === 'MSS')).slice(0, 6);
@@ -252,7 +274,7 @@ export function generateOdinLiveSmcPineScript(): string {
     'showLiquidity = input.bool(true, "Nearby Liquidity (BSL / SSL)")',
     'showFib       = input.bool(true, "Fib Retracement (0 / 0.5 / 1, Don\'t extend)")',
     'showHtfPd     = input.bool(true, "HTF Premium / Discount Zones")',
-    'showEmas      = input.bool(true, "EMA 20 & EMA 50")',
+    'showEmas      = input.bool(false, "EMA 20 & EMA 50")',
     '',
     '// === Trend EMAs ===',
     'plot(showEmas ? ta.ema(close, 20) : na, "EMA 20", color=#f59e0b, linewidth=1)',
