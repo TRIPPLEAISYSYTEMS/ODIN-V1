@@ -64,6 +64,14 @@ import type { EconomicNewsEvent } from '../../types/trade.js';
 import type { PriceAlert, WebhookExecutionLog } from '../../types/charting.js';
 import { BackgroundAlertManager, type UserLocalMarketHint } from './backgroundAlertLoop.js';
 import { WidgetRegistry } from './widgetRegistry.js';
+import {
+  SessionPolicyTracker,
+  resolveUserRole,
+  validateUploadedDocument,
+  MAX_SESSION_AGE_MS,
+  IDLE_SESSION_TIMEOUT_MS,
+  LOG_RETENTION_DAYS,
+} from './governance.js';
 
 export interface CreateAppOptions {
   trustProxyHops?: number;
@@ -89,6 +97,9 @@ export interface CreateAppOptions {
   secretStore?: SecretStore;
   allowMissingVaultConfig?: boolean;
   isViteDev?: boolean;
+  ownerAdminEmails?: string[];
+  sessionTracker?: SessionPolicyTracker;
+  nowFn?: () => number;
 }
 
 class HttpStatusError extends Error {
@@ -221,6 +232,13 @@ function extractJsonFromAiText(rawText: string): any | null {
 
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
+  const nowFn = options.nowFn ?? (() => Date.now());
+  const sessionTracker =
+    options.sessionTracker ??
+    new SessionPolicyTracker({
+      maxAgeMs: MAX_SESSION_AGE_MS,
+      idleTimeoutMs: IDLE_SESSION_TIMEOUT_MS,
+    });
 
   const parsedEnvHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '0', 10);
   const trustProxyHops =
@@ -391,7 +409,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
       if (error || !user) {
         return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
       }
+      const sessionKey = crypto.createHash('sha256').update(token).digest('hex');
+      const sessionCheck = sessionTracker.evaluateAndTouch(sessionKey, user.id, {
+        nowMs: nowFn(),
+      });
+      if (!sessionCheck.allowed) {
+        const message =
+          sessionCheck.reason === 'idle_timeout'
+            ? 'Session expired due to inactivity. Please sign in again.'
+            : 'Session exceeded maximum lifetime. Please sign in again.';
+        return res.status(401).json({ error: message, code: sessionCheck.reason });
+      }
       (req as any).user = user;
+      (req as any).userRole = resolveUserRole(user, options.ownerAdminEmails);
       return next();
     } else {
       const clientIp = (req.ip || req.socket.remoteAddress || '').toString();
@@ -1586,6 +1616,27 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
   });
 
+  app.get('/api/admin/status', (req: Request, res: Response) => {
+    if (!isCloudMode) {
+      return res.status(403).json({ error: 'Forbidden: Admin status requires cloud authentication.' });
+    }
+    const role = (req as any).userRole;
+    if (role !== 'owner_admin') {
+      return res.status(403).json({ error: 'Forbidden: owner_admin role required.' });
+    }
+    return res.json({
+      ok: true,
+      role,
+      sessionPolicy: {
+        maxAgeHours: Math.round(MAX_SESSION_AGE_MS / (60 * 60 * 1000)),
+        idleTimeoutMinutes: Math.round(IDLE_SESSION_TIMEOUT_MS / (60 * 1000)),
+      },
+      logRetentionDays: LOG_RETENTION_DAYS,
+      activeSessions: sessionTracker.size(),
+      checkedAt: new Date(nowFn()).toISOString(),
+    });
+  });
+
   app.delete('/api/account', async (req: Request, res: Response) => {
     const deletedTables: string[] = [];
 
@@ -1594,6 +1645,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
         ok: true,
         mode: 'local',
         deletedTables,
+        purgedAt: new Date(nowFn()).toISOString(),
+        logRetentionDays: LOG_RETENTION_DAYS,
         message: 'Local server session cleared. Clear browser IndexedDB and localStorage to remove local device data.',
       });
     }
@@ -1642,6 +1695,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
         }
       }
 
+      alertManager.clearMonitor(userId);
+      deletedTables.push('background_alert_monitors');
+
+      widgetRegistry.clearUser(userId);
+      deletedTables.push('widget_state_and_tokens');
+
+      sessionTracker.clearUser(userId);
+      deletedTables.push('active_sessions');
+
       if (supabaseAdmin.auth?.admin && typeof supabaseAdmin.auth.admin.deleteUser === 'function') {
         const { error: authDelErr } = await supabaseAdmin.auth.admin.deleteUser(userId);
         if (authDelErr) {
@@ -1655,8 +1717,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return res.json({
         ok: true,
         mode: 'cloud',
-        deletedUserId: userId,
         deletedTables,
+        purgedAt: new Date(nowFn()).toISOString(),
+        logRetentionDays: LOG_RETENTION_DAYS,
         message: 'Your account and associated cloud records have been permanently deleted.',
       });
     } catch (err: any) {
@@ -4019,13 +4082,15 @@ OUTPUT MUST be strict JSON with this exact schema:
     try {
       const { fileDataUrl, mimeType } = parseResult.data;
 
-      const matches = fileDataUrl.match(/^data:(.+);base64,(.+)$/);
-      if (!matches) {
-        return res.status(400).json({ error: 'Invalid data URL format' });
+      const validation = validateUploadedDocument(fileDataUrl, mimeType);
+      if (!validation.valid || !validation.mimeType || !validation.base64Data) {
+        return res.status(400).json({
+          error: validation.error || 'Invalid or unsupported document upload.',
+        });
       }
 
-      const detectedMimeType = mimeType || matches[1];
-      const base64Data = matches[2];
+      const detectedMimeType = validation.mimeType;
+      const base64Data = validation.base64Data;
 
       const prompt = `Analyze this uploaded strategy document or trading chart diagram.
 Extract the trading strategy rules, entry criteria, risk rules, and setup parameters.

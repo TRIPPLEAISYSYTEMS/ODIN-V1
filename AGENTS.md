@@ -51,6 +51,14 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-28 — Restored Server Governance Options & Fixed CI `tsc --noEmit` Errors
+- **Fixed `CreateAppOptions` & Governance Enforcement (`src/lib/server/app.ts`)**:
+  - Restored `ownerAdminEmails`, `sessionTracker`, and `nowFn` on `CreateAppOptions` and wired `SessionPolicyTracker` (24h max age / 1h idle timeout, keyed by SHA-256 hash of bearer token) + `resolveUserRole()` inside `authenticateRequest`.
+  - Restored `GET /api/admin/status` (requires `owner_admin` role; ignores spoofed `user_metadata.role`).
+  - Updated `DELETE /api/account` to clear `alertManager`, `widgetRegistry`, and `sessionTracker` for the user and return a non-PII receipt (`purgedAt`, `logRetentionDays`, no `deletedUserId`).
+  - Wired `validateUploadedDocument()` (MIME + magic bytes + size cap) in `POST /api/strategy/parse-document`.
+- **Verified**: `npm run lint` (`tsc --noEmit`) passed cleanly, `compile_applet` succeeded, and `fiveDocsGovernance.test.ts` (5/5), `complianceAudit.test.tsx` (8/8), and `apiEndpointsAudit.test.ts` (3/3) all passed.
+
 ### 2026-12-28 — TradingView-Only Charts, Scout Auto-Studies, Pine Script v5 Generator & SDK Adapter
 - **Pure TradingView Chart Workspace (`src/components/TradingViewWidget.tsx`, `src/components/ChartsView.tsx`, `src/components/UltimateMultiChartWorkspace.tsx`)**:
   - Removed `ScoutMarkupCanvas` rendering, `Split + Boxes` / `Boxes Canvas` toggles, and `Interactive Boxes` / `Lightweight Chart` buttons from `TradingViewWidget` and `ChartsView` so viewing charts and Scout suggestions uses **TradingView exclusively**.
