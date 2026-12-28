@@ -5,6 +5,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import {
   clearChunkReloadGuard,
   isDynamicImportError,
+  retryLazyImport,
   triggerChunkReloadOnce,
 } from '../chunkRecovery';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
@@ -35,6 +36,16 @@ describe('Stale Lazy-Chunk Recovery', () => {
     expect(triggerChunkReloadOnce({ force: true, reloadFn })).toBe(true);
     await new Promise((r) => setTimeout(r, 10));
     expect(reloadFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('wraps lazy module imports with retryLazyImport for normal and non-chunk failures', async () => {
+    const loader = retryLazyImport(async () => ({ default: 'ok-module' }));
+    await expect(loader()).resolves.toEqual({ default: 'ok-module' });
+
+    const failing = retryLazyImport(async () => {
+      throw new Error('Regular runtime load failure');
+    });
+    await expect(failing()).rejects.toThrow(/Regular runtime load failure/);
   });
 
   it('renders App Update Available screen for stale dynamic imports and preserves normal reset otherwise', () => {

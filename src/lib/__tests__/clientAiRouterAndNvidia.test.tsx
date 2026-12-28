@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_USER_SETTINGS, type UserSettings } from '../../types/trade';
-import { postAiEndpointWithFallback } from '../clientAiRouter';
+import {
+  postAiEndpointWithFallback,
+  resolveClientAiCredentials,
+  extractJsonFromAiTextClient,
+} from '../clientAiRouter';
 import { isMissingBackendResponse } from '../marketData/clientMarketRouter';
 import { setServerVaultEnabled } from '../aiClient';
-import { clearLocalVault } from '../localVault';
+import { clearLocalVault, saveLocalSecrets } from '../localVault';
 import { subscribeKeyFailover, type KeyFailoverEvent } from '../keyFailover';
 
 describe('Client AI Router, Non-JSON Gateway Errors & Static Host Fallback', () => {
@@ -60,6 +64,43 @@ describe('Client AI Router, Non-JSON Gateway Errors & Static Host Fallback', () 
     ).toBe(false);
   });
 
+  it('resolves credentials from local vault maps and deduplicates matching backup keys', () => {
+    saveLocalSecrets({
+      aiApiKeysByProvider: { NVIDIA: 'nvapi-vault-1' },
+      aiBackupApiKeysByProvider: { NVIDIA: 'nvapi-vault-1' },
+    });
+    const deduped = resolveClientAiCredentials({
+      ...DEFAULT_USER_SETTINGS,
+      aiConfig: { provider: 'NVIDIA', apiKey: '', model: '', baseUrl: '' },
+    });
+    expect(deduped.apiKey).toBe('nvapi-vault-1');
+    expect(deduped.backupApiKey).toBe('');
+    expect(deduped.model.length).toBeGreaterThan(0);
+
+    clearLocalVault();
+    saveLocalSecrets({ aiApiKey: 'legacy-key', aiBackupApiKey: 'legacy-backup' });
+    const legacy = resolveClientAiCredentials({
+      ...DEFAULT_USER_SETTINGS,
+      aiConfig: { provider: 'OPENAI', apiKey: '', model: 'gpt-4o-mini', baseUrl: '' },
+    });
+    expect(legacy.apiKey).toBe('legacy-key');
+    expect(legacy.backupApiKey).toBe('legacy-backup');
+  });
+
+  it('extracts JSON cleanly across <think> tags, markdown fences, and surrounded prose', () => {
+    expect(extractJsonFromAiTextClient('')).toBeNull();
+    expect(extractJsonFromAiTextClient('<think>thinking</think>{"ok":true}')).toEqual({ ok: true });
+    expect(
+      extractJsonFromAiTextClient('<think>unclosed reasoning')
+    ).toBeNull();
+    expect(
+      extractJsonFromAiTextClient('Here is the output:\n```json\n{"bias":"BULLISH"}\n```')
+    ).toEqual({ bias: 'BULLISH' });
+    expect(
+      extractJsonFromAiTextClient('Summary before {"confidence":82,"notes":"clean"} trailing text')
+    ).toEqual({ confidence: 82, notes: 'clean' });
+  });
+
   it('reports HTTP 504 HTML gateway responses explicitly instead of blaming API key or model', async () => {
     vi.stubGlobal(
       'fetch',
@@ -98,6 +139,265 @@ describe('Client AI Router, Non-JSON Gateway Errors & Static Host Fallback', () 
     expect(res.status).toBe(504);
     expect(res.error).toContain('HTTP 504');
     expect(res.error).not.toContain('Check API Key and model');
+  });
+
+  it('returns backend JSON successes and explicit non-JSON or unreachable backend errors cleanly', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ reply: 'Backend OK' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+    const okRes = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/chat',
+      body: { userMessage: 'hi' },
+      settings: DEFAULT_USER_SETTINGS,
+    });
+    expect(okRes).toEqual({
+      ok: true,
+      status: 200,
+      data: { reply: 'Backend OK' },
+      source: 'backend',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response('Bad Gateway Upstream Text', {
+          status: 502,
+          headers: { 'Content-Type': 'text/plain' },
+        })
+      )
+    );
+    const txtErr = await postAiEndpointWithFallback({
+      endpoint: '/api/ai/chat',
+      body: { userMessage: 'hi' },
+      settings: DEFAULT_USER_SETTINGS,
+    });
+    expect(txtErr.ok).toBe(false);
+    expect(txtErr.status).toBe(502);
+    expect(txtErr.error).toContain('Bad Gateway Upstream Text');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('Socket hang up');
+      })
+    );
+    const netErr = await postAiEndpointWithFallback({
+      endpoint: '/api/ai/chat',
+      body: { userMessage: 'hi' },
+      settings: DEFAULT_USER_SETTINGS,
+    });
+    expect(netErr.ok).toBe(false);
+    expect(netErr.error).toContain('Socket hang up');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('missing', { status: 404 }))
+    );
+    const noFallback = await postAiEndpointWithFallback({
+      endpoint: '/api/ai/custom',
+      body: {},
+      settings: DEFAULT_USER_SETTINGS,
+    });
+    expect(noFallback.ok).toBe(false);
+    expect(noFallback.status).toBe(404);
+    expect(noFallback.error).toContain('unavailable on this static host');
+  });
+
+  it('routes GEMINI and ANTHROPIC direct static fallbacks with inlineData, systemInstruction, and error reporting', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input.toString();
+        if (url.includes('/api/ai/')) {
+          return new Response('<html>404</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+        }
+        if (url.includes('generativelanguage.googleapis.com')) {
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'Gemini ' }, { text: 'Live OK' }] } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('api.anthropic.com')) {
+          return new Response(
+            JSON.stringify({ content: [{ text: '{"summary":"Anthropic OK"}' }] }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('bad', { status: 500 });
+      })
+    );
+
+    const gemRes = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'GEMINI', apiKey: 'gm-key', model: 'gemini-2.5-flash', baseUrl: '' },
+      },
+      directFallback: {
+        params: {
+          prompt: 'Analyze',
+          systemInstruction: 'Be concise',
+          temperature: 0.1,
+          maxTokens: 256,
+          responseMimeType: 'application/json',
+          inlineData: { mimeType: 'image/png', data: 'AAAA' },
+        },
+        buildResponseData: (text) => ({ reply: text }),
+      },
+    });
+    expect(gemRes.ok).toBe(true);
+    expect(gemRes.data?.reply).toBe('Gemini Live OK');
+
+    const claudeRes = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/coach',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: {
+          provider: 'ANTHROPIC',
+          apiKey: 'sk-ant-test',
+          model: 'claude-sonnet-4-5',
+          baseUrl: 'https://api.anthropic.com/v1',
+        },
+      },
+      directFallback: {
+        params: {
+          prompt: 'Review PDF',
+          systemInstruction: 'JSON only',
+          temperature: 0,
+          inlineData: { mimeType: 'application/pdf', data: 'JVBERi0x' },
+        },
+        buildResponseData: (text) => ({ reply: text }),
+      },
+    });
+    expect(claudeRes.ok).toBe(true);
+    expect(claudeRes.data?.reply).toContain('Anthropic OK');
+  });
+
+  it('handles OpenRouter endpoint normalization, reasoning fallback, HTTP-200 wrapped 429 failover, and missing credential errors', async () => {
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input.toString();
+        calledUrls.push(url);
+        if (url.includes('/api/ai/chat')) {
+          return new Response('<html>404</html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+        }
+        if (url === 'https://openrouter.ai/api/v1/chat/completions') {
+          const auth = new Headers(init?.headers).get('Authorization');
+          if (auth === 'Bearer or-primary') {
+            return new Response(
+              JSON.stringify({ error: { message: 'quota exceeded', code: 429 } }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: '<think>step 1</think>Final Answer',
+                    reasoning_content: 'hidden reasoning',
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ choices: [{ text: 'Fallback text choice' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      })
+    );
+
+    const orRes = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: {
+          provider: 'OPENROUTER',
+          apiKey: 'or-primary',
+          backupApiKey: 'or-backup',
+          model: 'openai/gpt-4o-mini',
+          baseUrl: 'https://openrouter.ai',
+        },
+      },
+      directFallback: {
+        params: {
+          prompt: 'Test',
+          systemInstruction: 'System',
+          inlineData: { mimeType: 'image/png', data: 'BBBB' },
+        },
+        buildResponseData: (text) => ({ reply: text }),
+      },
+    });
+    expect(orRes.ok).toBe(true);
+    expect(orRes.usedBackupKey).toBe(true);
+    expect(orRes.data?.reply).toBe('Final Answer');
+    expect(calledUrls).toContain('https://openrouter.ai/api/v1/chat/completions');
+
+    // Missing API key -> 401
+    const missingKey = await postAiEndpointWithFallback({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'GROQ', apiKey: '', model: 'llama-3.3-70b-versatile', baseUrl: '' },
+      },
+      directFallback: {
+        params: { prompt: 'Test' },
+        buildResponseData: (t) => ({ reply: t }),
+      },
+    });
+    expect(missingKey.ok).toBe(false);
+    expect(missingKey.status).toBe(401);
+
+    // Custom defaults to http://localhost:11434/v1/chat/completions
+    const customLocal = await postAiEndpointWithFallback<{ reply: string }>({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'CUSTOM', apiKey: '', model: 'local-model', baseUrl: '' },
+      },
+      directFallback: {
+        params: { prompt: 'Test' },
+        buildResponseData: (t) => ({ reply: t }),
+      },
+    });
+    expect(customLocal.ok).toBe(true);
+    expect(customLocal.data?.reply).toBe('Fallback text choice');
+    expect(calledUrls).toContain('http://localhost:11434/v1/chat/completions');
+
+    // Unknown provider without baseUrl -> 400 Custom Base URL required
+    const missingBaseUrl = await postAiEndpointWithFallback({
+      endpoint: '/api/ai/chat',
+      body: {},
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        aiConfig: { provider: 'OTHER_LLM' as any, apiKey: 'k-1', model: 'm-1', baseUrl: '' },
+      },
+      directFallback: {
+        params: { prompt: 'Test' },
+        buildResponseData: (t) => ({ reply: t }),
+      },
+    });
+    expect(missingBaseUrl.ok).toBe(false);
+    expect(missingBaseUrl.status).toBe(400);
+    expect(missingBaseUrl.error).toContain('Custom Base URL');
   });
 
   it('falls back to direct CORS AI call with primary->backup failover when static host returns 405 HTML', async () => {
