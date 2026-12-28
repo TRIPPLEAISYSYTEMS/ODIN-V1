@@ -8,8 +8,18 @@ export const LEGAL_PLACEHOLDERS = {
   websiteUrl: '[PUBLIC WEBSITE URL]',
 } as const;
 
-export const LEGAL_LAST_UPDATED = '2026-12-14';
+export const LEGAL_LAST_UPDATED = '2026-12-25';
 export const MINIMUM_USER_AGE = 18;
+
+export const GOVERNANCE_POLICY = {
+  regionBaseline: 'Global baseline including the United States',
+  maxSessionHours: 24,
+  idleTimeoutMinutes: 60,
+  logRetentionDays: 30,
+  paymentDataStored: false,
+  deletionPolicy:
+    'Immediate permanent deletion upon request across database tables, encrypted vaults, active alert monitors, widget tokens, and auth credentials. Operational logs expire within 30 days.',
+} as const;
 
 export interface ThirdPartySdkDisclosure {
   name: string;
@@ -55,6 +65,13 @@ export const SDK_DISCLOSURE_INVENTORY: ThirdPartySdkDisclosure[] = [
     gatingStatus: 'Active stylesheet link in index.html; can be self-hosted locally if strict zero-external-font mode is required.',
     docsUrl: 'https://developers.google.com/fonts/faq/privacy',
   },
+  {
+    name: 'Sentry Error & Performance Monitoring (@sentry/react, @sentry/node)',
+    purpose: 'Crash diagnostics, trace latency, anonymized structured operational logs (30-day retention), and optional user-submitted bug reports.',
+    dataProcessed: 'Error stack traces, route latency, and masked replay metadata only. Personal user info, cookies, HTTP headers/bodies, query strings, and AI prompts/outputs are explicitly disabled.',
+    gatingStatus: 'Enabled with privacy-safe defaults; replays mask all text and block all media.',
+    docsUrl: 'https://sentry.io/privacy/',
+  },
 ];
 
 export interface StorageKeyDisclosure {
@@ -77,7 +94,7 @@ export const STORAGE_DISCLOSURE_INVENTORY: StorageKeyDisclosure[] = [
     keyOrStore: 'sb-*-auth-token',
     category: 'Essential',
     mechanism: 'localStorage',
-    retention: 'Session / until sign-out or deletion',
+    retention: 'Max 24h session or 1h idle timeout (server-enforced); cleared on sign-out or deletion',
     purpose: 'Maintains Supabase PKCE authentication session when signed in.',
   },
   {

@@ -162,10 +162,22 @@ const CLIENT_INTERVAL_MS: Record<string, number> = {
   '1D': 86_400_000,
 };
 
+const inFlightCacheRequests = new Map<string, Promise<ClientCacheFetchResult>>();
+
 export async function fetchCandlesWithClientCache(
   params: ClientCacheFetchParams
 ): Promise<ClientCacheFetchResult> {
   const store = params.store ?? IndexedDBCandleMonthStore;
+  const dedupeKey =
+    store === IndexedDBCandleMonthStore
+      ? `${params.symbol.trim().toUpperCase()}|${params.interval}|${params.start}|${params.end}`
+      : null;
+
+  if (dedupeKey && inFlightCacheRequests.has(dedupeKey)) {
+    return inFlightCacheRequests.get(dedupeKey)!;
+  }
+
+  const run = async (): Promise<ClientCacheFetchResult> => {
   const barMs = CLIENT_INTERVAL_MS[params.interval] || 300_000;
   const startMs = Date.parse(params.start);
   const endMs = Date.parse(params.end);
@@ -259,4 +271,15 @@ export async function fetchCandlesWithClientCache(
     cachedMonths,
     fetchedMonths,
   };
+  };
+
+  if (!dedupeKey) {
+    return run();
+  }
+
+  const promise = run().finally(() => {
+    inFlightCacheRequests.delete(dedupeKey);
+  });
+  inFlightCacheRequests.set(dedupeKey, promise);
+  return promise;
 }

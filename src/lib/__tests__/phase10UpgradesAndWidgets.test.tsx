@@ -252,7 +252,12 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
       const tokJson = await tokRes.json();
       expect(typeof tokJson.token).toBe('string');
 
-      const feedRes = await fetch(`${srv.baseUrl}/api/widget/feed?token=${tokJson.token}`);
+      const queryTokFeed = await fetch(`${srv.baseUrl}/api/widget/feed?token=${tokJson.token}`);
+      expect(queryTokFeed.status).toBe(401);
+
+      const feedRes = await fetch(`${srv.baseUrl}/api/widget/feed`, {
+        headers: { Authorization: `Bearer ${tokJson.token}` },
+      });
       expect(feedRes.status).toBe(200);
       expect(feedRes.headers.get('cache-control')).toContain('no-store');
       const feedJson = await feedRes.json();
@@ -261,7 +266,9 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
 
       // Revoke token -> 401
       await fetch(`${srv.baseUrl}/api/widget/token`, { method: 'DELETE' });
-      const revokedFeed = await fetch(`${srv.baseUrl}/api/widget/feed?token=${tokJson.token}`);
+      const revokedFeed = await fetch(`${srv.baseUrl}/api/widget/feed`, {
+        headers: { Authorization: `Bearer ${tokJson.token}` },
+      });
       expect(revokedFeed.status).toBe(401);
 
       // Clear background monitor cleanly
@@ -272,7 +279,7 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
     }
   });
 
-  it('switches ChartsView cleanly to Lightweight Chart mode and renders Swings/Fib controls', async () => {
+  it('renders ChartsView strictly with TradingView and Multi-Chart TradingView Grid (no local Lightweight tab)', async () => {
     render(
       <ConsentProvider>
         <TradingProvider>
@@ -281,14 +288,9 @@ describe('Phase 10: Self-Contained Upgrades & Windows/Android Widgets', () => {
       </ConsentProvider>
     );
 
-    const lwBtn = await screen.findByRole('button', { name: /Lightweight Chart/i });
-    fireEvent.click(lwBtn);
-
-    expect(await screen.findByTestId('lightweight-chart-canvas')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /No OHLCV Series Loaded/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Swings \(SH\/SL\)/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Auto-Fib/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Fib Tool/i })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^TradingView$/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Multi-Chart ODIN Supercharts Workspace/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Lightweight Chart/i })).toBeNull();
   });
 
   it('routes Scout Open Chart directly to TradingView Live Feed with Swing High/Low and Fib Retracement markup', async () => {

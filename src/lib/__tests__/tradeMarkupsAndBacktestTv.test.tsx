@@ -25,6 +25,7 @@ let mockedScoutFocus: ScoutChartFocus | null = null;
 const mockedSetActiveTab = vi.fn();
 const mockedClearScoutChartFocus = vi.fn();
 const mockedSetSelectedPair = vi.fn();
+const mockedUpdateSettings = vi.fn();
 
 vi.mock('../../context/TradingContext', () => ({
   useTrading: () => ({
@@ -34,6 +35,7 @@ vi.mock('../../context/TradingContext', () => ({
     openAddPairModal: vi.fn(),
     openCreateTradeModal: vi.fn(),
     settings: DEFAULT_USER_SETTINGS,
+    updateSettings: mockedUpdateSettings,
     scoutChartFocus: mockedScoutFocus,
     clearScoutChartFocus: mockedClearScoutChartFocus,
     setActiveTab: mockedSetActiveTab,
@@ -262,13 +264,16 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
       </ConsentProvider>
     );
 
-    expect(screen.getByTestId('scout-annotated-markup-canvas')).toBeTruthy();
+    // Pure TradingView view: no local markup canvas stacked above TradingView
+    expect(screen.queryByTestId('scout-annotated-markup-canvas')).toBeNull();
     const enableBtn = screen.queryByRole('button', { name: 'Enable TradingView Charts' });
     if (enableBtn) {
       fireEvent.click(enableBtn);
     }
     expect(screen.getByTestId('tradingview-widget-container')).toBeTruthy();
     expect(screen.getByTestId('tv-scout-markup-dock')).toBeTruthy();
+    expect(screen.getByTestId('tv-pinescript-panel')).toBeTruthy();
+    expect(screen.getByTestId('tv-scout-autostudy-badge')).toBeTruthy();
     expect(screen.getByTestId('markup-section-swings')).toBeTruthy();
     expect(screen.getByTestId('markup-section-ob')).toBeTruthy();
     expect(screen.getByTestId('markup-section-fvg')).toBeTruthy();
@@ -276,8 +281,9 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
     expect(screen.getByTestId('markup-section-fib-zones')).toBeTruthy();
     expect(screen.getAllByText(/HTF Premium/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/HTF Discount/i).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Boxes Canvas' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'TV Only' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Split + Boxes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Boxes Canvas' })).toBeNull();
+    expect(screen.getByRole('link', { name: /Open in TradingView/i })).toBeTruthy();
   });
 
   it('builds a full Backtest ScoutChartFocus with categorized overlays and renders all dock sections in TradingViewWidget', () => {
@@ -327,7 +333,7 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
     expect(mockedSetActiveTab).toHaveBeenCalledWith('backtest');
   });
 
-  it('keeps HTF Swing High aligned with active unconfirmed right-edge breakouts and triggers Interactive Boxes view callback', () => {
+  it('keeps HTF Swing High aligned with active unconfirmed right-edge breakouts and exposes generated Pine Script v5 preview', () => {
     const baseCandles = buildRichStructureCandles();
     // Final bar breaks decisively above all prior highs (e.g. live 15m breakout past stale 4h swing)
     const breakoutCandles = baseCandles.map((c, idx) =>
@@ -352,14 +358,17 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
 
     expect(focus.htfSwingHigh!.price).toBeGreaterThanOrEqual(1.0995);
 
-    const onSwitchToLightweight = vi.fn();
     mockedScoutFocus = focus;
     render(
       <ConsentProvider>
-        <TradingViewWidget onSwitchToLightweight={onSwitchToLightweight} />
+        <TradingViewWidget />
       </ConsentProvider>
     );
-    fireEvent.click(screen.getByRole('button', { name: /Interactive Boxes/i }));
-    expect(onSwitchToLightweight).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /Interactive Boxes/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Preview Script/i }));
+    const preview = screen.getByTestId('tv-pinescript-preview');
+    expect(preview.textContent).toContain('//@version=5');
+    expect(preview.textContent).toContain('ODIN Scout');
+    expect(preview.textContent).toContain('xloc=xloc.bar_time');
   });
 });

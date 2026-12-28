@@ -22,6 +22,7 @@ import {
   sanitizeWidgetPreferences,
   validateRowEnvelope,
 } from './validation/dbRowSchemas';
+import { sanitizeTradingViewStudies } from './charting/tradingViewStudies';
 
 export function tradeToDbRecord(trade: Trade, userId: string) {
   return {
@@ -381,6 +382,12 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
   if (safe.widgetPreferences !== undefined) {
     preferencesMeta.widgetPreferences = safe.widgetPreferences;
   }
+  if (Array.isArray(safe.tradingViewStudies)) {
+    const cleanStudies = sanitizeTradingViewStudies(safe.tradingViewStudies);
+    if (cleanStudies !== undefined) {
+      preferencesMeta.tradingViewStudies = cleanStudies;
+    }
+  }
   if (typeof safe.onboardingCompletedVersion === 'number') {
     preferencesMeta.onboardingCompletedVersion = safe.onboardingCompletedVersion;
   }
@@ -434,6 +441,10 @@ export function dbRecordToSettings(row: any): UserSettings {
   const sanitizedWidgets =
     prefsMeta.widgetPreferences !== undefined
       ? sanitizeWidgetPreferences(prefsMeta.widgetPreferences)
+      : undefined;
+  const sanitizedTvStudies =
+    prefsMeta.tradingViewStudies !== undefined
+      ? sanitizeTradingViewStudies(prefsMeta.tradingViewStudies)
       : undefined;
 
   return {
@@ -569,6 +580,7 @@ export function dbRecordToSettings(row: any): UserSettings {
       ? { notificationPreferences: prefsMeta.notificationPreferences }
       : {}),
     ...(sanitizedWidgets ? { widgetPreferences: sanitizedWidgets } : {}),
+    ...(sanitizedTvStudies !== undefined ? { tradingViewStudies: sanitizedTvStudies } : {}),
     ...(typeof prefsMeta.onboardingCompletedVersion === 'number'
       ? { onboardingCompletedVersion: prefsMeta.onboardingCompletedVersion }
       : {}),

@@ -51,6 +51,35 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-28 — TradingView-Only Charts, Scout Auto-Studies, Pine Script v5 Generator & SDK Adapter
+- **Pure TradingView Chart Workspace (`src/components/TradingViewWidget.tsx`, `src/components/ChartsView.tsx`, `src/components/UltimateMultiChartWorkspace.tsx`)**:
+  - Removed `ScoutMarkupCanvas` rendering, `Split + Boxes` / `Boxes Canvas` toggles, and `Interactive Boxes` / `Lightweight Chart` buttons from `TradingViewWidget` and `ChartsView` so viewing charts and Scout suggestions uses **TradingView exclusively**.
+  - Defaulted `UltimateMultiChartWorkspace` `useNativeCanvas` to `false` so Multi-Chart Grid opens with `TradingViewPane` instances.
+- **Scout Context-Matched Native TradingView Studies (`src/lib/charting/tradingViewStudies.ts`)**:
+  - Added `buildScoutTradingViewStudies()` (automatically layers `volume`, `ema_20`/`ema_50`, `pivots`, `vwap`, `atr`, `rsi` based on Scout setup context, with a toggleable `"Auto-load Scout Indicators"` switch in **TV Indicators** and `+N Scout` toolbar badge).
+  - Added `buildTradingViewStudyOverrides()` for dark-theme study styling passed directly to `TradingView.widget`.
+  - Added `buildTradingViewChartUrl()` for safe `<a target="_blank" rel="noopener noreferrer">` external links (no `window.open`).
+- **Native Pine Script v5 Generator (`src/lib/charting/pineScriptGenerator.ts`)**:
+  - Added `generateScoutSetupPineScript()` plotting exact active Scout coordinates (`xloc=xloc.bar_time`): Swing High/Low, Fib Retracement strictly `0` grey / `0.5` green / `1` grey with solid `1px` lines, dashed diagonal trendline, translucent green fill (`Don't extend`), HTF Premium/Discount zones, Pivot OB, FVG/iFVG, S&D, BOS/MSS, `HH`/`HL`/`LH`/`LL`, BSL/SSL liquidity, Entry/SL/TP, and info table.
+  - Added `generateOdinLiveSmcPineScript()` for live, causal auto-detection of ODIN's SMC/ICT suite on any pair/timeframe in TradingView.
+  - Added the **Pine Script v5 (TradingView)** dock panel (`Copy Pine Script`, `Download .pine`, `Preview Script`, `This Setup` / `Live Auto-SMC` toggle, and `Open in TradingView` link).
+- **TradingView Charting Library SDK Adapter (`src/lib/charting/tradingViewLibraryAdapter.ts`)**:
+  - Added runtime-detected `hasChartingLibraryDrawingApi()` and `applyScoutMarkupsToChartingLibrary()` so if a licensed self-hosted Charting Library SDK is loaded, all Scout shapes (`fib_retracement`, `rectangle`, `trend_line`, `horizontal_line`, `text`) and studies draw natively inside the chart.
+- **Verified**: `tradingViewStudies.test.tsx` (9/9), `tradeMarkupsAndBacktestTv.test.tsx` (9/9), `tradingViewUpgrade.test.tsx` (12/12), `compile_applet` succeeded. (Pre-existing unrelated snapshot mismatches in `fiveDocsGovernance.test.ts` and `phase10UpgradesAndWidgets.test.tsx:256` remain untouched.)
+
+### 2026-12-28 — Preferred Indicators on TradingView Charts & Full TradingView Default Layout
+- **Preferred TradingView Built-In Indicators (`src/lib/charting/tradingViewStudies.ts`, `src/types/trade.ts`, `src/lib/settingsMigration.ts`, `src/lib/tradeMappers.ts`)**:
+  - Added a shared catalog of verified `@tv-basicstudies` TradingView studies (`Volume`, `EMA 9/20/50/200`, `SMA 20/50/200`, `VWAP`, `Ichimoku`, `Pivots`, `PSAR`, `BB`, `ATR`, `RSI`, `MACD`, `Stochastic`, `CCI`, `OBV`, `MFI` via `MF@tv-basicstudies`).
+  - Persisted `settings.tradingViewStudies` in `UserSettings` / Supabase `preferences_meta.tradingViewStudies` (with sanitization, deduplication, and 12-study cap), falling back to TradingView-compatible favorites saved in `odin_favorite_indicators_v1` when unset.
+- **TradingView Chart & Multi-Chart Grid Integration (`src/components/TradingViewWidget.tsx`, `src/components/TradingViewPane.tsx`)**:
+  - Replaced hardcoded `studies: ['Volume@tv-basicstudies']` with dynamic `buildTradingViewWidgetStudies(resolvedStudyKeys)` in both `TradingViewWidget` and `TradingViewPane`.
+  - Removed `'use_localstorage_for_settings'` from `disabled_features` so TradingView remembers user-added studies, Fib styles, and drawings across reloads/timeframe switches.
+  - Defaulted `TradingViewWidget` `markupViewMode` to `'TV_ONLY'` (both initial mount and Scout focus) so TradingView fills the chart area instead of stacking `ScoutMarkupCanvas` on top; kept **Split + Boxes** and **Boxes Canvas** as opt-in buttons.
+  - Added a **TV Indicators** toolbar popover with one-click study toggles, **Sync Catalog Favorites** (honestly flagging local-only SMC/ICT/Volume Profile favorites that TradingView's free cross-origin iframe cannot execute), and clear coordinates guidance in **Fib & Swings**.
+- **Tests & Pre-Existing Notes (`src/lib/__tests__/tradingViewStudies.test.tsx`, `src/lib/__tests__/tradeMarkupsAndBacktestTv.test.tsx`)**:
+  - Added 6 tests in `tradingViewStudies.test.tsx` (6/6 passing) and updated `tradeMarkupsAndBacktestTv.test.tsx` (9/9 passing); `complianceAudit.test.tsx` (8/8 passing); `npm run build` succeeded.
+  - Pre-existing unrelated snapshot mismatches observed (untouched): `src/lib/__tests__/fiveDocsGovernance.test.ts` (`ownerAdminEmails`/`sessionTracker` missing from `CreateAppOptions`) and `src/lib/__tests__/phase10UpgradesAndWidgets.test.tsx:256` (`/api/widget/feed` query-token returning `200` instead of `401` after `src/lib/server/app.ts` was overwritten by an earlier session snapshot).
+
 ### v1.0.3 (2026-12-28) — AI Routing & Per-User Vault Architecture Rebuild + TradingView Fib Retracement Alignment
 - **AI Key Routing, Multi-Provider Vault & Model Discovery Rebuild (`src/lib/config/defaults.ts`, `src/lib/server/app.ts`, `src/lib/userSecretDb.ts`, `src/lib/clientAiRouter.ts`, `src/context/TradingContext.tsx`, `src/components/settings/IntegrationsSection.tsx`)**:
   - Removed non-existent fictional model presets (`nvidia/nemotron-3.5-decision-8b`, `gpt-6.2-*`, `claude-sonnet-5-5`) while preserving Gemini aliases (`gemini-4-hydrogen`/`neon`/`carbon`) and `DEFAULT_AI_MODELS.NVIDIA = 'meta/llama-3.3-70b-instruct'`.

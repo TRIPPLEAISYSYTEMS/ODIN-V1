@@ -1,11 +1,17 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useConsent } from '../context/ConsentContext';
+import { useTrading } from '../context/TradingContext';
+import {
+  buildTradingViewWidgetStudies,
+  resolveTradingViewStudyKeys,
+} from '../lib/charting/tradingViewStudies';
 
 interface TradingViewPaneProps {
   paneId: string;
   pair: string;
   timeframe: string;
   hideSideToolbar?: boolean;
+  studyKeys?: string[];
 }
 
 const PAIR_TV_SYMBOLS: Record<string, string> = {
@@ -57,9 +63,17 @@ export const TradingViewPane: React.FC<TradingViewPaneProps> = ({
   pair,
   timeframe,
   hideSideToolbar = true,
+  studyKeys,
 }) => {
   const containerId = useRef(`tv_grid_pane_${paneId.replace(/[^a-zA-Z0-9_]/g, '_')}`);
   const { consent, updateThirdPartyEmbeds } = useConsent();
+  const { settings } = useTrading();
+
+  const resolvedStudyKeys = useMemo(
+    () => (studyKeys !== undefined ? studyKeys : resolveTradingViewStudyKeys(settings)),
+    [studyKeys, settings]
+  );
+  const studiesSignature = resolvedStudyKeys.join(',');
 
   useEffect(() => {
     if (!consent.thirdPartyEmbeds) return;
@@ -89,8 +103,8 @@ export const TradingViewPane: React.FC<TradingViewPaneProps> = ({
           allow_symbol_change: true,
           container_id: containerId.current,
           save_image: false,
-          studies: ['Volume@tv-basicstudies'],
-          disabled_features: ['use_localstorage_for_settings'],
+          studies: buildTradingViewWidgetStudies(resolvedStudyKeys),
+          enabled_features: ['study_templates'],
           overrides: {
             'paneProperties.background': '#0b0f17',
             'paneProperties.vertGridProperties.color': '#161f30',
@@ -128,7 +142,7 @@ export const TradingViewPane: React.FC<TradingViewPaneProps> = ({
       isCancelled = true;
       clearTimeout(mountTimer);
     };
-  }, [consent.thirdPartyEmbeds, paneId, pair, timeframe, hideSideToolbar]);
+  }, [consent.thirdPartyEmbeds, paneId, pair, timeframe, hideSideToolbar, studiesSignature]);
 
   return (
     <div className="relative w-full h-full min-h-[220px] rounded-xl overflow-hidden bg-[#0b0f17] border border-white/15 shadow-[0_4px_20px_rgba(0,0,0,0.5)]">

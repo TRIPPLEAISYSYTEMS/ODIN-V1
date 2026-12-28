@@ -9,6 +9,26 @@ import {
 } from '../lib/scout/scoutEngine';
 import { classifyPriceDiscountPremium } from '../lib/charting/tradeMarkups';
 import {
+  buildScoutTradingViewStudies,
+  buildTradingViewChartUrl,
+  buildTradingViewStudyOverrides,
+  buildTradingViewWidgetStudies,
+  mapCatalogFavoritesToTradingViewStudies,
+  MAX_TRADINGVIEW_STUDIES,
+  readSavedCatalogFavorites,
+  resolveTradingViewStudyKeys,
+  TRADINGVIEW_STUDY_CATALOG,
+  type TradingViewStudyCategory,
+} from '../lib/charting/tradingViewStudies';
+import {
+  generateOdinLiveSmcPineScript,
+  generateScoutSetupPineScript,
+} from '../lib/charting/pineScriptGenerator';
+import {
+  applyScoutMarkupsToChartingLibrary,
+  hasChartingLibraryDrawingApi,
+} from '../lib/charting/tradingViewLibraryAdapter';
+import {
   Maximize2,
   Minimize2,
   PlusCircle,
@@ -21,13 +41,16 @@ import {
   Check,
   ArrowLeft,
   X,
-  CandlestickChart,
   TrendingUp,
   TrendingDown,
   RotateCcw,
+  SlidersHorizontal,
+  FileCode2,
+  Download,
+  ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { OdinSigil } from './OdinSigil';
-import { ScoutMarkupCanvas } from './charting/ScoutMarkupCanvas';
 
 interface TradingViewWidgetProps {
   initialPair?: Pair;
@@ -92,7 +115,6 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   initialPair,
   height = 'calc(100vh - 170px)',
   showQuickLog = true,
-  onSwitchToLightweight,
 }) => {
   const {
     selectedPair,
@@ -101,6 +123,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     openAddPairModal,
     openCreateTradeModal,
     settings,
+    updateSettings,
     scoutChartFocus,
     clearScoutChartFocus,
     setActiveTab,
@@ -110,12 +133,92 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
   const [activeTimeframe, setActiveTimeframe] = useState<Timeframe>('15m');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showRuleHelper, setShowRuleHelper] = useState(false);
+  const [showIndicatorsMenu, setShowIndicatorsMenu] = useState(false);
+  const [indicatorsNotice, setIndicatorsNotice] = useState<string | null>(null);
   const [showMarkupDock, setShowMarkupDock] = useState(Boolean(scoutChartFocus));
-  const [markupViewMode, setMarkupViewMode] = useState<'SPLIT' | 'CANVAS' | 'TV_ONLY'>('SPLIT');
+  const [autoApplyScoutStudies, setAutoApplyScoutStudies] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('odin_tv_auto_scout_studies_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [pineMode, setPineMode] = useState<'SETUP' | 'LIVE'>('SETUP');
+  const [showPinePreview, setShowPinePreview] = useState(false);
   const [fibScope, setFibScope] = useState<'HTF' | 'LTF'>('HTF');
   const [widgetLoadError, setWidgetLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const tvEntityIdsRef = useRef<string[]>([]);
+
+  const currentPairForStudies = initialPair || selectedPair;
+  const activeScoutForPair = useMemo(() => {
+    if (!scoutChartFocus) return null;
+    return scoutChartFocus.pair.trim().toUpperCase() === currentPairForStudies.trim().toUpperCase()
+      ? scoutChartFocus
+      : null;
+  }, [scoutChartFocus, currentPairForStudies]);
+
+  const preferredStudyKeys = useMemo(() => resolveTradingViewStudyKeys(settings), [settings]);
+  const { studyKeys: activeStudyKeys, autoAddedKeys: scoutAutoAddedKeys } = useMemo(
+    () => buildScoutTradingViewStudies(activeScoutForPair, preferredStudyKeys, autoApplyScoutStudies),
+    [activeScoutForPair, preferredStudyKeys, autoApplyScoutStudies]
+  );
+  const studiesSignature = activeStudyKeys.join(',');
+
+  const toggleAutoApplyScoutStudies = () => {
+    setAutoApplyScoutStudies((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('odin_tv_auto_scout_studies_v1', String(next));
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
+
+  const toggleTradingViewStudy = (key: string) => {
+    const exists = preferredStudyKeys.includes(key);
+    let next: string[];
+    if (exists) {
+      next = preferredStudyKeys.filter((k) => k !== key);
+      setIndicatorsNotice(null);
+    } else if (preferredStudyKeys.length >= MAX_TRADINGVIEW_STUDIES) {
+      setIndicatorsNotice(`TradingView toolbar supports up to ${MAX_TRADINGVIEW_STUDIES} preset studies.`);
+      return;
+    } else {
+      next = [...preferredStudyKeys, key];
+      setIndicatorsNotice(null);
+    }
+    updateSettings?.({ tradingViewStudies: next });
+  };
+
+  const handleSyncCatalogFavorites = () => {
+    const saved = readSavedCatalogFavorites();
+    if (!saved || saved.length === 0) {
+      setIndicatorsNotice('No saved favorites found in the local Indicator Catalog yet.');
+      return;
+    }
+    const { studyKeys, unsupportedFavorites } = mapCatalogFavoritesToTradingViewStudies(saved);
+    if (studyKeys.length === 0) {
+      setIndicatorsNotice(
+        `Saved favorites (${unsupportedFavorites.join(', ')}) are local-only ICT/profile overlays. Use the Pine Script v5 generator in the dock to run them natively inside TradingView.`
+      );
+      return;
+    }
+    const merged = Array.from(new Set([...preferredStudyKeys, ...studyKeys])).slice(
+      0,
+      MAX_TRADINGVIEW_STUDIES
+    );
+    updateSettings?.({ tradingViewStudies: merged });
+    setIndicatorsNotice(
+      unsupportedFavorites.length > 0
+        ? `Added ${studyKeys.length} TradingView indicator(s). Use Pine Script v5 for: ${unsupportedFavorites.join(', ')}.`
+        : `Synced ${studyKeys.length} favorite indicator(s) onto TradingView.`
+    );
+  };
 
   // Interactive Fib Retracement Tool inputs
   const [fibHighInput, setFibHighInput] = useState<string>('');
@@ -168,16 +271,9 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
     }
     setFibScope('HTF');
     setFibDirection(scoutChartFocus.direction);
+    setPineMode('SETUP');
     setShowMarkupDock(true);
-    setMarkupViewMode('SPLIT');
   }, [scoutChartFocus, initialPair, selectedPair, setSelectedPair]);
-
-  const activeScoutForPair = useMemo(() => {
-    if (!scoutChartFocus) return null;
-    return scoutChartFocus.pair.trim().toUpperCase() === currentPair.trim().toUpperCase()
-      ? scoutChartFocus
-      : null;
-  }, [scoutChartFocus, currentPair]);
 
   const computedFibLevels = useMemo(() => {
     const hi = Number.parseFloat(fibHighInput);
@@ -366,7 +462,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
       setWidgetLoadError(null);
 
       try {
-        new window.TradingView.widget({
+        const widget = new window.TradingView.widget({
           autosize: true,
           symbol: getTVSymbol(currentPair),
           interval: TF_RESOLUTIONS[activeTimeframe] || '15',
@@ -381,8 +477,8 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
           allow_symbol_change: true,
           container_id: containerId.current,
           save_image: true,
-          studies: ['Volume@tv-basicstudies'],
-          disabled_features: ['use_localstorage_for_settings'],
+          studies: buildTradingViewWidgetStudies(activeStudyKeys),
+          studies_overrides: buildTradingViewStudyOverrides(),
           enabled_features: ['study_templates'],
           overrides: {
             'paneProperties.background': '#0b0f17',
@@ -391,6 +487,21 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
             'scalesProperties.textColor': '#94a3b8',
           },
         });
+
+        // If a licensed TradingView Charting Library SDK is loaded, draw Scout shapes natively inside the chart
+        if (activeScoutForPair && hasChartingLibraryDrawingApi(widget)) {
+          widget.onChartReady?.(() => {
+            if (isCancelled) return;
+            void applyScoutMarkupsToChartingLibrary(
+              widget,
+              activeScoutForPair,
+              activeStudyKeys,
+              tvEntityIdsRef.current
+            ).then((ids) => {
+              if (!isCancelled) tvEntityIdsRef.current = ids;
+            });
+          });
+        }
       } catch (err: any) {
         console.error('TradingView widget creation error:', err);
         setWidgetLoadError(err?.message || 'Unable to initialize TradingView widget.');
@@ -438,7 +549,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         existingScriptRef.removeEventListener('error', handleScriptError);
       }
     };
-  }, [consent.thirdPartyEmbeds, currentPair, activeTimeframe, isFullscreen, reloadNonce, markupViewMode]);
+  }, [consent.thirdPartyEmbeds, currentPair, activeTimeframe, isFullscreen, reloadNonce, studiesSignature, activeScoutForPair?.alertId]);
 
   const handleQuickLog = () => {
     const isLtf = activeTimeframe === '1m' || activeTimeframe === '5m';
@@ -555,46 +666,38 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
         {/* Right: Actions & Helpers */}
         <div className="flex items-center gap-2 overflow-x-auto scroll-strip max-w-full">
-          {activeScoutForPair && (
-            <div
-              role="group"
-              aria-label="Markup display layout"
-              className="inline-flex items-center gap-0.5 rounded-xl bg-black/50 border border-white/10 p-0.5 shrink-0"
-            >
-              {(
-                [
-                  { id: 'SPLIT', label: 'Split + Boxes' },
-                  { id: 'CANVAS', label: 'Boxes Canvas' },
-                  { id: 'TV_ONLY', label: 'TV Only' },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={markupViewMode === m.id}
-                  onClick={() => setMarkupViewMode(m.id)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                    markupViewMode === m.id
-                      ? 'bg-amber-500 text-slate-950 font-bold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <button
+            type="button"
+            aria-pressed={showIndicatorsMenu}
+            onClick={() => {
+              setShowIndicatorsMenu((v) => !v);
+              setShowRuleHelper(false);
+            }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer backdrop-blur-md whitespace-nowrap shrink-0 ${
+              showIndicatorsMenu
+                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
+                : 'bg-white/[0.05] text-slate-300 border-white/10 hover:text-white hover:bg-white/[0.1]'
+            }`}
+            title="Select preferred indicators to load directly on TradingView charts"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            <span>TV Indicators</span>
+            {activeStudyKeys.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-emerald-500/25 text-emerald-200 text-[10px] font-mono tabular-nums">
+                {activeStudyKeys.length}
+              </span>
+            )}
+          </button>
 
-          {onSwitchToLightweight && activeScoutForPair && (
-            <button
-              type="button"
-              onClick={onSwitchToLightweight}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 transition-all cursor-pointer whitespace-nowrap shrink-0"
-              title="Open interactive Lightweight Candlesticks with synchronized shaded OB/FVG boxes & Fib overlay"
+          {scoutAutoAddedKeys.length > 0 && (
+            <span
+              data-testid="tv-scout-autostudy-badge"
+              className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[10px] font-mono whitespace-nowrap shrink-0"
+              title={`Auto-loaded native TradingView indicators for this Scout setup: ${scoutAutoAddedKeys.join(', ')}`}
             >
-              <CandlestickChart className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
-              <span>Interactive Boxes</span>
-            </button>
+              <Sparkles className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              <span>+{scoutAutoAddedKeys.length} Scout</span>
+            </span>
           )}
 
           <button
@@ -619,7 +722,10 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
 
           <button
             type="button"
-            onClick={() => setShowRuleHelper(!showRuleHelper)}
+            onClick={() => {
+              setShowRuleHelper(!showRuleHelper);
+              setShowIndicatorsMenu(false);
+            }}
             className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-all cursor-pointer backdrop-blur-md whitespace-nowrap shrink-0 ${
               showRuleHelper
                 ? 'bg-amber-500/20 text-amber-300 border-amber-400/50 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
@@ -669,27 +775,11 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
         </div>
       </div>
 
-      {/* Main Chart + Visual Shaded Markup Canvas + Integrated Scout Swing & Fib Dock */}
+      {/* Main Pure TradingView Chart + Integrated Pine Script v5 & Fib Dock */}
       <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row w-full bg-black/60">
         <div className="relative flex-1 min-h-[340px] w-full h-full flex flex-col">
-          {activeScoutForPair && markupViewMode !== 'TV_ONLY' && (
-            <ScoutMarkupCanvas
-              focus={activeScoutForPair}
-              fibLevelsOverride={computedFibLevels}
-              fibHighOverride={fibRangeBounds?.high}
-              fibLowOverride={fibRangeBounds?.low}
-              decimals={decimals}
-              className={
-                markupViewMode === 'CANVAS'
-                  ? 'flex-1 min-h-[420px]'
-                  : 'h-[340px] xl:h-[380px] shrink-0 border-b border-white/15'
-              }
-            />
-          )}
-
-          {markupViewMode !== 'CANVAS' && (
-            <div className="relative flex-1 min-h-[260px] w-full">
-              {!consent.thirdPartyEmbeds ? (
+          <div className="relative flex-1 min-h-[260px] w-full">
+            {!consent.thirdPartyEmbeds ? (
                 <div className="w-full h-full min-h-[260px] flex flex-col items-center justify-center p-6 text-center space-y-4">
                   <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300">
                     <Shield className="w-6 h-6" aria-hidden="true" />
@@ -701,7 +791,7 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                     <p className="text-xs text-slate-300 leading-relaxed">
                       External TradingView charts load scripts and cookies from{' '}
                       <code className="text-amber-300 font-mono">s3.tradingview.com</code>. Grant Third-Party Embed consent
-                      to enable live embeds, or inspect the annotated markup boxes above.
+                      to enable live TradingView charts with your indicators.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -739,7 +829,6 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                 <div id={containerId.current} data-testid="tradingview-widget-container" className="w-full h-full" />
               )}
             </div>
-          )}
 
           {/* Floating ESC Exit Badge in Fullscreen */}
           {isFullscreen && (
@@ -757,6 +846,118 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
                 ESC
               </kbd>
             </button>
+          )}
+
+          {/* Preferred TradingView Indicators Popover */}
+          {showIndicatorsMenu && (
+            <div
+              data-testid="tv-indicators-popover"
+              role="dialog"
+              aria-label="Preferred TradingView Indicators"
+              className="absolute top-3 right-3 z-30 w-[calc(100%-1.5rem)] sm:w-96 max-h-[82%] overflow-y-auto glass-tile rounded-2xl p-4 text-xs text-slate-200 shadow-2xl border border-emerald-400/35 space-y-3"
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                <span className="font-bold text-emerald-300 flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  TradingView Preferred Indicators
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close TradingView Indicators"
+                  onClick={() => setShowIndicatorsMenu(false)}
+                  className="text-slate-400 hover:text-white text-base leading-none cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Selected indicators load automatically inside all TradingView charts and persist across sessions.
+                Changes you make directly inside TradingView (drawings, Fib style, extra studies) are also remembered.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={autoApplyScoutStudies}
+                  onClick={toggleAutoApplyScoutStudies}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                    autoApplyScoutStudies
+                      ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
+                      : 'bg-white/5 border-white/10 text-slate-300'
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3" aria-hidden="true" />
+                  <span>Auto-load Scout Indicators</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSyncCatalogFavorites}
+                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-[11px] cursor-pointer"
+                >
+                  Sync Catalog Favorites
+                </button>
+                {preferredStudyKeys.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateSettings?.({ tradingViewStudies: [] });
+                      setIndicatorsNotice('Cleared preferred indicators from TradingView.');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-[11px] cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+
+              {indicatorsNotice && (
+                <div
+                  role="status"
+                  className="rounded-lg bg-emerald-500/10 border border-emerald-400/30 px-2.5 py-1.5 text-[11px] text-emerald-200"
+                >
+                  {indicatorsNotice}
+                </div>
+              )}
+
+              {(['Trend', 'Volatility', 'Momentum', 'Volume'] as TradingViewStudyCategory[]).map((category) => (
+                <div key={category} className="space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+                    {category}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TRADINGVIEW_STUDY_CATALOG.filter((item) => item.category === category).map((item) => {
+                      const isPreferred = preferredStudyKeys.includes(item.key);
+                      const isScoutAuto = scoutAutoAddedKeys.includes(item.key);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          aria-pressed={isPreferred || isScoutAuto}
+                          onClick={() => toggleTradingViewStudy(item.key)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors cursor-pointer ${
+                            isPreferred
+                              ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-100 font-bold'
+                              : isScoutAuto
+                                ? 'bg-amber-500/20 border-amber-400/50 text-amber-100 font-semibold'
+                                : 'bg-black/45 border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          {item.label}
+                          {isScoutAuto ? ' · Scout' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              <p className="text-[10px] text-slate-400 leading-snug pt-2 border-t border-white/10">
+                Emerald = your saved TradingView indicators · Amber = auto-loaded for the active Scout setup. For OB,
+                FVG/iFVG, S&amp;D, BOS/MSS, Liquidity, and Fib 0/0.5/1 directly inside TradingView, copy the generated
+                <strong> Pine Script v5</strong> in the <strong>Fib &amp; Swings</strong> dock.
+              </p>
+            </div>
           )}
 
           {/* Confluence Floating Guide Overlay */}
@@ -1441,20 +1642,130 @@ export const TradingViewWidget: React.FC<TradingViewWidgetProps> = ({
               )}
 
               <p className="text-[10px] text-slate-400 leading-snug">
-                TradingView runs in an external chart frame, so BOS, OB, FVG, IFVG, S&amp;D, Liquidity, and
-                Discount/Premium Fib coordinates stay synced here with one-click copy.
+                Built-in TradingView indicators load automatically inside the chart. Use the Pine Script v5 generator
+                below to plot native OB, FVG/iFVG, S&amp;D, BOS/MSS, Liquidity, and Fib 0/0.5/1 directly inside TradingView.
               </p>
+            </div>
 
-              {onSwitchToLightweight && (
-                <button
-                  type="button"
-                  onClick={onSwitchToLightweight}
-                  className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <CandlestickChart className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                  <span>Plot Swings &amp; Fib Lines on Lightweight Chart</span>
-                </button>
-              )}
+            {/* TradingView Native Pine Script v5 Panel */}
+            <div
+              data-testid="tv-pinescript-panel"
+              className="rounded-xl bg-black/55 border border-emerald-500/30 p-2.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-emerald-300 font-mono text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                  <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Pine Script v5 (TradingView)
+                </span>
+                <div className="inline-flex rounded bg-black/60 border border-white/10 p-0.5">
+                  {activeScoutForPair && (
+                    <button
+                      type="button"
+                      onClick={() => setPineMode('SETUP')}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                        pineMode === 'SETUP' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      This Setup
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPineMode('LIVE')}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                      pineMode === 'LIVE' || !activeScoutForPair
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Live Auto-SMC
+                  </button>
+                </div>
+              </div>
+
+              {(() => {
+                const useSetup = pineMode === 'SETUP' && Boolean(activeScoutForPair);
+                const pineCode = useSetup
+                  ? generateScoutSetupPineScript(activeScoutForPair!, { decimals })
+                  : generateOdinLiveSmcPineScript();
+                const fileName = useSetup
+                  ? `odin-scout-${activeScoutForPair!.pair.replace(/[^a-zA-Z0-9]/g, '')}-${activeScoutForPair!.timeframe}.pine`
+                  : 'odin-smc-live-suite.pine';
+                const tvExternalUrl = buildTradingViewChartUrl(
+                  getTVSymbol(currentPair),
+                  TF_RESOLUTIONS[activeTimeframe] || '15'
+                );
+
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPrice('pine-copy', pineCode)}
+                        className="py-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedId === 'pine-copy' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{copiedId === 'pine-copy' ? 'Copied!' : 'Copy Pine Script'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([pineCode], { type: 'text/plain;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = fileName;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        }}
+                        className="py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Download .pine</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowPinePreview((v) => !v)}
+                        className="text-[11px] font-mono text-slate-300 hover:text-white underline cursor-pointer"
+                      >
+                        {showPinePreview ? 'Hide Script Preview' : 'Preview Script'}
+                      </button>
+                      <a
+                        href={tvExternalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:text-amber-200"
+                      >
+                        <span>Open in TradingView</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    </div>
+
+                    {showPinePreview && (
+                      <pre
+                        data-testid="tv-pinescript-preview"
+                        className="max-h-48 overflow-auto rounded-lg bg-[#05080f] border border-white/10 p-2 text-[10px] leading-relaxed font-mono text-emerald-100 select-all"
+                      >
+                        {pineCode}
+                      </pre>
+                    )}
+
+                    <p className="text-[10px] text-slate-400 leading-snug">
+                      Paste in TradingView → <strong>Pine Editor</strong> → <strong>Add to chart</strong>. Exact Scout
+                      coordinates plot natively on TradingView with your 0/0.5/1 solid Fib style.
+                    </p>
+                  </>
+                );
+              })()}
             </div>
           </aside>
         )}

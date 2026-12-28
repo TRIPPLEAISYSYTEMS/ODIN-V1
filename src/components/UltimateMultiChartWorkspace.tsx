@@ -63,8 +63,8 @@ export const UltimateMultiChartWorkspace: React.FC<UltimateMultiChartWorkspacePr
   // Grid Mode
   const [gridMode, setGridMode] = useState<GridMode>('4');
 
-  // Renderer mode per workspace: native ODIN Supercharts vs external TV embed
-  const [useNativeCanvas, setUseNativeCanvas] = useState<boolean>(true);
+  // Renderer mode per workspace: default to TradingView panes
+  const [useNativeCanvas, setUseNativeCanvas] = useState<boolean>(false);
 
   // Sync Settings
   const [syncSettings, setSyncSettings] = useState<GridSyncSettings>({

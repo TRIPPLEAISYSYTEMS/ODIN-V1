@@ -1,18 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TradingViewWidget } from './TradingViewWidget';
 import { UltimateMultiChartWorkspace } from './UltimateMultiChartWorkspace';
-import { LightweightChartView } from './LightweightChartView';
 import { useTrading } from '../context/TradingContext';
-import { Tv, Grid, CandlestickChart } from 'lucide-react';
+import { Tv, Grid } from 'lucide-react';
 
-export type ChartWorkspaceMode = 'LIVE_FEED' | 'MULTI_CHART' | 'LIGHTWEIGHT';
+export type ChartWorkspaceMode = 'LIVE_FEED' | 'MULTI_CHART';
 
 export const ChartsView: React.FC = () => {
   const { scoutChartFocus } = useTrading();
   const [chartMode, setChartMode] = useState<ChartWorkspaceMode>('LIVE_FEED');
   const lastFocusKeyRef = useRef<string | null>(null);
 
-  // Route Scout alerts directly to TradingView Charts (LIVE_FEED) so TradingView opens with Scout markups
+  // Route Scout alerts directly to TradingView Charts (LIVE_FEED)
   useEffect(() => {
     if (!scoutChartFocus) {
       lastFocusKeyRef.current = null;
@@ -32,9 +31,7 @@ export const ChartsView: React.FC = () => {
           <span className="font-bold text-amber-300 font-mono uppercase tracking-wider truncate">
             {chartMode === 'LIVE_FEED'
               ? 'LIVE MARKET FEED (TradingView Interactive Chart)'
-              : chartMode === 'MULTI_CHART'
-              ? 'ODIN SUPERCHARTS WORKSPACE (Multi-Chart Grid)'
-              : 'NATIVE LIGHTWEIGHT CHARTS (Candles · EMA 20/50 · Swings & Fib)'}
+              : 'TRADINGVIEW MULTI-CHART GRID (Synchronized Workspaces)'}
           </span>
         </div>
 
@@ -54,7 +51,7 @@ export const ChartsView: React.FC = () => {
             }`}
           >
             <Tv className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Live Feed</span>
+            <span>TradingView</span>
           </button>
 
           <button
@@ -71,28 +68,11 @@ export const ChartsView: React.FC = () => {
             <Grid className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Multi-Chart Grid</span>
           </button>
-
-          <button
-            type="button"
-            aria-pressed={chartMode === 'LIGHTWEIGHT'}
-            onClick={() => setChartMode('LIGHTWEIGHT')}
-            className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              chartMode === 'LIGHTWEIGHT'
-                ? 'bg-amber-500 text-slate-950 font-bold'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <CandlestickChart className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Lightweight Chart</span>
-          </button>
         </div>
       </div>
 
       {chartMode === 'LIVE_FEED' && (
-        <TradingViewWidget
-          height="calc(100dvh - 220px)"
-          onSwitchToLightweight={() => setChartMode('LIGHTWEIGHT')}
-        />
+        <TradingViewWidget height="calc(100dvh - 220px)" />
       )}
 
       {chartMode === 'MULTI_CHART' && (
@@ -101,8 +81,6 @@ export const ChartsView: React.FC = () => {
           isEmbeddedMode={false}
         />
       )}
-
-      {chartMode === 'LIGHTWEIGHT' && <LightweightChartView />}
     </div>
   );
 };

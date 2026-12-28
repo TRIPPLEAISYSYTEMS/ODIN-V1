@@ -105,6 +105,9 @@ export function hydrateSettingsWithDefaults(
     allowedAiHosts: Array.isArray(src.allowedAiHosts)
       ? src.allowedAiHosts
       : DEFAULT_USER_SETTINGS.allowedAiHosts,
+    ...(Array.isArray(src.tradingViewStudies)
+      ? { tradingViewStudies: src.tradingViewStudies.filter((s): s is string => typeof s === 'string') }
+      : {}),
   };
 
   return stripSecretsFromSettings(merged);

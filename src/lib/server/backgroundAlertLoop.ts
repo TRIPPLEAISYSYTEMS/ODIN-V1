@@ -28,6 +28,8 @@ export interface UserAlertMonitorState {
   lastCheckedAt: number | null;
   lastError: string | null;
   updatedAt: number;
+  consecutiveFailures?: number;
+  nextRetryAt?: number;
 }
 
 export interface PublicAlertMonitorStatus {
@@ -219,6 +221,10 @@ export class BackgroundAlertManager {
       );
 
       for (const entry of activeEntries) {
+        const nowCheck = Date.now();
+        if (entry.nextRetryAt && nowCheck < entry.nextRetryAt) {
+          continue;
+        }
         checkedUsers += 1;
         try {
           const provider = await this.opts.resolveProviderForUser(
@@ -276,11 +282,18 @@ export class BackgroundAlertManager {
           }
 
           if (Object.keys(quotesMap).length === 0 && firstErr) {
+            const failures = (entry.consecutiveFailures ?? 0) + 1;
+            const baseDelay = Math.min(5 * 60_000, this.intervalMs * Math.pow(2, Math.min(failures, 4)));
+            const jitter = Math.floor(Math.random() * Math.min(10_000, baseDelay * 0.2));
+            entry.consecutiveFailures = failures;
+            entry.nextRetryAt = Date.now() + baseDelay + jitter;
             entry.lastError = firstErr;
             entry.lastCheckedAt = Date.now();
             continue;
           }
 
+          entry.consecutiveFailures = 0;
+          entry.nextRetryAt = undefined;
           const nowMs = Date.now();
           const evaluation = evaluateAlertsBatch(entry.alerts, quotesMap, nowMs);
           entry.alerts = evaluation.alerts;
@@ -320,6 +333,11 @@ export class BackgroundAlertManager {
             }
           }
         } catch (err: any) {
+          const failures = (entry.consecutiveFailures ?? 0) + 1;
+          const baseDelay = Math.min(5 * 60_000, this.intervalMs * Math.pow(2, Math.min(failures, 4)));
+          const jitter = Math.floor(Math.random() * Math.min(10_000, baseDelay * 0.2));
+          entry.consecutiveFailures = failures;
+          entry.nextRetryAt = Date.now() + baseDelay + jitter;
           entry.lastCheckedAt = Date.now();
           entry.lastError = sanitizeSnippet(err?.message, 'Background cycle failed', 140);
         }

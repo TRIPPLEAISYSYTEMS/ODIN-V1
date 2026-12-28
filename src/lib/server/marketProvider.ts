@@ -200,27 +200,37 @@ export class DiskMonthCandleCache {
     }
 
     try {
+      const MAX_FILES = 500;
+      const MAX_TOTAL_BYTES = 250 * 1024 * 1024;
       const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
-      if (files.length > 500) {
-        const withMtime = files
-          .map((name) => {
-            const full = path.join(dir, name);
-            try {
-              return { full, mtimeMs: fs.statSync(full).mtimeMs };
-            } catch {
-              return null;
-            }
-          })
-          .filter((x): x is { full: string; mtimeMs: number } => Boolean(x))
-          .sort((a, b) => a.mtimeMs - b.mtimeMs);
-        const removeCount = withMtime.length - 500;
-        for (let i = 0; i < removeCount; i++) {
+      const withStats = files
+        .map((name) => {
+          const full = path.join(dir, name);
           try {
-            fs.unlinkSync(withMtime[i].full);
-          } catch {}
+            const st = fs.statSync(full);
+            return { full, mtimeMs: st.mtimeMs, size: st.size };
+          } catch {
+            return null;
+          }
+        })
+        .filter((x): x is { full: string; mtimeMs: number; size: number } => Boolean(x))
+        .sort((a, b) => a.mtimeMs - b.mtimeMs);
+
+      let totalBytes = withStats.reduce((sum, item) => sum + item.size, 0);
+      let remainingFiles = withStats.length;
+      for (const item of withStats) {
+        if (remainingFiles <= MAX_FILES && totalBytes <= MAX_TOTAL_BYTES) break;
+        try {
+          fs.unlinkSync(item.full);
+          remainingFiles -= 1;
+          totalBytes -= item.size;
+        } catch (unlinkErr) {
+          console.warn('[ODIN:candle-cache] Failed to evict old cache chunk:', unlinkErr);
         }
       }
-    } catch {}
+    } catch (evictErr) {
+      console.warn('[ODIN:candle-cache] Eviction scan failed:', evictErr);
+    }
   }
 }
 

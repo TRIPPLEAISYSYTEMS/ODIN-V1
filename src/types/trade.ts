@@ -567,6 +567,7 @@ export interface UserSettings {
   strictPreTradeChecklist?: boolean;
   notificationPreferences?: NotificationPreferences;
   widgetPreferences?: WidgetPreferences;
+  tradingViewStudies?: string[];
   onboardingCompletedVersion?: number;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;

@@ -212,13 +212,18 @@ export const WidgetsSection: React.FC<WidgetsSectionProps> = ({
         return;
       }
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      setRevealedTokenUrl(`${origin}${data.feedPath}`);
+      const rawToken = typeof data?.token === 'string' ? data.token : '';
+      setRevealedTokenUrl(
+        rawToken
+          ? `${origin}${data.feedPath} (Authorization: Bearer ${rawToken})`
+          : `${origin}${data.feedPath}`
+      );
       setTokenMeta({
         configured: true,
         last4: data.last4 ?? null,
         issuedAt: data.issuedAt ?? Date.now(),
       });
-      setWidgetNotice('Generated new revocable Android/KWGT widget feed URL. Copy it now—the raw token is shown once.');
+      setWidgetNotice('Generated new revocable widget feed token. Send it in the Authorization: Bearer header—query-string tokens are disabled. Shown once.');
     } catch (err: any) {
       setWidgetNotice(err?.message || 'Unable to generate widget token.');
     }

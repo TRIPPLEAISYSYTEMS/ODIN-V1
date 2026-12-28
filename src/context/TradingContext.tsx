@@ -3681,12 +3681,27 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [supabaseReadyRev, setActiveTab]);
 
   const signOutUser = useCallback(async () => {
+    try {
+      const headers = await getAuthHeadersAsync();
+      if (headers.Authorization) {
+        await fetch(resolveBackendApiUrl('/api/auth/logout'), {
+          method: 'POST',
+          headers,
+        }).catch(() => {});
+      }
+    } catch {}
     const activeClient = supabaseMod.supabase;
     if (activeClient && typeof activeClient.auth?.signOut === 'function') {
       try {
         await activeClient.auth.signOut();
-      } catch {}
+      } catch (err) {
+        console.warn('[ODIN:auth] Sign-out warning:', err);
+      }
     }
+    try {
+      sessionStorage.removeItem('odin_session_started_at');
+      sessionStorage.removeItem('odin_last_activity_at');
+    } catch {}
     resetUserSessionStateRef.current({ clearLastAuthUser: true, nextUserId: null });
     hasHandledInitialSessionRedirectRef.current = false;
     userRef.current = null;
@@ -3696,6 +3711,45 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setIsPasswordRecovery(false);
     setActiveTab('login');
   }, [setActiveTab]);
+
+  // Client-side mirror of server-enforced 24h max session & 1h idle auto-logout
+  useEffect(() => {
+    if (!user || typeof window === 'undefined') return;
+    const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
+    const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+    const now = Date.now();
+    try {
+      if (!sessionStorage.getItem('odin_session_started_at')) {
+        sessionStorage.setItem('odin_session_started_at', String(now));
+      }
+      sessionStorage.setItem('odin_last_activity_at', String(now));
+    } catch {}
+
+    const markActive = () => {
+      try {
+        sessionStorage.setItem('odin_last_activity_at', String(Date.now()));
+      } catch {}
+    };
+
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
+    events.forEach((evt) => window.addEventListener(evt, markActive, { passive: true }));
+
+    const timer = window.setInterval(() => {
+      try {
+        const startedAt = Number(sessionStorage.getItem('odin_session_started_at') || now);
+        const lastActive = Number(sessionStorage.getItem('odin_last_activity_at') || now);
+        const elapsed = Date.now();
+        if (elapsed - startedAt > MAX_SESSION_MS || elapsed - lastActive > IDLE_TIMEOUT_MS) {
+          void signOutUser();
+        }
+      } catch {}
+    }, 60_000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, markActive));
+      window.clearInterval(timer);
+    };
+  }, [user, signOutUser]);
 
   useEffect(() => {
     if (isAuthChecking) return;
