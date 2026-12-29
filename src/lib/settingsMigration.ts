@@ -9,6 +9,7 @@ import {
   CustomStrategy,
 } from '../types/trade';
 import { stripSecretsFromSettings } from './tradeMappers';
+import { readKeepMeLoggedInPreference } from './authSessionPrefs';
 
 export const APP_DATA_SCHEMA_VERSION = 2;
 
@@ -123,6 +124,10 @@ export function hydrateSettingsWithDefaults(
     ...(typeof src.activeScoutStrategyId === 'string' && src.activeScoutStrategyId.trim()
       ? { activeScoutStrategyId: src.activeScoutStrategyId.trim() }
       : {}),
+    keepMeLoggedIn:
+      typeof src.keepMeLoggedIn === 'boolean'
+        ? src.keepMeLoggedIn
+        : readKeepMeLoggedInPreference(),
   };
 
   return stripSecretsFromSettings(merged);

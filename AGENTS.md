@@ -53,6 +53,23 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-29 — Persistent Login ("Keep Me Logged In") & Signup/Settings Controls
+- **Root Causes**:
+  1. `src/context/TradingContext.tsx` unconditionally ran a 24h max session / 60m idle timer via `sessionStorage` calling `signOutUser()`, logging users out whenever the app stayed closed or laptop slept >60 min.
+  2. `src/lib/supabase.ts` hardcoded `window.localStorage` without respecting a persistent/session-only preference.
+  3. `src/lib/userSessionIsolation.ts` wiped `odin_*` keys on sign-out/switch without preserving device session preference.
+- **Fixes**:
+  - Added `src/lib/authSessionPrefs.ts` (`KEEP_LOGGED_IN_STORAGE_KEY = 'odin_keep_me_logged_in_v1'`, default `true`) with `readKeepMeLoggedInPreference()`, `writeKeepMeLoggedInPreference()` (migrates active `sb-*-auth-token*` keys between `localStorage` and `sessionStorage` so toggling doesn't drop the session), and `createDynamicAuthStorage()`.
+  - Wired `createDynamicAuthStorage()` into `src/lib/supabase.ts` (`localStorage` when ON, `sessionStorage` when OFF; `removeItem` clears both) and added `KEEP_LOGGED_IN_STORAGE_KEY` to `PRESERVED_KEY_EXACT` in `src/lib/userSessionIsolation.ts`.
+  - Added `keepMeLoggedIn?: boolean` (default `true`) to `UserSettings` (`src/types/trade.ts`), hydrated in `src/lib/settingsMigration.ts`, and round-tripped via `preferences_meta` in `src/lib/tradeMappers.ts`.
+  - Updated `src/context/TradingContext.tsx` to sync `writeKeepMeLoggedInPreference` in `updateSettings()`, bypass the 24h/1h client auto-logout timer when `keepMeLoggedIn` is enabled (still active when turned off), and preserve device preference across session resets. Kept server-side `SessionPolicyTracker` default 24h/1h policy unchanged (Supabase auto-refresh issues fresh JWTs with new `iat`).
+  - Added **"Keep me logged in"** checkbox to `src/components/SupabaseAuthForm.tsx` (Sign Up, Password Sign In, and Email Code; compliance checkboxes remain unchecked by default) and **"Keep Me Logged In (Persistent Session)"** switch in `src/components/SettingsPanel.tsx` (Profile tab).
+  - Added `src/lib/__tests__/persistentLogin.test.tsx`.
+
+### 2026-12-29 — GitHub Pages `deploy-pages` Artifact Indexing Race Fix
+- **Root Cause (`.github/workflows/ci-deploy.yml`)**: `actions/upload-pages-artifact@v3` and `actions/deploy-pages@v4` previously ran back-to-back inside the same `deploy` job, causing `Found 0 artifact(s)` / `No artifacts named "github-pages" were found` when GitHub's artifact API hadn't indexed the upload yet (and duplicated `npm ci` + `vite build`).
+- **Fix**: Added `actions: read` permission, moved `configure-pages@v5`, Pages base-path resolution, `PUBLIC_BASE_PATH` build (`dist/index.html` + `dist/404.html`), `actions/upload-pages-artifact@v3` (`name: github-pages`), and an explicit `artifact_id` check into the `ci` job after `/healthz` passes; left the separate `deploy` job (`needs: [bump_version, ci]`) running solely `actions/deploy-pages@v4` with `artifact_name: github-pages`.
+
 ### 2026-12-28 — Strict 7-Item ICT / SMC Default Indicators Only
 - **ICT / SMC Defaults (`src/lib/scout/strategyIndicators.ts`, `src/lib/charting/tradingViewStudies.ts`)**:
   - Added dedicated `'ICT / SMC'` category at the top of `STRATEGY_INDICATOR_CATALOG` with strictly the 7 owner-selected tools: `fib_pd` (Fib Tool showing Premium & Discount), `liquidity` (Nearby Liquidity BSL/SSL), `fvg` (Fair Value Gap), `ifvg` (Inverse FVG), `ob` (Order Block), `sz` (Supply Zone), and `dz` (Demand Zone).

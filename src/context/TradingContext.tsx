@@ -178,6 +178,10 @@ import {
   shouldPurgeLocalStateOnUserLogin,
   writeLastAuthUserId,
 } from '../lib/userSessionIsolation';
+import {
+  readKeepMeLoggedInPreference,
+  writeKeepMeLoggedInPreference,
+} from '../lib/authSessionPrefs';
 
 export type CloudSecretKind = 'ai' | 'marketdata' | 'calendar' | 'webhook' | 'supabase_override';
 
@@ -1917,6 +1921,10 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     const activeUser = userRef.current;
     const prevSettings = settingsRef.current;
     const merged: UserSettings = { ...prevSettings, ...updates };
+
+    if (typeof updates.keepMeLoggedIn === 'boolean') {
+      writeKeepMeLoggedInPreference(updates.keepMeLoggedIn);
+    }
 
     // Keep volatile local vault in sync when NOT in Server Vault mode
     if (!activeUser || !supabaseMod.isSupabaseConfigured || !serverVaultAvailableRef.current) {
@@ -3712,9 +3720,22 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setActiveTab('login');
   }, [setActiveTab]);
 
-  // Client-side mirror of server-enforced 24h max session & 1h idle auto-logout
+  // Client-side mirror of 24h max session & 1h idle auto-logout (bypassed when persistent login is enabled)
   useEffect(() => {
     if (!user || typeof window === 'undefined') return;
+    const keepLoggedIn =
+      typeof settings.keepMeLoggedIn === 'boolean'
+        ? settings.keepMeLoggedIn
+        : readKeepMeLoggedInPreference();
+
+    if (keepLoggedIn) {
+      try {
+        sessionStorage.removeItem('odin_session_started_at');
+        sessionStorage.removeItem('odin_last_activity_at');
+      } catch {}
+      return;
+    }
+
     const MAX_SESSION_MS = 24 * 60 * 60 * 1000;
     const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
     const now = Date.now();
@@ -3749,7 +3770,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       events.forEach((evt) => window.removeEventListener(evt, markActive));
       window.clearInterval(timer);
     };
-  }, [user, signOutUser]);
+  }, [user, settings.keepMeLoggedIn, signOutUser]);
 
   useEffect(() => {
     if (isAuthChecking) return;
@@ -5269,8 +5290,12 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     const defaultAccId = resetAccounts[0]?.id || 'acc-demo-primary';
     const defaultStratId = resetStrategies[0]?.id || 'strat-general';
 
+    const resetSettings: UserSettings = {
+      ...DEFAULT_USER_SETTINGS,
+      keepMeLoggedIn: readKeepMeLoggedInPreference(),
+    };
     tombstonesRef.current = { trades: {}, accounts: {}, strategies: {} };
-    settingsRef.current = DEFAULT_USER_SETTINGS;
+    settingsRef.current = resetSettings;
     settingsUpdatedAtRef.current = 0;
 
     commitTrades([]);
@@ -5281,7 +5306,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setStrategies(resetStrategies);
     activeStrategyIdRef.current = defaultStratId;
     setActiveStrategyId(defaultStratId);
-    setSettings(DEFAULT_USER_SETTINGS);
+    setSettings(resetSettings);
     setDefaultRiskPercentState(DEFAULT_USER_SETTINGS.defaultRiskPercent);
     setAvailablePairs(DEFAULT_PAIRS);
     setSelectedPair('EUR/USD');

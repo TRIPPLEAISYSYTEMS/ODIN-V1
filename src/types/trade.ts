@@ -571,6 +571,7 @@ export interface UserSettings {
   strategyIndicators?: Record<string, string[]>;
   autoApplyScoutStudies?: boolean;
   activeScoutStrategyId?: string;
+  keepMeLoggedIn?: boolean;
   onboardingCompletedVersion?: number;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
@@ -607,6 +608,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   tradePlan: DEFAULT_TRADE_PLAN,
   preTradingChecklist: DEFAULT_PRE_TRADING_CHECKLIST,
   strictPreTradeChecklist: false,
+  keepMeLoggedIn: true,
   notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
   widgetPreferences: DEFAULT_WIDGET_PREFERENCES,
   aiConfig: {

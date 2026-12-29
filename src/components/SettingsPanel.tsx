@@ -20,6 +20,10 @@ import { ImportBackupModal } from './ImportBackupModal';
 import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/IntegrationsSection';
 import { WidgetsSection } from './settings/WidgetsSection';
 import { StrategyIndicatorsCard } from './settings/StrategyIndicatorsCard';
+import {
+  readKeepMeLoggedInPreference,
+  writeKeepMeLoggedInPreference,
+} from '../lib/authSessionPrefs';
 import type { ImportPreview } from '../lib/importExport';
 import { TRADE_PLAN_PRESETS, type TradePlanPreset } from '../data/tradePlanPresets';
 import {
@@ -201,6 +205,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   const [layoutDensity, setLayoutDensity] = useState<LayoutDensity>(settings.layoutDensity);
   const [glowBloom, setGlowBloom] = useState(settings.glowBloom);
   const [showConstellations, setShowConstellations] = useState(settings.showConstellations);
+  const [keepMeLoggedInDraft, setKeepMeLoggedInDraft] = useState<boolean>(() =>
+    typeof settings.keepMeLoggedIn === 'boolean'
+      ? settings.keepMeLoggedIn
+      : readKeepMeLoggedInPreference()
+  );
 
   const [integrationsDirty, setIntegrationsDirty] = useState(false);
   const commitIntegrationsRef = useRef<(() => void) | null>(null);
@@ -300,6 +309,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     setTradePlanDraft(resolvePlan(settings.tradePlan));
     setChecklistDraft(resolveChecklist(settings.preTradingChecklist));
     setStrictPreTradeDraft(Boolean(settings.strictPreTradeChecklist ?? false));
+    setKeepMeLoggedInDraft(
+      typeof settings.keepMeLoggedIn === 'boolean'
+        ? settings.keepMeLoggedIn
+        : readKeepMeLoggedInPreference()
+    );
     setNotifPrefsDraft(resolveNotifications(settings.notificationPreferences));
   }, [settings]);
 
@@ -414,6 +428,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
       tradePlan: nextTradePlan,
       preTradingChecklist: cleanedChecklist,
       strictPreTradeChecklist: strictPreTradeDraft,
+      keepMeLoggedIn: keepMeLoggedInDraft,
       notificationPreferences: notifPrefsDraft,
     });
 
@@ -579,6 +594,44 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 <span className="text-slate-400" aria-hidden="true">·</span>
                 <span className="text-[11px] text-amber-300">{title || 'SYSTEMATIC TRADER'}</span>
               </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/40 border border-white/10 flex items-start justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-bold text-white">Keep Me Logged In (Persistent Session)</span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Stay signed in after closing the app or shutting down your laptop. Turn this off on shared devices to sign out when you close your browser or after 60 minutes of inactivity.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={keepMeLoggedInDraft}
+                aria-label="Keep me logged in"
+                onClick={() => {
+                  const next = !keepMeLoggedInDraft;
+                  setKeepMeLoggedInDraft(next);
+                  if (mode === 'page') {
+                    writeKeepMeLoggedInPreference(next);
+                    updateSettings({ keepMeLoggedIn: next });
+                  }
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  keepMeLoggedInDraft
+                    ? 'bg-amber-500 border-amber-400'
+                    : 'bg-white/10 border-white/20'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-slate-950 shadow transition-transform mt-[1px] ${
+                    keepMeLoggedInDraft ? 'translate-x-[21px]' : 'translate-x-[1px]'
+                  }`}
+                />
+              </button>
             </div>
 
             {mode === 'modal' && (

@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createDynamicAuthStorage } from './authSessionPrefs';
 
 export interface PublicRuntimeConfig {
   supabaseUrl: string;
@@ -76,7 +77,7 @@ function applySupabaseCredentials(pair: { url: string; anonKey: string } | null)
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+      storage: typeof window !== 'undefined' ? createDynamicAuthStorage() : undefined,
     },
   });
   isSupabaseConfigured = true;

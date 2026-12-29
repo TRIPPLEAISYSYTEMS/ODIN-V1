@@ -401,6 +401,9 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
   if (typeof safe.activeScoutStrategyId === 'string' && safe.activeScoutStrategyId.trim()) {
     preferencesMeta.activeScoutStrategyId = safe.activeScoutStrategyId.trim();
   }
+  if (typeof safe.keepMeLoggedIn === 'boolean') {
+    preferencesMeta.keepMeLoggedIn = safe.keepMeLoggedIn;
+  }
   if (typeof safe.onboardingCompletedVersion === 'number') {
     preferencesMeta.onboardingCompletedVersion = safe.onboardingCompletedVersion;
   }
@@ -606,6 +609,9 @@ export function dbRecordToSettings(row: any): UserSettings {
       : {}),
     ...(typeof prefsMeta.activeScoutStrategyId === 'string' && prefsMeta.activeScoutStrategyId.trim()
       ? { activeScoutStrategyId: prefsMeta.activeScoutStrategyId.trim() }
+      : {}),
+    ...(typeof prefsMeta.keepMeLoggedIn === 'boolean'
+      ? { keepMeLoggedIn: prefsMeta.keepMeLoggedIn }
       : {}),
     ...(typeof prefsMeta.onboardingCompletedVersion === 'number'
       ? { onboardingCompletedVersion: prefsMeta.onboardingCompletedVersion }

@@ -5,11 +5,16 @@ import {
   sanitizeUserScopePrefix,
 } from './accountIdScoping';
 import type { CustomStrategy, Trade, TradingAccount } from '../types/trade';
+import { KEEP_LOGGED_IN_STORAGE_KEY } from './authSessionPrefs';
 
 export const LAST_AUTH_USER_STORAGE_KEY = 'odin_last_auth_user_id_v1';
 export const USER_SESSION_RESET_EVENT = 'odin:user-session-reset';
 
-const PRESERVED_KEY_EXACT = new Set<string>(['odin_cookie_consent_v1', 'odin_tutorial_completed_v1']);
+const PRESERVED_KEY_EXACT = new Set<string>([
+  'odin_cookie_consent_v1',
+  'odin_tutorial_completed_v1',
+  KEEP_LOGGED_IN_STORAGE_KEY,
+]);
 const PRESERVED_KEY_PREFIXES = ['odin_tutorial_completed_v1:'];
 
 function getStorageSafe(storage?: Storage | null): Storage | null {

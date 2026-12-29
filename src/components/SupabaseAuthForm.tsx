@@ -24,6 +24,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { MINIMUM_USER_AGE } from '../lib/compliance/legalConfig';
+import {
+  readKeepMeLoggedInPreference,
+  writeKeepMeLoggedInPreference,
+} from '../lib/authSessionPrefs';
 
 export interface SupabaseAuthFormProps {
   variant?: 'modal' | 'page';
@@ -86,6 +90,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
     marketingOptIn,
     updateCommunicationPreferences,
     requestAccountAndDataDeletion,
+    updateSettings,
   } = useTrading();
 
   const [, setSupabaseConfigRev] = useState(0);
@@ -110,6 +115,15 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
   // Compliance checkboxes: always unchecked by default (no pre-checked boxes)
   const [ageAndTermsAccepted, setAgeAndTermsAccepted] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
+  const [keepLoggedIn, setKeepLoggedIn] = useState<boolean>(() => readKeepMeLoggedInPreference());
+
+  const handleToggleKeepLoggedIn = (checked: boolean) => {
+    setKeepLoggedIn(checked);
+    writeKeepMeLoggedInPreference(checked);
+    if (typeof updateSettings === 'function') {
+      updateSettings({ keepMeLoggedIn: checked });
+    }
+  };
 
   const [otpSentToEmail, setOtpSentToEmail] = useState<string | null>(null);
   const [otpType, setOtpType] = useState<'email' | 'signup'>('email');
@@ -243,6 +257,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       }
     }
 
+    writeKeepMeLoggedInPreference(keepLoggedIn);
     onGoogleSignInStart?.(origin);
     setIsGoogleLoading(true);
     cleanupOAuthListeners();
@@ -455,6 +470,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       return;
     }
 
+    writeKeepMeLoggedInPreference(keepLoggedIn);
     setIsLoading(true);
     try {
       if (mode === 'signup') {
@@ -549,6 +565,7 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
       return;
     }
 
+    writeKeepMeLoggedInPreference(keepLoggedIn);
     setIsLoading(true);
     try {
       const { error } = await supabase.auth.verifyOtp({
@@ -1176,6 +1193,27 @@ export const SupabaseAuthForm: React.FC<SupabaseAuthFormProps> = ({
                     </span>
                   </label>
                 </div>
+              )}
+
+              {(mode === 'signin' || mode === 'signup' || mode === 'magic') && (
+                <label
+                  htmlFor="auth-keep-logged-in"
+                  className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-500/[0.06] border border-amber-400/20 text-[11px] text-slate-200 cursor-pointer"
+                >
+                  <input
+                    id="auth-keep-logged-in"
+                    type="checkbox"
+                    checked={keepLoggedIn}
+                    onChange={(e) => handleToggleKeepLoggedIn(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-amber-400 rounded cursor-pointer shrink-0"
+                  />
+                  <span className="leading-relaxed">
+                    <strong className="text-white">Keep me logged in</strong>
+                    <span className="block text-[10px] text-slate-300 mt-0.5">
+                      Stay signed in after closing the app or shutting down your laptop. You can turn this off anytime in Settings.
+                    </span>
+                  </span>
+                </label>
               )}
 
               <button
