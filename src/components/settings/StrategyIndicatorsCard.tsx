@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { CustomStrategy, UserSettings } from '../../types/trade';
 import { MAX_TRADINGVIEW_STUDIES } from '../../lib/charting/tradingViewStudies';
 import {
   STRATEGY_INDICATOR_CATALOG,
-  getDefaultIndicatorsForStrategy,
   resolveStrategyIndicatorKeys,
   type StrategyIndicatorCategory,
 } from '../../lib/scout/strategyIndicators';
@@ -72,15 +71,6 @@ export const StrategyIndicatorsCard: React.FC<StrategyIndicatorsCardProps> = ({
     });
   };
 
-  const handleResetStrategy = (strategy: CustomStrategy) => {
-    const nextMap = { ...(settings.strategyIndicators || {}) };
-    delete nextMap[strategy.id];
-    setLimitNotice(null);
-    onUpdateSettings({
-      strategyIndicators: nextMap,
-    });
-  };
-
   const handleClearStrategy = (strategy: CustomStrategy) => {
     setLimitNotice(null);
     onUpdateSettings({
@@ -103,7 +93,7 @@ export const StrategyIndicatorsCard: React.FC<StrategyIndicatorsCardProps> = ({
             <span>Scout Chart Indicators by Strategy</span>
           </h4>
           <p className="text-[11px] text-slate-400 leading-relaxed max-w-2xl">
-            ICT / SMC defaults strictly to <span className="text-amber-200 font-medium">Fib Tool (Premium &amp; Discount), Nearby Liquidity, FVG, iFVG, OB, SZ, and DZ</span>. Items tagged <span className="text-amber-300 font-mono">Pine/Scout</span> run directly inside Scout and the generated Pine Script v5 overlay.
+            Choose exactly which indicators Scout evaluates and displays for each strategy. No indicator presets are applied automatically. Items tagged <span className="text-amber-300 font-mono">Pine/Scout</span> run directly inside Scout and the generated Pine Script v5 overlay.
           </p>
         </div>
 
@@ -159,12 +149,7 @@ export const StrategyIndicatorsCard: React.FC<StrategyIndicatorsCardProps> = ({
       <div className="space-y-2.5">
         {strategies.map((strategy) => {
           const isExpanded = expandedId === strategy.id;
-          const isCustom = Boolean(
-            settings.strategyIndicators &&
-              Object.prototype.hasOwnProperty.call(settings.strategyIndicators, strategy.id)
-          );
           const selectedKeys = resolveStrategyIndicatorKeys(strategy, settings);
-          const recommendedKeys = getDefaultIndicatorsForStrategy(strategy);
 
           return (
             <div
@@ -195,7 +180,7 @@ export const StrategyIndicatorsCard: React.FC<StrategyIndicatorsCardProps> = ({
                     )}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                    {selectedKeys.length} / {MAX_TRADINGVIEW_STUDIES} indicators · {isCustom ? 'Custom' : 'Recommended'}
+                    {selectedKeys.length} / {MAX_TRADINGVIEW_STUDIES} indicators selected
                   </div>
                 </div>
                 {isExpanded ? (
@@ -209,27 +194,19 @@ export const StrategyIndicatorsCard: React.FC<StrategyIndicatorsCardProps> = ({
                 <div className="px-3.5 pb-3.5 pt-2 border-t border-white/10 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">
-                      Recommended: {recommendedKeys.length} indicator{recommendedKeys.length === 1 ? '' : 's'}
+                      {selectedKeys.length === 0
+                        ? 'None selected — toggle indicators below to enable them.'
+                        : `${selectedKeys.length} selected for this strategy`}
                     </span>
-                    <div className="flex items-center gap-2">
-                      {selectedKeys.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleClearStrategy(strategy)}
-                          className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300 cursor-pointer"
-                        >
-                          Clear All
-                        </button>
-                      )}
+                    {selectedKeys.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => handleResetStrategy(strategy)}
-                        className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] text-amber-200 inline-flex items-center gap-1 cursor-pointer"
+                        onClick={() => handleClearStrategy(strategy)}
+                        className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300 cursor-pointer"
                       >
-                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                        <span>Reset to Recommended</span>
+                        Clear All
                       </button>
-                    </div>
+                    )}
                   </div>
 
                   {CATEGORIES.map((category) => (

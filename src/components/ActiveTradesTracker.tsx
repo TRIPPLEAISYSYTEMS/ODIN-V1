@@ -17,6 +17,7 @@ import {
   formatHoldDuration,
   formatPriceByPair,
 } from '../lib/tradeTracker';
+import { isScoutTestTrade } from '../lib/scout/scoutAutoLog';
 
 interface ActiveTradeCardProps {
   trade: Trade;
@@ -104,6 +105,11 @@ const ActiveTradeCard: React.FC<ActiveTradeCardProps> = ({ trade, nowMs }) => {
             {trade.direction}
           </span>
           <span className="text-sm font-bold text-white font-mono">{trade.pair}</span>
+          {isScoutTestTrade(trade) && (
+            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[10px] font-mono font-semibold text-sky-200 uppercase">
+              Research Lab
+            </span>
+          )}
           <span className="text-[11px] font-mono text-slate-400">
             {trade.timeframeLTF} · {trade.poiType}
           </span>

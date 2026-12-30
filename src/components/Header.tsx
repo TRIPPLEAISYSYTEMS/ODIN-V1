@@ -26,10 +26,12 @@ import {
   Info,
   CheckCircle2,
   Radar,
+  FlaskConical,
 } from 'lucide-react';
 import { AccountCustomizerModal } from './AccountCustomizerModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OdinSigil } from './OdinSigil';
+import { isScoutTestDemoAccount } from '../lib/scout/scoutAutoLog';
 
 export const Header: React.FC = () => {
   const {
@@ -584,48 +586,99 @@ export const Header: React.FC = () => {
                 onKeyDown={handleListboxKeyDown}
                 className="fixed inset-x-3 top-28 sm:inset-x-auto sm:absolute sm:top-full sm:left-0 sm:mt-2 sm:w-72 z-50 rounded-2xl bg-[#090d16]/95 backdrop-blur-2xl border border-amber-400/35 shadow-[0_24px_60px_rgba(0,0,0,0.92)] p-2 space-y-1"
               >
-                <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-white/10 text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                  <span>Trading Accounts</span>
-                  <span className="text-amber-300 font-bold">{accounts.length}</span>
-                </div>
+                {(() => {
+                  const tradingAccounts = accounts.filter((a) => !isScoutTestDemoAccount(a));
+                  const labAccounts = accounts.filter((a) => isScoutTestDemoAccount(a));
+                  return (
+                    <>
+                      <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-white/10 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                        <span>Trading Accounts</span>
+                        <span className="text-amber-300 font-bold">{tradingAccounts.length}</span>
+                      </div>
 
-                <div className="max-h-60 overflow-y-auto space-y-1 py-0.5">
-                  {accounts.map((acc) => {
-                    const isSelected = acc.id === activeAccountId;
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          switchAccount(acc.id);
-                          setIsAccountMenuOpen(false);
-                          window.requestAnimationFrame(() => accountTriggerRef.current?.focus());
-                        }}
-                        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 min-h-[44px] rounded-xl text-left transition-all cursor-pointer border ${
-                          isSelected
-                            ? 'bg-amber-500/15 border-amber-400/45 text-white'
-                            : 'bg-white/[0.02] hover:bg-white/[0.07] border-transparent text-slate-200'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold truncate">{acc.name}</div>
-                          <div className="text-[10px] font-mono text-slate-400">
-                            {formatAccountType(acc.type)}
+                      <div className="max-h-60 overflow-y-auto space-y-1 py-0.5">
+                        {tradingAccounts.map((acc) => {
+                          const isSelected = acc.id === activeAccountId;
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                switchAccount(acc.id);
+                                setIsAccountMenuOpen(false);
+                                window.requestAnimationFrame(() => accountTriggerRef.current?.focus());
+                              }}
+                              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 min-h-[44px] rounded-xl text-left transition-all cursor-pointer border ${
+                                isSelected
+                                  ? 'bg-amber-500/15 border-amber-400/45 text-white'
+                                  : 'bg-white/[0.02] hover:bg-white/[0.07] border-transparent text-slate-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold truncate">{acc.name}</div>
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  {formatAccountType(acc.type)}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-xs font-bold font-mono text-emerald-400 tabular-nums">
+                                  ${acc.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                                </span>
+                                {isSelected && <Check className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {labAccounts.length > 0 && (
+                        <div className="pt-1.5 mt-1 border-t border-sky-400/20 space-y-1">
+                          <div className="px-2.5 py-1 flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                            <FlaskConical className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>Research Lab (Separate Demo)</span>
                           </div>
+                          {labAccounts.map((acc) => {
+                            const isSelected = acc.id === activeAccountId;
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  switchAccount(acc.id);
+                                  setIsAccountMenuOpen(false);
+                                  window.requestAnimationFrame(() => accountTriggerRef.current?.focus());
+                                }}
+                                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-left transition-all cursor-pointer border ${
+                                  isSelected
+                                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-100'
+                                    : 'bg-sky-950/25 hover:bg-sky-500/15 border-sky-400/20 text-sky-100'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold truncate">{acc.name}</div>
+                                  <div className="text-[10px] font-mono text-sky-300/80">
+                                    Auto-Logged Scout Tests
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-xs font-bold font-mono text-sky-300 tabular-nums">
+                                    ${acc.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                                  </span>
+                                  {isSelected && <Check className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-xs font-bold font-mono text-emerald-400 tabular-nums">
-                            ${acc.currentBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                          </span>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center gap-1.5">
                   <button

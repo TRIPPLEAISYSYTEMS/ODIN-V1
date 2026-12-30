@@ -57,6 +57,7 @@ export interface ScoutDetectorConfig {
   cooldownMinutes: number;
   autoScanInterval: ScoutAutoInterval;
   recencyBars: number;
+  autoLogAllToLab?: boolean;
 }
 
 export const DEFAULT_SCOUT_DETECTOR_CONFIG: ScoutDetectorConfig = {
@@ -77,6 +78,7 @@ export const DEFAULT_SCOUT_DETECTOR_CONFIG: ScoutDetectorConfig = {
   cooldownMinutes: 30,
   autoScanInterval: 'OFF',
   recencyBars: 18,
+  autoLogAllToLab: true,
 };
 
 export interface ScoutEvidenceItem {

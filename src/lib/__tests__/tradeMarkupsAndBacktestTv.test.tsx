@@ -273,7 +273,7 @@ describe('BOS, IFVG, Pivot OB, Swing Structure, Nearby Liquidity & Full Trade Ma
     expect(screen.getByTestId('tradingview-widget-container')).toBeTruthy();
     expect(screen.getByTestId('tv-scout-markup-dock')).toBeTruthy();
     expect(screen.getByTestId('tv-pinescript-panel')).toBeTruthy();
-    expect(screen.getByTestId('tv-scout-autostudy-badge')).toBeTruthy();
+    expect(screen.queryByTestId('tv-scout-autostudy-badge')).toBeNull();
     expect(screen.getByTestId('markup-section-swings')).toBeTruthy();
     expect(screen.getByTestId('markup-section-ob')).toBeTruthy();
     expect(screen.getByTestId('markup-section-fvg')).toBeTruthy();

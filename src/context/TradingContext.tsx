@@ -182,6 +182,18 @@ import {
   readKeepMeLoggedInPreference,
   writeKeepMeLoggedInPreference,
 } from '../lib/authSessionPrefs';
+import type { ScoutAlert } from '../types/scout';
+import {
+  SCOUT_TRADE_SOURCE_TEST,
+  buildScoutAlertTag,
+  buildScoutAutoLogTradePayload,
+  createScoutTestDemoAccount,
+  findScoutLoggedTradesForAlert,
+  findScoutTestDemoAccount,
+  hasValidScoutGeometry,
+  isScoutTestDemoAccount,
+  type ScoutAutoLogMode,
+} from '../lib/scout/scoutAutoLog';
 
 export type CloudSecretKind = 'ai' | 'marketdata' | 'calendar' | 'webhook' | 'supabase_override';
 
@@ -444,6 +456,20 @@ interface TradingContextType {
       tracking?: Trade['tracking'];
     }
   ) => Trade | null;
+  autoLogScoutTrade: (
+    alert: ScoutAlert,
+    mode: ScoutAutoLogMode,
+    options?: { overrideReason?: string; silent?: boolean }
+  ) => { trade: Trade; account: TradingAccount; mode: ScoutAutoLogMode; duplicate?: boolean };
+  autoLogScoutBatchToLab: (alerts: ScoutAlert[]) => {
+    loggedCount: number;
+    skippedDuplicates: number;
+    invalidCount: number;
+    account?: TradingAccount;
+  };
+  pendingJournalScope: 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT' | null;
+  openJournalWithScope: (scope: 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT') => void;
+  clearPendingJournalScope: () => void;
 
   // Active Trade Lifecycle Tracking
   activeOpenTrades: Trade[];
@@ -1345,6 +1371,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [selectedPair, setSelectedPair] = useState<Pair>('EUR/USD');
   const [scoutChartFocus, setScoutChartFocus] = useState<ScoutChartFocus | null>(null);
   const [pendingScoutAlertId, setPendingScoutAlertId] = useState<string | null>(null);
+  const [pendingJournalScope, setPendingJournalScope] = useState<
+    'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT' | null
+  >(null);
 
   const openScoutChartFocus = useCallback(
     (focus: ScoutChartFocus) => {
@@ -1366,6 +1395,18 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     },
     [setActiveTab]
   );
+
+  const openJournalWithScope = useCallback(
+    (scope: 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT') => {
+      setPendingJournalScope(scope);
+      setActiveTab('journal');
+    },
+    [setActiveTab]
+  );
+
+  const clearPendingJournalScope = useCallback(() => {
+    setPendingJournalScope(null);
+  }, []);
 
   const clearPendingScoutAlertId = useCallback(() => {
     setPendingScoutAlertId(null);
@@ -1506,8 +1547,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     const remaining = rawAccountsRef.current.filter((a) => a.id !== targetId);
     commitAccounts(remaining);
     if (activeAccountIdRef.current === targetId) {
-      activeAccountIdRef.current = remaining[0].id;
-      setActiveAccountId(remaining[0].id);
+      const nextPrimary = remaining.find((a) => !isScoutTestDemoAccount(a)) || remaining[0];
+      activeAccountIdRef.current = nextPrimary.id;
+      setActiveAccountId(nextPrimary.id);
     }
     persistTombstones({
       ...tombstonesRef.current,
@@ -4534,10 +4576,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       };
       setRecentAutoClosedNotices((prev) => [notice, ...prev].slice(0, 5));
 
+      const isScoutTest = target.source === SCOUT_TRADE_SOURCE_TEST;
       pushNotification({
         category: 'TRADE',
         severity: outcome === 'WIN' ? 'success' : outcome === 'LOSS' ? 'warning' : 'info',
-        title: `${target.direction} ${target.pair} Closed (${outcome})`,
+        title: `${isScoutTest ? '[Research Lab] ' : ''}${target.direction} ${target.pair} Closed (${outcome})`,
         message: `${realizedR > 0 ? `+${realizedR}` : realizedR}R (${pnlUSD >= 0 ? `+$${pnlUSD}` : `-$${Math.abs(pnlUSD)}`}) @ ${formattedExit}`,
         dedupeKey: `trade-close:${tradeId}:${outcome}`,
         actionLabel: 'Open AI Debrief',
@@ -4547,6 +4590,160 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
 
     return resolvedTrade;
+  };
+
+  const autoLogScoutTrade = (
+    alert: ScoutAlert,
+    mode: ScoutAutoLogMode,
+    options?: { overrideReason?: string; silent?: boolean }
+  ): { trade: Trade; account: TradingAccount; mode: ScoutAutoLogMode; duplicate?: boolean } => {
+    const existing = findScoutLoggedTradesForAlert(tradesRef.current, alert.id);
+    if (mode === 'TEST' && existing.testTrade) {
+      const demoAcc =
+        findScoutTestDemoAccount(rawAccountsRef.current) ||
+        getDerivedAccountById(existing.testTrade.accountId || activeAccountIdRef.current, tradesRef.current);
+      return { trade: existing.testTrade, account: demoAcc, mode, duplicate: true };
+    }
+    if (mode === 'ACTUAL' && existing.actualTrade) {
+      const actAcc = getDerivedAccountById(
+        existing.actualTrade.accountId || activeAccountIdRef.current,
+        tradesRef.current
+      );
+      return { trade: existing.actualTrade, account: actAcc, mode, duplicate: true };
+    }
+
+    if (mode === 'TEST') {
+      let demoAccount = findScoutTestDemoAccount(rawAccountsRef.current);
+      if (!demoAccount) {
+        demoAccount = createScoutTestDemoAccount({
+          userId: userRef.current?.id ?? null,
+        });
+        const nextAccounts = [...rawAccountsRef.current, demoAccount];
+        commitAccounts(nextAccounts);
+        syncAccountToCloud(demoAccount);
+      }
+
+      const derivedDemo = getDerivedAccountById(demoAccount.id, tradesRef.current);
+      const demoBalance = getAccountCurrentBalance(derivedDemo, tradesRef.current);
+      const payload = buildScoutAutoLogTradePayload({
+        alert,
+        mode: 'TEST',
+        account: derivedDemo,
+        accountBalance: demoBalance,
+        riskPercent: settingsRef.current.defaultRiskPercent || defaultRiskPercent || 1.0,
+        strategyId: alert.strategyId || activeStrategyIdRef.current,
+      });
+
+      const now = Date.now();
+      const complianceScore = Object.values(payload.rules || {}).filter(Boolean).length;
+      const newTrade: Trade = {
+        ...payload,
+        accountId: demoAccount.id,
+        id: `tr-scout-test-${now.toString(36)}-${Math.random().toString(36).substring(2, 6)}`,
+        ruleComplianceScore: complianceScore,
+        tracking: createInitialTrackingState(
+          {
+            pair: payload.pair,
+            direction: payload.direction,
+            entryPrice: payload.entryPrice,
+            stopLossPrice: payload.stopLossPrice,
+            takeProfitPrice: payload.takeProfitPrice,
+            createdAt: now,
+          },
+          now
+        ),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const nextTrades = [newTrade, ...tradesRef.current];
+      commitTrades(nextTrades);
+      Promise.resolve(saveTradeToIDB(newTrade)).catch(() => {});
+
+      const activeUser = userRef.current;
+      if (activeUser && isSupabaseConfigured && supabase) {
+        const record = tradeToDbRecord(newTrade, activeUser.id);
+        supabase.from('trades').insert(record).then(({ error }) => {
+          if (error) reportCloudSyncError('Supabase scout test trade sync error', error);
+        });
+      }
+
+      if (!options?.silent) {
+        pushNotification({
+          category: 'SCOUT',
+          severity: 'info',
+          title: `[Research Lab] Logged ${newTrade.direction} ${newTrade.pair}`,
+          message: `Auto-tracking live outcome on ${demoAccount.name} (Entry ${formatPriceByPair(newTrade.pair, newTrade.entryPrice)}, 1:${newTrade.projectedRR}R).`,
+          dedupeKey: `scout-log-test:${buildScoutAlertTag(alert.id)}`,
+          actionLabel: 'Open Lab Journal',
+          actionTab: 'journal',
+          actionTradeId: newTrade.id,
+        });
+      }
+
+      return { trade: newTrade, account: derivedDemo, mode: 'TEST' };
+    }
+
+    const activeTargetId = activeAccountIdRef.current;
+    const derivedActive = getDerivedAccountById(activeTargetId, tradesRef.current);
+    const activeBalance = getAccountCurrentBalance(derivedActive, tradesRef.current);
+    const payload = buildScoutAutoLogTradePayload({
+      alert,
+      mode: 'ACTUAL',
+      account: derivedActive,
+      accountBalance: activeBalance,
+      riskPercent: settingsRef.current.defaultRiskPercent || defaultRiskPercent || 1.0,
+      strategyId: alert.strategyId || activeStrategyIdRef.current,
+    });
+    const created = addTrade(payload, options);
+    return { trade: created, account: derivedActive, mode: 'ACTUAL' };
+  };
+
+  const autoLogScoutBatchToLab = (
+    alertsList: ScoutAlert[]
+  ): {
+    loggedCount: number;
+    skippedDuplicates: number;
+    invalidCount: number;
+    account?: TradingAccount;
+  } => {
+    let loggedCount = 0;
+    let skippedDuplicates = 0;
+    let invalidCount = 0;
+    let labAccount: TradingAccount | undefined = findScoutTestDemoAccount(rawAccountsRef.current);
+
+    for (const alert of alertsList) {
+      if (!hasValidScoutGeometry(alert)) {
+        invalidCount += 1;
+        continue;
+      }
+      const existing = findScoutLoggedTradesForAlert(tradesRef.current, alert.id);
+      if (existing.testTrade) {
+        skippedDuplicates += 1;
+        continue;
+      }
+      const result = autoLogScoutTrade(alert, 'TEST', { silent: true });
+      labAccount = result.account;
+      if (result.duplicate) {
+        skippedDuplicates += 1;
+      } else {
+        loggedCount += 1;
+      }
+    }
+
+    if (loggedCount > 0) {
+      pushNotification({
+        category: 'SCOUT',
+        severity: 'info',
+        title: `[Research Lab] Auto-logged ${loggedCount} Scout ${loggedCount === 1 ? 'setup' : 'setups'}`,
+        message: `Tracking outcomes automatically on ${labAccount?.name || 'Scout Research Lab (Test Demo)'} (separate from your active account).`,
+        dedupeKey: `scout-lab-batch:${Math.floor(Date.now() / 15_000)}:${loggedCount}`,
+        actionLabel: 'Inspect Lab',
+        actionTab: 'scout',
+      });
+    }
+
+    return { loggedCount, skippedDuplicates, invalidCount, account: labAccount };
   };
 
   const recordManualPriceCheckpoint = (tradeId: string, price: number): Trade | null => {
@@ -5789,6 +5986,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         deleteTrade,
         clearBacktestTrades,
         autoLogTradeOutcome,
+        autoLogScoutTrade,
+        autoLogScoutBatchToLab,
+        pendingJournalScope,
+        openJournalWithScope,
+        clearPendingJournalScope,
         activeOpenTrades,
         isTrackingPolling,
         lastTrackerPollAt,

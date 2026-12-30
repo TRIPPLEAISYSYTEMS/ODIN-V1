@@ -393,9 +393,9 @@ export function getTradingViewStudyPreset(key: string): TradingViewStudyPreset |
 
 /**
  * Resolves native TradingView built-in studies to apply when viewing a Scout setup.
- * Always preserves the user's preferred studies, then layers either:
- *   1. The explicit strategy-selected indicators (`strategyIndicatorKeys` / `focus.strategyIndicatorKeys`), OR
- *   2. Context-matched native TradingView defaults when no strategy selection is supplied.
+ * Always preserves the user's preferred studies, then layers ONLY the user's explicitly
+ * selected strategy indicators (`strategyIndicatorKeys` / `focus.strategyIndicatorKeys`).
+ * No built-in Scout indicator presets are ever auto-injected.
  */
 export function buildScoutTradingViewStudies(
   focus: {
@@ -441,47 +441,6 @@ export function buildScoutTradingViewStudies(
         addIfMissing(rawKey.trim());
       }
     }
-    return { studyKeys: combined, autoAddedKeys, nonNativeKeys };
-  }
-
-  addIfMissing('volume');
-
-  const overlays = Array.isArray(focus.overlays) ? focus.overlays : [];
-  const hasTrendMa = baseKeys.some((k) => k.startsWith('ema_') || k.startsWith('sma_'));
-  if (!hasTrendMa) {
-    addIfMissing('ema_20');
-    addIfMissing('ema_50');
-  }
-
-  const hasStructureOrLiquidity = overlays.some((ov) =>
-    ov.category === 'BOS' ||
-    ov.category === 'MSS' ||
-    ov.category === 'SWING' ||
-    ov.category === 'LIQUIDITY'
-  );
-  if (hasStructureOrLiquidity) {
-    addIfMissing('pivots');
-  }
-
-  const isIntraday = ['1m', '5m', '15m', '1h'].includes(focus.timeframe || '');
-  if (isIntraday) {
-    addIfMissing('vwap');
-  }
-
-  const hasTradePlan = overlays.some(
-    (ov) => ov.category === 'PLAN' || ov.id === 'ov-sl' || ov.id === 'ov-tp'
-  );
-  if (hasTradePlan) {
-    addIfMissing('atr');
-  }
-
-  const labelLower = (focus.primaryLabel || '').toLowerCase();
-  const hasZoneConfluence =
-    Boolean(focus.entryZone) ||
-    overlays.some((ov) => ov.category === 'HTF_ZONE' || ov.category === 'OB' || ov.category === 'FVG') ||
-    /sweep|diverg|reversal|exhaust/.test(labelLower);
-  if (hasZoneConfluence) {
-    addIfMissing('rsi');
   }
 
   return { studyKeys: combined, autoAddedKeys, nonNativeKeys };

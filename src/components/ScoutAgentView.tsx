@@ -52,6 +52,13 @@ import type {
   ScoutTimeframePreset,
 } from '../types/scout';
 import { ScoutSetupDrawer } from './scout/ScoutSetupDrawer';
+import { ScoutAutoLogButton } from './scout/ScoutAutoLogButton';
+import { ScoutResearchLabPanel } from './scout/ScoutResearchLabPanel';
+import {
+  computeScoutTestDemoSummary,
+  findScoutLoggedTradesForAlert,
+  type ScoutAutoLogMode,
+} from '../lib/scout/scoutAutoLog';
 import { USER_SESSION_RESET_EVENT } from '../lib/userSessionIsolation';
 
 const DETECTOR_LABELS: Array<{ key: ScoutDetectorFamily; label: string }> = [
@@ -97,6 +104,13 @@ export const ScoutAgentView: React.FC = () => {
     openScoutChartFocus,
     pendingScoutAlertId,
     clearPendingScoutAlertId,
+    trades,
+    accounts,
+    activeAccount,
+    autoLogScoutTrade,
+    autoLogScoutBatchToLab,
+    openJournalWithScope,
+    trackerFeedStatus,
   } = useTrading();
 
   const selectedStrategy = useMemo(() => {
@@ -136,12 +150,28 @@ export const ScoutAgentView: React.FC = () => {
 
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
+  const [autoLogNotice, setAutoLogNotice] = useState<{
+    type: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
 
+  const scoutTestSummary = useMemo(
+    () =>
+      computeScoutTestDemoSummary(
+        Array.isArray(trades) ? trades : [],
+        Array.isArray(accounts) ? accounts : [],
+        Array.isArray(strategies) ? strategies : []
+      ),
+    [trades, accounts, strategies]
+  );
+
+  const autoLogAllToLab = config.autoLogAllToLab !== false;
   const alertsRef = useRef<ScoutAlert[]>(alerts);
   alertsRef.current = alerts;
   const cooldownsRef = useRef<ScoutCooldownMap>(cooldowns);
   cooldownsRef.current = cooldowns;
   const scanningRef = useRef(false);
+  const autoLoggedAttemptedIdsRef = useRef<Set<string>>(new Set());
   const scannedCandlesRef = useRef<Map<string, { htfCandles: CandleData[]; ltfCandles: CandleData[] }>>(
     new Map()
   );
@@ -154,6 +184,29 @@ export const ScoutAgentView: React.FC = () => {
   useEffect(() => {
     saveScoutAlerts(alerts);
   }, [alerts]);
+
+  // Automatically log ALL Scout trade suggestions into the separate Research Lab demo account
+  useEffect(() => {
+    if (!autoLogAllToLab || alerts.length === 0 || typeof autoLogScoutBatchToLab !== 'function') {
+      return;
+    }
+    const unattempted = alerts.filter((a) => !autoLoggedAttemptedIdsRef.current.has(a.id));
+    if (unattempted.length === 0) return;
+    for (const a of unattempted) {
+      autoLoggedAttemptedIdsRef.current.add(a.id);
+    }
+    const batch = autoLogScoutBatchToLab(unattempted);
+    if (batch.loggedCount > 0) {
+      const feedHint =
+        trackerFeedStatus === 'UNCONFIGURED'
+          ? ' Connect a live market data feed in Settings so outcomes auto-close on TP/SL.'
+          : ' Live outcome tracking is active.';
+      setAutoLogNotice({
+        type: 'info',
+        message: `Research Lab auto-logged ${batch.loggedCount} Scout ${batch.loggedCount === 1 ? 'suggestion' : 'suggestions'} to "${batch.account?.name || 'Scout Research Lab (Test Demo)'}".${feedHint}`,
+      });
+    }
+  }, [alerts, autoLogAllToLab, autoLogScoutBatchToLab, trackerFeedStatus]);
 
   useEffect(() => {
     saveScoutCooldowns(cooldowns);
@@ -170,6 +223,7 @@ export const ScoutAgentView: React.FC = () => {
       setScanError(null);
       setBriefError(null);
       scannedCandlesRef.current.clear();
+      autoLoggedAttemptedIdsRef.current.clear();
     };
     window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
     return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
@@ -308,6 +362,24 @@ export const ScoutAgentView: React.FC = () => {
 
     setAlerts(mergedAlerts);
     setCooldowns(nextCooldowns);
+
+    // Immediately auto-log all Scout trade suggestions into the separate Research Lab account
+    if (autoLogAllToLab && mergedAlerts.length > 0 && typeof autoLogScoutBatchToLab === 'function') {
+      for (const a of mergedAlerts) {
+        autoLoggedAttemptedIdsRef.current.add(a.id);
+      }
+      const batch = autoLogScoutBatchToLab(mergedAlerts);
+      if (batch.loggedCount > 0) {
+        const feedHint =
+          trackerFeedStatus === 'UNCONFIGURED'
+            ? ' Connect a live market data feed in Settings so outcomes auto-close on TP/SL.'
+            : ' Live outcome tracking is active.';
+        setAutoLogNotice({
+          type: 'info',
+          message: `Research Lab auto-logged ${batch.loggedCount} Scout ${batch.loggedCount === 1 ? 'suggestion' : 'suggestions'} to "${batch.account?.name || 'Scout Research Lab (Test Demo)'}".${feedHint}`,
+        });
+      }
+    }
 
     // Push gated alerts to ODIN's unified Notification Center
     if (newlyTriggered.length > 0 && typeof pushNotification === 'function') {
@@ -463,6 +535,52 @@ export const ScoutAgentView: React.FC = () => {
     );
     const prefill = buildTradePrefillFromScoutAlert(alert, accountEquity, defaultRiskPercent);
     openCreateTradeModal(prefill);
+  };
+
+  const handleAutoLogTrade = (alert: ScoutAlert, mode: ScoutAutoLogMode) => {
+    if (typeof autoLogScoutTrade !== 'function') {
+      setAutoLogNotice({
+        type: 'error',
+        message: 'Auto-log is unavailable in the current workspace state.',
+      });
+      return;
+    }
+    setAlerts((prev) =>
+      prev.map((a) => (a.id === alert.id && a.userState === 'NEW' ? { ...a, userState: 'REVIEWED' } : a))
+    );
+    try {
+      const result = autoLogScoutTrade(alert, mode);
+      if (result.duplicate) {
+        setAutoLogNotice({
+          type: 'info',
+          message:
+            mode === 'TEST'
+              ? `${alert.pair} is already logged on ${result.account.name} (${result.trade.status}).`
+              : `${alert.pair} is already logged on ${result.account.name} (${result.trade.status}).`,
+        });
+        return;
+      }
+      if (mode === 'TEST') {
+        const feedHint =
+          trackerFeedStatus === 'UNCONFIGURED'
+            ? ' Connect a live market data feed in Settings to auto-close on TP/SL.'
+            : ' Outcome (WIN/LOSS/BE) will be auto-logged by the system.';
+        setAutoLogNotice({
+          type: 'success',
+          message: `Test trade logged for ${alert.pair} on separate demo account "${result.account.name}".${feedHint}`,
+        });
+      } else {
+        setAutoLogNotice({
+          type: 'success',
+          message: `Actual trade logged for ${alert.pair} on "${result.account.name}" with full live tracking.`,
+        });
+      }
+    } catch (err: any) {
+      setAutoLogNotice({
+        type: 'error',
+        message: err?.message || `Could not auto-log ${mode === 'TEST' ? 'test' : 'actual'} trade.`,
+      });
+    }
   };
 
   const handleGenerateAiBrief = async (alert: ScoutAlert) => {
@@ -880,7 +998,7 @@ export const ScoutAgentView: React.FC = () => {
                   })
                 ) : (
                   <span className="text-[11px] text-slate-400">
-                    No strategy indicators enabled — charts will keep only your default TradingView studies.
+                    No indicators selected for this strategy. Add indicators in Settings → Strategies.
                   </span>
                 )}
               </div>
@@ -951,6 +1069,51 @@ export const ScoutAgentView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Auto-Log Feedback & Scout Test Demo Summary */}
+      {autoLogNotice && (
+        <div
+          role="status"
+          className={`px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+            autoLogNotice.type === 'error'
+              ? 'bg-rose-500/10 border-rose-500/35 text-rose-100'
+              : autoLogNotice.type === 'info'
+                ? 'bg-sky-500/10 border-sky-400/35 text-sky-100'
+                : 'bg-emerald-500/10 border-emerald-400/35 text-emerald-100'
+          }`}
+        >
+          <span className="leading-relaxed">{autoLogNotice.message}</span>
+          <button
+            type="button"
+            onClick={() => setAutoLogNotice(null)}
+            className="text-xs text-slate-300 hover:text-white cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <ScoutResearchLabPanel
+        summary={scoutTestSummary}
+        autoLogAllEnabled={autoLogAllToLab}
+        onToggleAutoLogAll={() => {
+          setConfig((prev) => {
+            const nextEnabled = prev.autoLogAllToLab === false;
+            if (nextEnabled) {
+              autoLoggedAttemptedIdsRef.current.clear();
+            }
+            return { ...prev, autoLogAllToLab: nextEnabled };
+          });
+        }}
+        onViewLabInJournal={() => {
+          if (typeof openJournalWithScope === 'function') {
+            openJournalWithScope('RESEARCH_LAB');
+          } else {
+            setActiveTab('journal');
+          }
+        }}
+        trackerFeedStatus={trackerFeedStatus}
+      />
 
       {/* Main Split: Radar Feed + Detail Drawer */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
@@ -1085,6 +1248,10 @@ export const ScoutAgentView: React.FC = () => {
                       const isSelected = alert.id === selectedAlertId;
                       const isBull = alert.direction === 'BULLISH';
                       const dec = getPriceDecimalsForPair(alert.pair, alert.currentPrice);
+                      const logged = findScoutLoggedTradesForAlert(
+                        Array.isArray(trades) ? trades : [],
+                        alert.id
+                      );
                       return (
                         <tr
                           key={alert.id}
@@ -1184,6 +1351,14 @@ export const ScoutAgentView: React.FC = () => {
                               >
                                 <LineChart className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
+                              <ScoutAutoLogButton
+                                alert={alert}
+                                compact
+                                activeAccountName={activeAccount?.name || 'Active Account'}
+                                loggedTestTrade={logged.testTrade}
+                                loggedActualTrade={logged.actualTrade}
+                                onAutoLog={handleAutoLogTrade}
+                              />
                               <button
                                 type="button"
                                 onClick={() => handleOpenTradeTicket(alert)}
@@ -1206,19 +1381,30 @@ export const ScoutAgentView: React.FC = () => {
         </div>
 
         {/* Setup Detail Drawer */}
-        <ScoutSetupDrawer
-          alert={selectedAlert}
-          accountEquity={accountEquity}
-          defaultRiskPercent={defaultRiskPercent}
-          isGeneratingBrief={isGeneratingBrief}
-          briefError={briefError}
-          onClose={() => setSelectedAlertId(null)}
-          onOpenChart={handleOpenChart}
-          onOpenTradeTicket={handleOpenTradeTicket}
-          onGenerateAiBrief={(a) => void handleGenerateAiBrief(a)}
-          onDismissAlert={handleDismissAlert}
-          onOpenAiSettings={() => openSettingsSection?.('ai_keys')}
-        />
+        {(() => {
+          const selectedLogged = selectedAlert
+            ? findScoutLoggedTradesForAlert(Array.isArray(trades) ? trades : [], selectedAlert.id)
+            : {};
+          return (
+            <ScoutSetupDrawer
+              alert={selectedAlert}
+              accountEquity={accountEquity}
+              defaultRiskPercent={defaultRiskPercent}
+              isGeneratingBrief={isGeneratingBrief}
+              briefError={briefError}
+              onClose={() => setSelectedAlertId(null)}
+              onOpenChart={handleOpenChart}
+              onOpenTradeTicket={handleOpenTradeTicket}
+              onGenerateAiBrief={(a) => void handleGenerateAiBrief(a)}
+              onDismissAlert={handleDismissAlert}
+              onOpenAiSettings={() => openSettingsSection?.('ai_keys')}
+              onAutoLogTrade={handleAutoLogTrade}
+              activeAccountName={activeAccount?.name || 'Active Account'}
+              loggedTestTrade={selectedLogged.testTrade}
+              loggedActualTrade={selectedLogged.actualTrade}
+            />
+          );
+        })()}
       </div>
     </div>
   );

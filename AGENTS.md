@@ -53,6 +53,32 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-30 — Scout Research & Refinement Lab (Auto-Log All Setups + Clear Account Separation)
+- **Auto-Log All Scout Suggestions (`src/types/scout.ts`, `src/lib/scout/scoutAutoLog.ts`, `src/context/TradingContext.tsx`, `src/components/ScoutAgentView.tsx`)**:
+  - Added `autoLogAllToLab?: boolean` (default `true`) to `ScoutDetectorConfig`.
+  - Renamed dedicated test ledger label to **`Scout Research Lab (Test Demo)`** (`acc-scout-test-demo`, preserving existing ID/user scoping).
+  - Added `hasValidScoutGeometry()`, `isScoutTestTrade()`, `autoLogScoutBatchToLab()`, `silent` option on `autoLogScoutTrade()`, and `pendingJournalScope` / `openJournalWithScope()` deep-link helpers.
+  - `ScoutAgentView` now automatically logs every Scout trade suggestion (deduplicated by `scout-alert:<id>`) after scans and on alert updates when `Auto-Log All` is ON, sending one concise batch notification instead of per-alert spam.
+  - Updated `deleteAccount()` fallback to prefer non-lab trading accounts when deleting the active account.
+- **Research & Refinement Lab Analytics (`src/lib/scout/scoutAutoLog.ts`, `src/components/scout/ScoutResearchLabPanel.tsx`)**:
+  - Expanded `computeScoutTestDemoSummary()` with real closed count, Win Rate %, Avg R, Expectancy (R), Profit Factor, and sorted breakdowns by Pair, Strategy, Session, and Setup/POI.
+  - Rendered `ScoutResearchLabPanel` in `ScoutAgentView` with `Auto-Log All: ON/OFF`, expandable `Effectiveness` breakdown tabs, and `Open Lab Journal`.
+- **Clear Account Separation (`src/components/SettingsPanel.tsx`, `src/components/Header.tsx`, `src/components/QuickCommandModal.tsx`, `src/components/JournalView.tsx`, `src/components/ActiveTradesTracker.tsx`)**:
+  - Split **Settings → Accounts** and the **Header** account switcher into regular **Trading Accounts** and a separated **Research & Refinement Lab (Separate Demo)** section with Flask badges, effectiveness stats, and **View Lab Trades** / **Open Scout Lab** buttons.
+  - Added `RESEARCH_LAB` and `ACTIVE_ACCOUNT` scope filters to `JournalView`, plus `Lab` / `Research Lab` badges in `JournalView` and `ActiveTradesTracker`.
+
+### 2026-12-30 — Removal of All Scout Indicator Presets & Scout Auto-Log Trade (Test Demo + Actual)
+- **Removed All Scout Indicator Presets (`src/lib/scout/strategyIndicators.ts`, `src/components/settings/StrategyIndicatorsCard.tsx`, `src/lib/charting/tradingViewStudies.ts`)**:
+  - Removed `ICT_SMC_DEFAULT_INDICATOR_KEYS`, `getDefaultIndicatorsForStrategy()`, `"Recommended"` labels/counts, and `"Reset to Recommended"` button. `resolveStrategyIndicatorKeys()` now returns only explicit user-selected indicators or `[]`.
+  - Removed automatic fallback study injection (`volume`, `ema_20`, `ema_50`, `pivots`, `vwap`, `atr`, `rsi`) from `buildScoutTradingViewStudies()`; only explicit `strategyIndicatorKeys` are layered when auto-apply is enabled.
+- **Added Scout Auto-Log Trade (`src/lib/scout/scoutAutoLog.ts`, `src/types/trade.ts`, `src/context/TradingContext.tsx`, `src/components/scout/ScoutAutoLogButton.tsx`, `src/components/scout/ScoutSetupDrawer.tsx`, `src/components/ScoutAgentView.tsx`)**:
+  - Added `'SCOUT_TEST' | 'SCOUT_ACTUAL'` to `Trade.source`.
+  - Added `autoLogScoutTrade(alert, mode, options)` in `TradingContext`:
+    - **`TEST`**: finds or silently creates the dedicated user-scoped **`Scout Test Demo`** account (`type: 'DEMO'`, `$10,000` initial balance) without switching the active account, deduplicates by `scout-alert:<id>`, logs `status: 'OPEN'`, `isBacktest: false` with live quote tracking initialized so outcomes (`WIN`/`LOSS`/`BREAKEVEN`) auto-log via the existing tracker (`autoLogTradeOutcome` prefixes notifications with `"[Scout Test Demo] "`), bypassing live-account Risk Gates.
+    - **`ACTUAL`**: deduplicates and logs directly to the active account via `addTrade(...)` with full Risk Gate checks enforced.
+  - Added reusable `ScoutAutoLogButton` dropdown (fixed viewport positioning in compact radar table rows) in both `ScoutAgentView` and `ScoutSetupDrawer`, plus a `Scout Test Demo Account` summary banner (balance, open/W/L/BE counts, net R, `View in Journal`).
+- **Tests**: Updated `src/lib/__tests__/strategyIndicators.test.tsx` and `src/lib/__tests__/tradingViewStudies.test.tsx`; added `src/lib/__tests__/scoutAutoLog.test.tsx`.
+
 ### 2026-12-29 — Persistent Login ("Keep Me Logged In") & Signup/Settings Controls
 - **Root Causes**:
   1. `src/context/TradingContext.tsx` unconditionally ran a 24h max session / 60m idle timer via `sessionStorage` calling `signOutUser()`, logging users out whenever the app stayed closed or laptop slept >60 min.

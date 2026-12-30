@@ -198,7 +198,7 @@ export interface Trade {
   id: string;
   accountId?: string;                // Associated trading account ID (P1-2)
   isBacktest: boolean;               // Backtest trade or Live trade
-  source?: 'MANUAL' | 'AI_HYPOTHETICAL' | 'BACKTEST_MANUAL' | string;
+  source?: 'MANUAL' | 'AI_HYPOTHETICAL' | 'BACKTEST_MANUAL' | 'SCOUT_TEST' | 'SCOUT_ACTUAL' | string;
   date: string;                      // YYYY-MM-DD
   timeUTC: string;                   // HH:MM (e.g., 07:15)
   session?: string;                  // e.g. London Kill Zone (06:00-09:00 UTC)

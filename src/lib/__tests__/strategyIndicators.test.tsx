@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import {
-  ICT_SMC_DEFAULT_INDICATOR_KEYS,
   STRATEGY_INDICATOR_CATALOG,
   evaluateStrategyIndicators,
-  getDefaultIndicatorsForStrategy,
   getStrategyIndicatorOption,
   resolveStrategyIndicatorKeys,
   sanitizeStrategyIndicatorKeys,
@@ -56,32 +54,20 @@ function buildDeterministicCandles(count = 80, trend: 'UP' | 'DOWN' = 'UP'): Can
   return out;
 }
 
+const ICT_TEST_KEYS = ['fib_pd', 'liquidity', 'fvg', 'ifvg', 'ob', 'sz', 'dz'];
+
 describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping', () => {
   afterEach(() => {
     cleanup();
   });
 
-  it('defaults ICT/SMC and general playbooks strictly to Fib P/D, Liquidity, FVG, iFVG, OB, SZ, and DZ', () => {
-    const expectedIct = ['fib_pd', 'liquidity', 'fvg', 'ifvg', 'ob', 'sz', 'dz'];
-    expect(ICT_SMC_DEFAULT_INDICATOR_KEYS).toEqual(expectedIct);
+  it('applies no Scout or TradingView indicator presets by default', () => {
     expect(DEFAULT_TRADINGVIEW_STUDY_KEYS).toEqual([]);
 
-    expect(getDefaultIndicatorsForStrategy(INITIAL_STRATEGIES.find((s) => s.id === 'strat-ict-smc'))).toEqual(
-      expectedIct
-    );
-    expect(getDefaultIndicatorsForStrategy(INITIAL_STRATEGIES.find((s) => s.id === 'strat-general'))).toEqual(
-      expectedIct
-    );
-    expect(getDefaultIndicatorsForStrategy(null)).toEqual(expectedIct);
-    expect(
-      getDefaultIndicatorsForStrategy(INITIAL_STRATEGIES.find((s) => s.id === 'strat-trend-following'))
-    ).toContain('supertrend');
-    expect(getDefaultIndicatorsForStrategy(INITIAL_STRATEGIES.find((s) => s.id === 'strat-breakout'))).toContain(
-      'donchian'
-    );
-    expect(
-      getDefaultIndicatorsForStrategy(INITIAL_STRATEGIES.find((s) => s.id === 'strat-mean-reversion'))
-    ).toContain('bb');
+    for (const strategy of INITIAL_STRATEGIES) {
+      expect(resolveStrategyIndicatorKeys(strategy, {})).toEqual([]);
+    }
+    expect(resolveStrategyIndicatorKeys(null, {})).toEqual([]);
 
     const customIct: CustomStrategy = {
       id: 'custom-ict',
@@ -94,34 +80,7 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
       isDefault: false,
       createdAt: Date.now(),
     };
-    expect(getDefaultIndicatorsForStrategy(customIct)).toEqual(expectedIct);
-
-    const custom: CustomStrategy = {
-      id: 'custom-keltner-cmf',
-      name: 'Keltner & Chaikin Momentum',
-      category: 'Momentum',
-      description: 'Trades Keltner Channel breaks with CMF, Williams %R, ROC, and VWMA',
-      rules: [],
-      preferredTimeframes: ['15m', '1h'],
-      minTargetRR: 2.0,
-      isDefault: false,
-      createdAt: Date.now(),
-    };
-    const inferred = getDefaultIndicatorsForStrategy(custom);
-    expect(inferred).toEqual(expect.arrayContaining(['keltner', 'cmf', 'williams_r', 'roc', 'vwma']));
-
-    const fallback: CustomStrategy = {
-      id: 'custom-plain',
-      name: 'Unnamed Setup',
-      category: 'Other',
-      description: 'Simple manual checklist',
-      rules: [],
-      preferredTimeframes: ['15m'],
-      minTargetRR: 2.0,
-      isDefault: false,
-      createdAt: Date.now(),
-    };
-    expect(getDefaultIndicatorsForStrategy(fallback)).toEqual(expectedIct);
+    expect(resolveStrategyIndicatorKeys(customIct, {})).toEqual([]);
   });
 
   it('sanitizes, caps, preserves empty arrays, and round-trips strategy indicator settings via DB mappers', () => {
@@ -151,7 +110,7 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
     expect(
       resolveStrategyIndicatorKeys(strategy, { strategyIndicators: { [strategy.id]: ['adx', 'roc'] } })
     ).toEqual(['adx', 'roc']);
-    expect(resolveStrategyIndicatorKeys(strategy, {})).toEqual(getDefaultIndicatorsForStrategy(strategy));
+    expect(resolveStrategyIndicatorKeys(strategy, {})).toEqual([]);
 
     const dbRow = settingsToDbRecord(
       {
@@ -202,7 +161,7 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
   it('evaluates all ICT/SMC and classic strategy indicators deterministically on real candle arrays', () => {
     const candles = buildDeterministicCandles(80, 'UP');
     const batches = [
-      ICT_SMC_DEFAULT_INDICATOR_KEYS,
+      ICT_TEST_KEYS,
       ['volume', 'ema_20', 'sma_50', 'wma_20', 'vwma', 'vwap', 'adx', 'supertrend', 'keltner', 'donchian', 'pivots', 'psar'],
       ['ichimoku', 'bb', 'atr', 'rsi', 'macd', 'stoch', 'cci', 'roc', 'momentum', 'williams_r', 'obv', 'mfi'],
       ['cmf'],
@@ -266,12 +225,12 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
       ...focus,
       strategyId: 'strat-ict-smc',
       strategyName: 'ICT / SMC Precision Playbook',
-      strategyIndicatorKeys: ICT_SMC_DEFAULT_INDICATOR_KEYS,
+      strategyIndicatorKeys: ICT_TEST_KEYS,
     };
     const ictStudies = buildScoutTradingViewStudies(ictFocus, [], true);
     expect(ictStudies.studyKeys).toEqual([]);
     expect(ictStudies.autoAddedKeys).toEqual([]);
-    expect(ictStudies.nonNativeKeys).toEqual(ICT_SMC_DEFAULT_INDICATOR_KEYS);
+    expect(ictStudies.nonNativeKeys).toEqual(ICT_TEST_KEYS);
 
     const ictPine = generateScoutSetupPineScript(ictFocus);
     expect(ictPine).toContain('showFib       = input.bool(true');
@@ -348,7 +307,7 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
     expect(prefill.notes).toContain('ADX BULLISH (ADX 31.2)');
   });
 
-  it('lets users toggle, clear, reset, and switch active strategy indicators in StrategyIndicatorsCard', () => {
+  it('lets users toggle, clear, and switch active strategy indicators without presets in StrategyIndicatorsCard', () => {
     const Wrapper: React.FC = () => {
       const [settings, setSettings] = useState<UserSettings>({
         ...DEFAULT_USER_SETTINGS,
@@ -366,6 +325,11 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
 
     render(<Wrapper />);
 
+    expect(screen.queryByRole('button', { name: /Reset to Recommended/i })).toBeNull();
+    expect(screen.queryByText(/Recommended/i)).toBeNull();
+    const ictCard = screen.getByTestId('strategy-indicators-strat-ict-smc');
+    expect(within(ictCard).getByText(/0 \/ 12 indicators selected/i)).toBeTruthy();
+
     const autoBtn = screen.getByRole('button', { name: /Auto-load on Scout Charts/i });
     expect(autoBtn.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(autoBtn);
@@ -375,14 +339,12 @@ describe('Strategy-driven indicator catalog, evaluation, and TradingView mapping
     expect(cmfBtn.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(cmfBtn);
     expect(cmfBtn.getAttribute('aria-pressed')).toBe('true');
-
-    const resetBtn = screen.getByRole('button', { name: /Reset to Recommended/i });
-    fireEvent.click(resetBtn);
-    expect(cmfBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(within(ictCard).getByText(/1 \/ 12 indicators selected/i)).toBeTruthy();
 
     const clearBtn = screen.getByRole('button', { name: /Clear All/i });
     fireEvent.click(clearBtn);
-    expect(screen.getByText(/0 \/ 12 indicators · Custom/i)).toBeTruthy();
+    expect(cmfBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(within(ictCard).getByText(/0 \/ 12 indicators selected/i)).toBeTruthy();
 
     const select = screen.getByLabelText('Active Scout Strategy') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: 'strat-trend-following' } });

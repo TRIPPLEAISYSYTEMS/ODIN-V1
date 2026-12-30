@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createSafeMeasureElement, observeVirtualRectWithFallback } from '../lib/virtualRectObserver';
 import { useTrading } from '../context/TradingContext';
@@ -23,6 +23,7 @@ import { ResolvedMediaImage } from './MediaElements';
 import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
 import type { ImportPreview } from '../lib/importExport';
 import { ActiveTradesTracker } from './ActiveTradesTracker';
+import { isScoutTestTrade } from '../lib/scout/scoutAutoLog';
 
 export const JournalView: React.FC = () => {
   const {
@@ -40,16 +41,28 @@ export const JournalView: React.FC = () => {
     settings,
     metrics,
     openCoachForTrade,
+    pendingJournalScope,
+    clearPendingJournalScope,
   } = useTrading();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedPair, setSelectedPair] = useState<string>('ALL');
-  const [selectedType, setSelectedType] = useState<'ALL' | 'LIVE' | 'BACKTEST'>('ALL');
+  const [selectedType, setSelectedType] = useState<
+    'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT'
+  >('ALL');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [autoLogMessage, setAutoLogMessage] = useState<string | null>(null);
   const [confirmDeleteTrade, setConfirmDeleteTrade] = useState<Trade | null>(null);
   const [pendingImport, setPendingImport] = useState<{ file: File; preview: ImportPreview } | null>(null);
+
+  useEffect(() => {
+    if (!pendingJournalScope) return;
+    setSelectedType(pendingJournalScope);
+    if (typeof clearPendingJournalScope === 'function') {
+      clearPendingJournalScope();
+    }
+  }, [pendingJournalScope, clearPendingJournalScope]);
 
   const openTradesCount = useMemo(() => trades.filter((t) => t.status === 'OPEN').length, [trades]);
 
@@ -59,6 +72,13 @@ export const JournalView: React.FC = () => {
       if (selectedPair !== 'ALL' && t.pair !== selectedPair) return false;
       if (selectedType === 'LIVE' && t.isBacktest) return false;
       if (selectedType === 'BACKTEST' && !t.isBacktest) return false;
+      if (selectedType === 'RESEARCH_LAB' && !isScoutTestTrade(t)) return false;
+      if (
+        selectedType === 'ACTIVE_ACCOUNT' &&
+        (isScoutTestTrade(t) || (t.accountId && t.accountId !== activeAccount.id))
+      ) {
+        return false;
+      }
 
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -72,7 +92,7 @@ export const JournalView: React.FC = () => {
 
       return true;
     });
-  }, [trades, selectedStatus, selectedPair, selectedType, searchQuery]);
+  }, [trades, selectedStatus, selectedPair, selectedType, searchQuery, activeAccount.id]);
 
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const cardsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -272,11 +292,18 @@ export const JournalView: React.FC = () => {
         <div className="flex items-center gap-1.5">
           <span className="text-slate-400 font-mono text-[11px]">Type:</span>
           <select
+            aria-label="Journal trade scope"
             value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value as 'ALL' | 'LIVE' | 'BACKTEST')}
+            onChange={(e) =>
+              setSelectedType(
+                e.target.value as 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT'
+              )
+            }
             className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-slate-200 font-mono text-xs cursor-pointer focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
           >
-            <option value="ALL">Live & Backtest</option>
+            <option value="ALL">All Trades</option>
+            <option value="ACTIVE_ACCOUNT">Current Account ({activeAccount.name})</option>
+            <option value="RESEARCH_LAB">Scout Research Lab (Test Demo)</option>
             <option value="LIVE">Live Trades Only</option>
             <option value="BACKTEST">Backtests Only</option>
           </select>
@@ -357,7 +384,7 @@ export const JournalView: React.FC = () => {
                     </td>
 
                     <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span
                           className={`font-bold ${
                             t.direction === 'BUY' ? 'text-emerald-400' : 'text-blue-400'
@@ -366,6 +393,11 @@ export const JournalView: React.FC = () => {
                           {t.direction}
                         </span>
                         <span className="font-semibold text-white">{t.pair}</span>
+                        {isScoutTestTrade(t) && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-mono text-sky-200 uppercase">
+                            Lab
+                          </span>
+                        )}
                       </div>
                       <div className="text-[10px] text-slate-400">{t.htfBias} Bias</div>
                     </td>

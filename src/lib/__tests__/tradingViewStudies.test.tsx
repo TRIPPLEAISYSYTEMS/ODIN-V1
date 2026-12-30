@@ -184,7 +184,7 @@ describe('TradingView preferred built-in indicators', () => {
     expect(screen.getByRole('status').textContent).toMatch(/SMC FVG/i);
   });
 
-  it('auto-selects native TradingView studies tailored to Scout setup context and styles them', () => {
+  it('does not auto-inject preset studies and only layers explicit strategy indicators onto Scout charts', () => {
     const focus: ScoutChartFocus = {
       alertId: 'a-1',
       pair: 'EUR/USD',
@@ -205,17 +205,16 @@ describe('TradingView preferred built-in indicators', () => {
       createdAt: Date.UTC(2026, 11, 1, 18, 0),
     };
 
-    const auto = buildScoutTradingViewStudies(focus, ['volume'], true);
-    expect(auto.studyKeys).toContain('volume');
-    expect(auto.studyKeys).toContain('ema_20');
-    expect(auto.studyKeys).toContain('ema_50');
-    expect(auto.studyKeys).toContain('pivots');
-    expect(auto.studyKeys).toContain('vwap');
-    expect(auto.studyKeys).toContain('atr');
-    expect(auto.studyKeys).toContain('rsi');
-    expect(auto.autoAddedKeys).toEqual(['ema_20', 'ema_50', 'pivots', 'vwap', 'atr', 'rsi']);
+    const withoutSelection = buildScoutTradingViewStudies(focus, ['volume'], true);
+    expect(withoutSelection.studyKeys).toEqual(['volume']);
+    expect(withoutSelection.autoAddedKeys).toEqual([]);
+    expect(withoutSelection.nonNativeKeys).toEqual([]);
 
-    const manualOnly = buildScoutTradingViewStudies(focus, ['volume'], false);
+    const withExplicit = buildScoutTradingViewStudies(focus, ['volume'], true, ['ema_20', 'rsi']);
+    expect(withExplicit.studyKeys).toEqual(['volume', 'ema_20', 'rsi']);
+    expect(withExplicit.autoAddedKeys).toEqual(['ema_20', 'rsi']);
+
+    const manualOnly = buildScoutTradingViewStudies(focus, ['volume'], false, ['ema_20', 'rsi']);
     expect(manualOnly.studyKeys).toEqual(['volume']);
     expect(manualOnly.autoAddedKeys).toEqual([]);
 

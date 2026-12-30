@@ -21,6 +21,12 @@ import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/Integration
 import { WidgetsSection } from './settings/WidgetsSection';
 import { StrategyIndicatorsCard } from './settings/StrategyIndicatorsCard';
 import {
+  SCOUT_TEST_DEMO_ACCOUNT_NAME,
+  computeScoutTestDemoSummary,
+  findScoutTestDemoAccount,
+  isScoutTestDemoAccount,
+} from '../lib/scout/scoutAutoLog';
+import {
   readKeepMeLoggedInPreference,
   writeKeepMeLoggedInPreference,
 } from '../lib/authSessionPrefs';
@@ -61,6 +67,7 @@ import {
   LogIn,
   LogOut,
   LayoutPanelTop,
+  FlaskConical,
 } from 'lucide-react';
 
 export { AI_PROVIDER_PRESETS };
@@ -180,6 +187,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     requestedSettingsTab,
     clearRequestedSettingsTab,
     triggerTestNotification,
+    openJournalWithScope,
   } = useTrading();
 
   const { activeInstruments, allInstruments, addInstrument, restoreInstrument, archiveInstrument } = useInstruments();
@@ -830,52 +838,172 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               </div>
             )}
 
-            <div className="space-y-3">
-              {accounts.map((acc) => (
-                <div
-                  key={acc.id}
-                  className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
-                    acc.id === activeAccountId
-                      ? 'bg-amber-500/10 border-amber-400/60'
-                      : 'bg-black/40 border-white/10'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white text-sm">{acc.name}</span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-md border border-white/15 text-amber-300">
-                        {acc.type}
-                      </span>
-                    </div>
-                    <div className="text-xs font-mono text-slate-400">
-                      Initial: ${acc.initialBalance.toLocaleString()} · Derived Balance:{' '}
-                      <strong className="text-emerald-400">${acc.currentBalance.toLocaleString()}</strong>
-                    </div>
+            {(() => {
+              const regularAccounts = accounts.filter((acc) => !isScoutTestDemoAccount(acc));
+              const labAccount = findScoutTestDemoAccount(accounts);
+              const labSummary = computeScoutTestDemoSummary(trades || [], accounts, strategies);
+
+              return (
+                <div className="space-y-5">
+                  <div className="space-y-3">
+                    {regularAccounts.map((acc) => (
+                      <div
+                        key={acc.id}
+                        className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+                          acc.id === activeAccountId
+                            ? 'bg-amber-500/10 border-amber-400/60'
+                            : 'bg-black/40 border-white/10'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-white text-sm">{acc.name}</span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded-md border border-white/15 text-amber-300">
+                              {acc.type}
+                            </span>
+                            {acc.id === activeAccountId && (
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200">
+                                ACTIVE
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-mono text-slate-400">
+                            Initial: ${acc.initialBalance.toLocaleString()} · Derived Balance:{' '}
+                            <strong className="text-emerald-400">${acc.currentBalance.toLocaleString()}</strong>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {acc.id !== activeAccountId && (
+                            <button
+                              type="button"
+                              onClick={() => switchAccount(acc.id)}
+                              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                            >
+                              Switch
+                            </button>
+                          )}
+                          {accounts.length > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${acc.name}`}
+                              onClick={() => deleteAccount(acc.id)}
+                              className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div className="flex items-center gap-2">
-                    {acc.id !== activeAccountId && (
-                      <button
-                        type="button"
-                        onClick={() => switchAccount(acc.id)}
-                        className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
-                      >
-                        Switch
-                      </button>
-                    )}
-                    {accounts.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${acc.name}`}
-                        onClick={() => deleteAccount(acc.id)}
-                        className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+
+                  {/* Separate Research & Refinement Lab Demo Account */}
+                  <div
+                    data-testid="settings-scout-research-lab-section"
+                    className="pt-4 border-t border-white/10 space-y-3"
+                  >
+                    <div className="flex items-center gap-2">
+                      <FlaskConical className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                      <h4 className="text-xs font-bold text-sky-300 uppercase tracking-wider font-mono">
+                        Research &amp; Refinement Lab (Separate from Active Account)
+                      </h4>
+                    </div>
+
+                    <div
+                      className={`p-4 rounded-2xl border flex flex-wrap items-start justify-between gap-4 ${
+                        labAccount && labAccount.id === activeAccountId
+                          ? 'bg-sky-500/15 border-sky-400/60'
+                          : 'bg-sky-950/25 border-sky-400/30'
+                      }`}
+                    >
+                      <div className="space-y-1.5 max-w-xl">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white text-sm">
+                            {labAccount?.name || SCOUT_TEST_DEMO_ACCOUNT_NAME}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/40 text-sky-200 uppercase">
+                            Research Lab · Demo
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/15 text-slate-300">
+                            Auto-Logs All Scout Suggestions
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          Dedicated sandbox ledger that automatically logs every Scout trade suggestion and tracks TP/SL outcomes to measure Scout effectiveness without affecting your real or active account balance, equity curve, or risk gates.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-slate-300 tabular-nums pt-0.5">
+                          <span>
+                            Balance:{' '}
+                            <strong className="text-sky-200">
+                              ${labSummary.balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                            </strong>
+                          </span>
+                          <span>
+                            {labSummary.total} Logged ({labSummary.open} Open · {labSummary.wins}W / {labSummary.losses}L / {labSummary.breakevens}BE)
+                          </span>
+                          <span>
+                            Win Rate: <strong>{labSummary.winRatePct !== null ? `${labSummary.winRatePct}%` : '—'}</strong>
+                          </span>
+                          <span
+                            className={
+                              labSummary.netR > 0
+                                ? 'text-emerald-300 font-semibold'
+                                : labSummary.netR < 0
+                                  ? 'text-rose-300 font-semibold'
+                                  : 'text-slate-300'
+                            }
+                          >
+                            Net {labSummary.netR > 0 ? '+' : ''}{labSummary.netR}R
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof openJournalWithScope === 'function') {
+                              openJournalWithScope('RESEARCH_LAB');
+                            } else {
+                              setAppTab('journal');
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-semibold text-sky-100 cursor-pointer whitespace-nowrap"
+                        >
+                          View Lab Trades
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAppTab('scout')}
+                          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                        >
+                          Open Scout Lab
+                        </button>
+                        {labAccount && labAccount.id !== activeAccountId && (
+                          <button
+                            type="button"
+                            onClick={() => switchAccount(labAccount.id)}
+                            className="px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/15 border border-white/10 text-xs text-slate-200 cursor-pointer whitespace-nowrap"
+                          >
+                            Inspect as Active
+                          </button>
+                        )}
+                        {labAccount && accounts.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${labAccount.name}`}
+                            onClick={() => deleteAccount(labAccount.id)}
+                            className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </div>
         )}
 

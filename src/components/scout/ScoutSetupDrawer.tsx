@@ -13,7 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import type { ScoutAlert } from '../../types/scout';
+import type { Trade } from '../../types/trade';
+import type { ScoutAutoLogMode } from '../../lib/scout/scoutAutoLog';
 import { getPriceDecimalsForPair } from '../../lib/scout/scoutEngine';
+import { ScoutAutoLogButton } from './ScoutAutoLogButton';
 
 interface ScoutSetupDrawerProps {
   alert: ScoutAlert | null;
@@ -27,6 +30,10 @@ interface ScoutSetupDrawerProps {
   onGenerateAiBrief: (alert: ScoutAlert) => void;
   onDismissAlert: (alertId: string) => void;
   onOpenAiSettings: () => void;
+  onAutoLogTrade?: (alert: ScoutAlert, mode: ScoutAutoLogMode) => void;
+  activeAccountName?: string;
+  loggedTestTrade?: Trade;
+  loggedActualTrade?: Trade;
 }
 
 export const ScoutSetupDrawer: React.FC<ScoutSetupDrawerProps> = ({
@@ -41,6 +48,10 @@ export const ScoutSetupDrawer: React.FC<ScoutSetupDrawerProps> = ({
   onGenerateAiBrief,
   onDismissAlert,
   onOpenAiSettings,
+  onAutoLogTrade,
+  activeAccountName,
+  loggedTestTrade,
+  loggedActualTrade,
 }) => {
   if (!alert) {
     return (
@@ -104,23 +115,56 @@ export const ScoutSetupDrawer: React.FC<ScoutSetupDrawerProps> = ({
       </div>
 
       {/* Primary Action Triad */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={() => onOpenChart(alert)}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-        >
-          <LineChart className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-          <span>Open Chart at Zone</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpenTradeTicket(alert)}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-        >
-          <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Prefill Trade Ticket</span>
-        </button>
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenChart(alert)}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <LineChart className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+            <span>Open Chart at Zone</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenTradeTicket(alert)}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Prefill Trade Ticket</span>
+          </button>
+        </div>
+
+        {onAutoLogTrade && (
+          <ScoutAutoLogButton
+            alert={alert}
+            activeAccountName={activeAccountName}
+            loggedTestTrade={loggedTestTrade}
+            loggedActualTrade={loggedActualTrade}
+            onAutoLog={onAutoLogTrade}
+          />
+        )}
+
+        {(loggedTestTrade || loggedActualTrade) && (
+          <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+            {loggedTestTrade && (
+              <span className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-sky-200">
+                Test Demo: {loggedTestTrade.status}
+                {loggedTestTrade.status !== 'OPEN' && typeof loggedTestTrade.realizedR === 'number'
+                  ? ` (${loggedTestTrade.realizedR > 0 ? '+' : ''}${loggedTestTrade.realizedR}R)`
+                  : ' (auto-tracking)'}
+              </span>
+            )}
+            {loggedActualTrade && (
+              <span className="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                Actual: {loggedActualTrade.status}
+                {loggedActualTrade.status !== 'OPEN' && typeof loggedActualTrade.realizedR === 'number'
+                  ? ` (${loggedActualTrade.realizedR > 0 ? '+' : ''}${loggedActualTrade.realizedR}R)`
+                  : ''}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Gate Status */}

@@ -44,16 +44,6 @@ import type { ScoutIndicatorSignal } from '../../types/scout';
 
 export type StrategyIndicatorCategory = 'ICT / SMC' | TradingViewStudyCategory;
 
-export const ICT_SMC_DEFAULT_INDICATOR_KEYS: string[] = [
-  'fib_pd',
-  'liquidity',
-  'fvg',
-  'ifvg',
-  'ob',
-  'sz',
-  'dz',
-];
-
 export interface StrategyIndicatorOption {
   key: string;
   label: string;
@@ -186,6 +176,8 @@ const OPTION_BY_KEY = new Map<string, StrategyIndicatorOption>(
   STRATEGY_INDICATOR_CATALOG.map((opt) => [opt.key, opt])
 );
 
+const ICT_SMC_KEY_SET = new Set<string>(ICT_SMC_INDICATOR_OPTIONS.map((opt) => opt.key));
+
 export function getStrategyIndicatorOption(key: string): StrategyIndicatorOption | undefined {
   return OPTION_BY_KEY.get(key);
 }
@@ -222,99 +214,9 @@ export function sanitizeStrategyIndicatorsMap(
 }
 
 /**
- * Deterministic recommended indicator preset for any built-in or custom strategy.
- */
-export function getDefaultIndicatorsForStrategy(
-  strategy?: Pick<CustomStrategy, 'id' | 'name' | 'category' | 'description' | 'rules'> | null
-): string[] {
-  if (!strategy) return [...ICT_SMC_DEFAULT_INDICATOR_KEYS];
-
-  if (strategy.id === 'strat-ict-smc' || strategy.id === 'strat-general') {
-    return [...ICT_SMC_DEFAULT_INDICATOR_KEYS];
-  }
-  if (strategy.id === 'strat-trend-following') {
-    return ['volume', 'ema_20', 'ema_50', 'adx', 'macd', 'supertrend'];
-  }
-  if (strategy.id === 'strat-breakout') {
-    return ['volume', 'donchian', 'atr', 'vwap', 'adx', 'roc'];
-  }
-  if (strategy.id === 'strat-mean-reversion') {
-    return ['volume', 'bb', 'rsi', 'stoch', 'ema_20'];
-  }
-
-  // Custom strategy keyword inference from name, category, description, and rules
-  const blob = [
-    strategy.name || '',
-    strategy.category || '',
-    strategy.description || '',
-    ...(Array.isArray(strategy.rules) ? strategy.rules.map((r) => r.label || '') : []),
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  const isIctSmcStrategy = /\bict\b|\bsmc\b|smart money|order\s*block|\bifvg\b|\bfvg\b|fair value gap|liquidity sweep|premium.*discount/.test(
-    blob
-  );
-
-  const inferred: string[] = [];
-  const add = (key: string) => {
-    if (!inferred.includes(key) && inferred.length < MAX_TRADINGVIEW_STUDIES) inferred.push(key);
-  };
-
-  if (/\bvolume\b|\bbreakout\b|\bexpansion\b/.test(blob)) add('volume');
-  if (/\bsupertrend\b/.test(blob)) add('supertrend');
-  if (/\bema[\s_-]*9\b|\b9[\s_-]*ema\b/.test(blob)) add('ema_9');
-  if (/\bema[\s_-]*20\b|\b20[\s_-]*ema\b/.test(blob)) add('ema_20');
-  if (/\bema[\s_-]*50\b|\b50[\s_-]*ema\b/.test(blob)) add('ema_50');
-  if (/\bema[\s_-]*200\b|\b200[\s_-]*ema\b/.test(blob)) add('ema_200');
-  if (/\bsma[\s_-]*20\b|\b20[\s_-]*sma\b/.test(blob)) add('sma_20');
-  if (/\bsma[\s_-]*50\b|\b50[\s_-]*sma\b/.test(blob)) add('sma_50');
-  if (/\bsma[\s_-]*200\b|\b200[\s_-]*sma\b/.test(blob)) add('sma_200');
-  if (/\bwma\b/.test(blob)) add('wma_20');
-  if (/\bvwma\b/.test(blob)) add('vwma');
-  if (/\bvwap\b/.test(blob)) add('vwap');
-  if (/\bichimoku\b|\bkumo\b|\btenkan\b/.test(blob)) add('ichimoku');
-  if (/\bpsar\b|\bparabolic\b/.test(blob)) add('psar');
-  if (/\bpivot/.test(blob)) add('pivots');
-  if (/\badx\b|\bdi\+\b|\bdirectional\b/.test(blob)) add('adx');
-  if (/\bbollinger\b|\bbb\b/.test(blob)) add('bb');
-  if (/\bkeltner\b/.test(blob)) add('keltner');
-  if (/\bdonchian\b/.test(blob)) add('donchian');
-  if (/\batr\b|\bvolatility\b/.test(blob)) add('atr');
-  if (/\brsi\b|\bdiverg/.test(blob)) add('rsi');
-  if (/\bmacd\b/.test(blob)) add('macd');
-  if (/\bstoch/.test(blob)) add('stoch');
-  if (/\bcci\b/.test(blob)) add('cci');
-  if (/\broc\b|\brate of change\b/.test(blob)) add('roc');
-  if (/\bmomentum\b|\bmom\b/.test(blob)) add('momentum');
-  if (/\bwilliams\b/.test(blob)) add('williams_r');
-  if (/\bobv\b/.test(blob)) add('obv');
-  if (/\bmfi\b|\bmoney flow\b/.test(blob)) add('mfi');
-  if (/\bcmf\b|\bchaikin\b/.test(blob)) add('cmf');
-
-  if (isIctSmcStrategy && inferred.length === 0) {
-    return [...ICT_SMC_DEFAULT_INDICATOR_KEYS];
-  }
-
-  if (inferred.length > 0) return inferred;
-
-  if (/trend|pullback|continuation/.test(blob)) {
-    return ['volume', 'ema_20', 'ema_50', 'adx', 'macd', 'supertrend'];
-  }
-  if (/breakout|opening range|orb/.test(blob)) {
-    return ['volume', 'donchian', 'atr', 'vwap', 'adx'];
-  }
-  if (/reversion|mean|oversold|overbought/.test(blob)) {
-    return ['volume', 'bb', 'rsi', 'stoch', 'ema_20'];
-  }
-
-  return [...ICT_SMC_DEFAULT_INDICATOR_KEYS];
-}
-
-/**
- * Resolves the active Scout indicator keys for a given strategy:
- *   1. User override saved in `settings.strategyIndicators[strategy.id]` (even if empty `[]`)
- *   2. Recommended preset from `getDefaultIndicatorsForStrategy(strategy)`
+ * Resolves the active Scout indicator keys for a given strategy.
+ * Returns only the user's explicit selections saved in `settings.strategyIndicators[strategy.id]`
+ * (no built-in presets or automatic defaults).
  */
 export function resolveStrategyIndicatorKeys(
   strategy: Pick<CustomStrategy, 'id' | 'name' | 'category' | 'description' | 'rules'> | null | undefined,
@@ -325,7 +227,7 @@ export function resolveStrategyIndicatorKeys(
     const clean = sanitizeStrategyIndicatorKeys(map[strategy.id]);
     if (clean !== undefined) return clean;
   }
-  return getDefaultIndicatorsForStrategy(strategy);
+  return [];
 }
 
 function lastFinite(arr: Array<number | null | undefined>): { value: number | null; index: number } {
@@ -402,7 +304,7 @@ export function evaluateStrategyIndicators(
   const signals: ScoutIndicatorSignal[] = [];
 
   // Lazily compute shared SMC structures only when any ICT/SMC key is selected
-  const needsSmc = cleanKeys.some((k) => ICT_SMC_DEFAULT_INDICATOR_KEYS.includes(k));
+  const needsSmc = cleanKeys.some((k) => ICT_SMC_KEY_SET.has(k));
   const sharedSwings = needsSmc ? detectSwings(candles, 2, 2) : [];
   const sharedAtr = needsSmc ? calculateATR(candles, 14) : [];
   const sharedFvgs =
