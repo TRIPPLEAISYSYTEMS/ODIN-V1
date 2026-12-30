@@ -187,7 +187,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     requestedSettingsTab,
     clearRequestedSettingsTab,
     triggerTestNotification,
-    openJournalWithScope,
+    openScoutJournal,
   } = useTrading();
 
   const { activeInstruments, allInstruments, addInstrument, restoreInstrument, archiveInstrument } = useInstruments();
@@ -962,15 +962,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                         <button
                           type="button"
                           onClick={() => {
-                            if (typeof openJournalWithScope === 'function') {
-                              openJournalWithScope('RESEARCH_LAB');
+                            if (typeof openScoutJournal === 'function') {
+                              openScoutJournal();
                             } else {
-                              setAppTab('journal');
+                              setAppTab('scout');
                             }
                           }}
                           className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-semibold text-sky-100 cursor-pointer whitespace-nowrap"
                         >
-                          View Lab Trades
+                          Open Scout Journal
                         </button>
                         <button
                           type="button"

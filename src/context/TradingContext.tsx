@@ -470,6 +470,9 @@ interface TradingContextType {
   pendingJournalScope: 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT' | null;
   openJournalWithScope: (scope: 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT') => void;
   clearPendingJournalScope: () => void;
+  pendingScoutTab: 'RADAR' | 'JOURNAL' | null;
+  openScoutJournal: () => void;
+  clearPendingScoutTab: () => void;
 
   // Active Trade Lifecycle Tracking
   activeOpenTrades: Trade[];
@@ -1374,6 +1377,16 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [pendingJournalScope, setPendingJournalScope] = useState<
     'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT' | null
   >(null);
+  const [pendingScoutTab, setPendingScoutTab] = useState<'RADAR' | 'JOURNAL' | null>(null);
+
+  const openScoutJournal = useCallback(() => {
+    setPendingScoutTab('JOURNAL');
+    setActiveTab('scout');
+  }, [setActiveTab]);
+
+  const clearPendingScoutTab = useCallback(() => {
+    setPendingScoutTab(null);
+  }, []);
 
   const openScoutChartFocus = useCallback(
     (focus: ScoutChartFocus) => {
@@ -4675,8 +4688,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           title: `[Research Lab] Logged ${newTrade.direction} ${newTrade.pair}`,
           message: `Auto-tracking live outcome on ${demoAccount.name} (Entry ${formatPriceByPair(newTrade.pair, newTrade.entryPrice)}, 1:${newTrade.projectedRR}R).`,
           dedupeKey: `scout-log-test:${buildScoutAlertTag(alert.id)}`,
-          actionLabel: 'Open Lab Journal',
-          actionTab: 'journal',
+          actionLabel: 'Open Scout Journal',
+          actionTab: 'scout',
           actionTradeId: newTrade.id,
         });
       }
@@ -5991,6 +6004,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         pendingJournalScope,
         openJournalWithScope,
         clearPendingJournalScope,
+        pendingScoutTab,
+        openScoutJournal,
+        clearPendingScoutTab,
         activeOpenTrades,
         isTrackingPolling,
         lastTrackerPollAt,

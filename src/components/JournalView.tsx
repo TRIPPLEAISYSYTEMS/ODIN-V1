@@ -41,6 +41,7 @@ export const JournalView: React.FC = () => {
     settings,
     metrics,
     openCoachForTrade,
+    openScoutJournal,
     pendingJournalScope,
     clearPendingJournalScope,
   } = useTrading();
@@ -48,9 +49,7 @@ export const JournalView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedPair, setSelectedPair] = useState<string>('ALL');
-  const [selectedType, setSelectedType] = useState<
-    'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT'
-  >('ALL');
+  const [selectedType, setSelectedType] = useState<'ALL' | 'LIVE' | 'BACKTEST' | 'ACTIVE_ACCOUNT'>('ALL');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [autoLogMessage, setAutoLogMessage] = useState<string | null>(null);
   const [confirmDeleteTrade, setConfirmDeleteTrade] = useState<Trade | null>(null);
@@ -58,25 +57,33 @@ export const JournalView: React.FC = () => {
 
   useEffect(() => {
     if (!pendingJournalScope) return;
-    setSelectedType(pendingJournalScope);
+    if (pendingJournalScope === 'RESEARCH_LAB') {
+      if (typeof openScoutJournal === 'function') openScoutJournal();
+    } else {
+      setSelectedType(pendingJournalScope);
+    }
     if (typeof clearPendingJournalScope === 'function') {
       clearPendingJournalScope();
     }
-  }, [pendingJournalScope, clearPendingJournalScope]);
+  }, [pendingJournalScope, clearPendingJournalScope, openScoutJournal]);
 
-  const openTradesCount = useMemo(() => trades.filter((t) => t.status === 'OPEN').length, [trades]);
+  const regularTrades = useMemo(
+    () => trades.filter((t) => !isScoutTestTrade(t)),
+    [trades]
+  );
+
+  const openTradesCount = useMemo(
+    () => regularTrades.filter((t) => t.status === 'OPEN').length,
+    [regularTrades]
+  );
 
   const filteredTrades = useMemo(() => {
-    return trades.filter((t) => {
+    return regularTrades.filter((t) => {
       if (selectedStatus !== 'ALL' && t.status !== selectedStatus) return false;
       if (selectedPair !== 'ALL' && t.pair !== selectedPair) return false;
       if (selectedType === 'LIVE' && t.isBacktest) return false;
       if (selectedType === 'BACKTEST' && !t.isBacktest) return false;
-      if (selectedType === 'RESEARCH_LAB' && !isScoutTestTrade(t)) return false;
-      if (
-        selectedType === 'ACTIVE_ACCOUNT' &&
-        (isScoutTestTrade(t) || (t.accountId && t.accountId !== activeAccount.id))
-      ) {
+      if (selectedType === 'ACTIVE_ACCOUNT' && t.accountId && t.accountId !== activeAccount.id) {
         return false;
       }
 
@@ -92,7 +99,7 @@ export const JournalView: React.FC = () => {
 
       return true;
     });
-  }, [trades, selectedStatus, selectedPair, selectedType, searchQuery, activeAccount.id]);
+  }, [regularTrades, selectedStatus, selectedPair, selectedType, searchQuery, activeAccount.id]);
 
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const cardsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -190,8 +197,17 @@ export const JournalView: React.FC = () => {
           </button>
 
           <button
+            type="button"
+            onClick={() => openScoutJournal?.()}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 font-medium text-xs rounded-xl border border-sky-400/30 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="View auto-logged Scout Research Lab trades under Scout"
+          >
+            <span>Scout Journal</span>
+          </button>
+
+          <button
             onClick={() => {
-              const report = runFullSystemAudit(trades, activeAccount, settings, metrics);
+              const report = runFullSystemAudit(regularTrades, activeAccount, settings, metrics);
               downloadAuditReport(report);
             }}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
@@ -238,8 +254,8 @@ export const JournalView: React.FC = () => {
         </div>
       )}
 
-      {/* Active Trade Lifecycle Tracker */}
-      {openTradesCount > 0 && <ActiveTradesTracker />}
+      {/* Active Trade Lifecycle Tracker (Regular Account Trades Only) */}
+      {openTradesCount > 0 && <ActiveTradesTracker scope="REGULAR" />}
 
       {/* Filter and Search Bar */}
       <div className="glass-tile rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -295,15 +311,12 @@ export const JournalView: React.FC = () => {
             aria-label="Journal trade scope"
             value={selectedType}
             onChange={(e) =>
-              setSelectedType(
-                e.target.value as 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT'
-              )
+              setSelectedType(e.target.value as 'ALL' | 'LIVE' | 'BACKTEST' | 'ACTIVE_ACCOUNT')
             }
             className="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-slate-200 font-mono text-xs cursor-pointer focus:outline-none focus:border-amber-400/50 backdrop-blur-md"
           >
-            <option value="ALL">All Trades</option>
+            <option value="ALL">Live &amp; Backtest</option>
             <option value="ACTIVE_ACCOUNT">Current Account ({activeAccount.name})</option>
-            <option value="RESEARCH_LAB">Scout Research Lab (Test Demo)</option>
             <option value="LIVE">Live Trades Only</option>
             <option value="BACKTEST">Backtests Only</option>
           </select>
@@ -314,14 +327,14 @@ export const JournalView: React.FC = () => {
       {filteredTrades.length === 0 ? (
         <div className="glass-tile rounded-2xl p-8 border border-white/10 text-center space-y-3">
           <p className="text-sm font-semibold text-slate-200">
-            {trades.length === 0 ? 'No trades logged yet' : 'No trades match the active filters'}
+            {regularTrades.length === 0 ? 'No trades logged yet' : 'No trades match the active filters'}
           </p>
           <p className="text-xs text-slate-400">
-            {trades.length === 0
+            {regularTrades.length === 0
               ? 'Log your first trade setup or import a JSON backup to populate your journal.'
               : 'Clear or adjust search and filter selections above.'}
           </p>
-          {trades.length === 0 && (
+          {regularTrades.length === 0 && (
             <button
               type="button"
               onClick={() => openCreateTradeModal()}

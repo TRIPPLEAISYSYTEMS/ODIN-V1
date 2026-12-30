@@ -53,6 +53,20 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-30 — Separated Scout Journal Tab (Under Scout) from Regular Trade Journal
+- **Dedicated Scout Journal Tab (`src/components/scout/ScoutJournalTab.tsx`, `src/components/ScoutAgentView.tsx`, `src/components/scout/ScoutResearchLabPanel.tsx`)**:
+  - Added `Radar & Setups` vs `Scout Journal` sub-tabs inside `ScoutAgentView` (`role="tablist"`).
+  - Created `ScoutJournalTab` housing `ScoutResearchLabPanel`, `<ActiveTradesTracker scope="SCOUT_LAB" />`, searchable/filterable Scout Research Lab ledger (`status`, `pair`, `strategy`, text search), quick `+TP`/`-SL`/`BE` outcome actions, Edit/Delete with `ConfirmDialog`, and Scout-only CSV export (`odin-scout-journal-YYYY-MM-DD.csv`).
+  - Made `ScoutResearchLabPanel`'s `onViewLabInJournal` optional (hidden inside `ScoutJournalTab`) and renamed the shortcut button to **`Scout Journal`**.
+- **Strict Regular Journal Separation (`src/components/JournalView.tsx`, `src/components/ActiveTradesTracker.tsx`)**:
+  - Filtered `regularTrades = trades.filter((t) => !isScoutTestTrade(t))` so Regular Journal open count, filters, table/cards, empty states, and audit report strictly exclude `SCOUT_TEST` Research Lab trades.
+  - Added `scope?: 'REGULAR' | 'SCOUT_LAB'` to `ActiveTradesTracker` (default `'REGULAR'`), separating live tracking into each journal.
+  - Removed the `'RESEARCH_LAB'` scope option from Regular Journal's dropdown (redirects to **Scout → Scout Journal**) and added a **`Scout Journal`** header shortcut.
+- **Navigation Deep-Links (`src/context/TradingContext.tsx`, `src/components/SettingsPanel.tsx`)**:
+  - Added `pendingScoutTab`, `openScoutJournal()`, and `clearPendingScoutTab()` in `TradingContext`.
+  - Updated `SCOUT_TEST` auto-log notification actions and Settings → Accounts → Research & Refinement Lab button (**`Open Scout Journal`**) to jump directly to **Scout → Scout Journal**.
+- **Tests (`src/lib/__tests__/scoutAutoLog.test.tsx`)**: Updated `ScoutResearchLabPanel` button query and added tests covering `onViewLabInJournal` omission, `ScoutJournalTab` isolation/filters/outcomes/empty state, and `JournalView` excluding `SCOUT_TEST` trades.
+
 ### 2026-12-30 — Scout Research & Refinement Lab (Auto-Log All Setups + Clear Account Separation)
 - **Auto-Log All Scout Suggestions (`src/types/scout.ts`, `src/lib/scout/scoutAutoLog.ts`, `src/context/TradingContext.tsx`, `src/components/ScoutAgentView.tsx`)**:
   - Added `autoLogAllToLab?: boolean` (default `true`) to `ScoutDetectorConfig`.

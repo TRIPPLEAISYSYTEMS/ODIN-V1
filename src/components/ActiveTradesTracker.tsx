@@ -366,7 +366,11 @@ const ActiveTradeCard: React.FC<ActiveTradeCardProps> = ({ trade, nowMs }) => {
   );
 };
 
-export const ActiveTradesTracker: React.FC = () => {
+export interface ActiveTradesTrackerProps {
+  scope?: 'REGULAR' | 'SCOUT_LAB';
+}
+
+export const ActiveTradesTracker: React.FC<ActiveTradesTrackerProps> = ({ scope = 'REGULAR' }) => {
   const {
     activeOpenTrades,
     isTrackingPolling,
@@ -378,36 +382,47 @@ export const ActiveTradesTracker: React.FC = () => {
     openSettingsSection,
   } = useTrading();
 
+  const scopedOpenTrades = activeOpenTrades.filter((t) =>
+    scope === 'SCOUT_LAB' ? isScoutTestTrade(t) : !isScoutTestTrade(t)
+  );
+
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (activeOpenTrades.length === 0) return;
+    if (scopedOpenTrades.length === 0) return;
     const id = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(id);
-  }, [activeOpenTrades.length]);
+  }, [scopedOpenTrades.length]);
 
-  if (activeOpenTrades.length === 0) return null;
+  if (scopedOpenTrades.length === 0) return null;
 
-  const totalUnrealizedUsd = activeOpenTrades.reduce(
+  const totalUnrealizedUsd = scopedOpenTrades.reduce(
     (sum, t) => sum + (t.tracking?.unrealizedPnLUSD ?? 0),
     0
   );
+  const isLab = scope === 'SCOUT_LAB';
 
   return (
     <section
-      aria-label="Active Trade Lifecycle Tracker"
-      className="glass-tile rounded-2xl p-4 sm:p-5 border border-amber-500/25 space-y-4"
+      aria-label={isLab ? 'Scout Research Lab Live Tracker' : 'Active Trade Lifecycle Tracker'}
+      className={`glass-tile rounded-2xl p-4 sm:p-5 border space-y-4 ${
+        isLab ? 'border-sky-400/30' : 'border-amber-500/25'
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Activity className="w-4 h-4 text-amber-400 shrink-0" />
+          <Activity className={`w-4 h-4 shrink-0 ${isLab ? 'text-sky-300' : 'text-amber-400'}`} />
           <div>
             <h2 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
-              <span>Active Trade Tracker</span>
-              <span className="text-amber-300 tabular-nums">({activeOpenTrades.length} Live)</span>
+              <span>{isLab ? 'Scout Lab Live Tracker' : 'Active Trade Tracker'}</span>
+              <span className={`tabular-nums ${isLab ? 'text-sky-300' : 'text-amber-300'}`}>
+                ({scopedOpenTrades.length} Live)
+              </span>
             </h2>
             <p className="text-[11px] text-slate-400">
-              Monitoring active positions until TP, SL, or manual close — outcomes auto-log to your Journal
+              {isLab
+                ? 'Monitoring auto-logged Scout Research Lab setups until TP/SL — outcomes auto-log to Scout Journal'
+                : 'Monitoring active positions until TP, SL, or manual close — outcomes auto-log to your Journal'}
             </p>
           </div>
         </div>
@@ -451,7 +466,7 @@ export const ActiveTradesTracker: React.FC = () => {
             disabled={isTrackingPolling}
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
           >
-            <RefreshCw className={`w-3 h-3 text-amber-400 ${isTrackingPolling ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3 h-3 ${isLab ? 'text-sky-300' : 'text-amber-400'} ${isTrackingPolling ? 'animate-spin' : ''}`} />
             <span>{isTrackingPolling ? 'Syncing...' : 'Sync Live Prices'}</span>
           </button>
         </div>
@@ -471,7 +486,7 @@ export const ActiveTradesTracker: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {activeOpenTrades.map((trade) => (
+        {scopedOpenTrades.map((trade) => (
           <ActiveTradeCard key={trade.id} trade={trade} nowMs={nowMs} />
         ))}
       </div>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   SCOUT_TEST_DEMO_ACCOUNT_BASE_ID,
   SCOUT_TEST_DEMO_ACCOUNT_NAME,
@@ -21,8 +21,11 @@ import {
 import { ScoutAutoLogButton } from '../../components/scout/ScoutAutoLogButton';
 import { ScoutSetupDrawer } from '../../components/scout/ScoutSetupDrawer';
 import { ScoutResearchLabPanel } from '../../components/scout/ScoutResearchLabPanel';
+import { ScoutJournalTab } from '../../components/scout/ScoutJournalTab';
+import { JournalView } from '../../components/JournalView';
+import { TradingProvider } from '../../context/TradingContext';
 import type { ScoutAlert } from '../../types/scout';
-import type { Trade, TradingAccount } from '../../types/trade';
+import type { CustomStrategy, Trade, TradingAccount } from '../../types/trade';
 
 function makeAlert(overrides?: Partial<ScoutAlert>): ScoutAlert {
   return {
@@ -392,8 +395,174 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
     expect(screen.getByText('FVG')).toBeTruthy();
     expect(screen.getByText('Order Block')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Open Lab Journal/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Scout Journal/i }));
     expect(onOpenJournal).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the Scout Journal shortcut button when onViewLabInJournal is omitted', () => {
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const summary = computeScoutTestDemoSummary([], [demoAcc], []);
+    render(
+      <ScoutResearchLabPanel
+        summary={summary}
+        autoLogAllEnabled={false}
+        onToggleAutoLogAll={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Scout Journal/i })).toBeNull();
+  });
+
+  it('renders ScoutJournalTab with only Scout Lab trades, filters, outcome actions, and empty state', () => {
+    window.localStorage.clear();
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const strategies: CustomStrategy[] = [
+      {
+        id: 'strat-ict',
+        name: 'ICT Precision',
+        category: 'ICT / SMC',
+        description: 'FVG + OB setups',
+        preferredTimeframes: ['15m', '5m'],
+        minTargetRR: 2,
+        rules: [],
+        createdAt: 1,
+      },
+      {
+        id: 'strat-trend',
+        name: 'Trend Pullback',
+        category: 'Trend Following',
+        description: 'Continuation setups',
+        preferredTimeframes: ['1h', '15m'],
+        minTargetRR: 2,
+        rules: [],
+        createdAt: 2,
+      },
+    ];
+    const labOpen = makeTrade({
+      id: 'lab-open',
+      pair: 'EUR/USD',
+      strategyId: 'strat-ict',
+      poiType: 'Order Block',
+      accountId: demoAcc.id,
+      source: SCOUT_TRADE_SOURCE_TEST,
+      status: 'OPEN',
+    });
+    const labWin = makeTrade({
+      id: 'lab-win',
+      pair: 'GBP/USD',
+      strategyId: 'strat-trend',
+      poiType: 'FVG',
+      accountId: demoAcc.id,
+      source: SCOUT_TRADE_SOURCE_TEST,
+      status: 'WIN',
+      realizedR: 2,
+      pnlUSD: 200,
+    });
+    const regularTrade = makeTrade({
+      id: 'reg-1',
+      pair: 'USD/JPY',
+      accountId: 'acc-live-main',
+      source: SCOUT_TRADE_SOURCE_ACTUAL,
+      status: 'WIN',
+      realizedR: 3,
+      pnlUSD: 300,
+    });
+    const summary = computeScoutTestDemoSummary([labOpen, labWin, regularTrade], [demoAcc], strategies);
+    const onAutoLogOutcome = vi.fn();
+    const onEditTrade = vi.fn();
+    const onDeleteTrade = vi.fn();
+
+    const { rerender } = render(
+      <TradingProvider>
+        <ScoutJournalTab
+          trades={[labOpen, labWin, regularTrade]}
+          strategies={strategies}
+          labAccountId={demoAcc.id}
+          summary={summary}
+          autoLogAllEnabled={true}
+          onToggleAutoLogAll={vi.fn()}
+          onEditTrade={onEditTrade}
+          onDeleteTrade={onDeleteTrade}
+          onAutoLogOutcome={onAutoLogOutcome}
+        />
+      </TradingProvider>
+    );
+
+    const initialTable = within(screen.getByRole('table'));
+    expect(initialTable.getByText('EUR/USD')).toBeTruthy();
+    expect(initialTable.getByText('GBP/USD')).toBeTruthy();
+    expect(initialTable.queryByText('USD/JPY')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Scout Journal/i })).toBeNull();
+
+    // Quick outcome resolution
+    fireEvent.click(screen.getByRole('button', { name: '+TP' }));
+    expect(onAutoLogOutcome).toHaveBeenCalledWith('lab-open', 'WIN');
+
+    fireEvent.click(screen.getByRole('button', { name: '-SL' }));
+    expect(onAutoLogOutcome).toHaveBeenCalledWith('lab-open', 'LOSS');
+
+    fireEvent.click(screen.getByRole('button', { name: 'BE' }));
+    expect(onAutoLogOutcome).toHaveBeenCalledWith('lab-open', 'BREAKEVEN');
+
+    // Status filter
+    fireEvent.change(screen.getByLabelText('Scout Journal status filter'), { target: { value: 'WIN' } });
+    const winTable = within(screen.getByRole('table'));
+    expect(winTable.queryByText('EUR/USD')).toBeNull();
+    expect(winTable.getByText('GBP/USD')).toBeTruthy();
+
+    // Reset status filter, test search filter
+    fireEvent.change(screen.getByLabelText('Scout Journal status filter'), { target: { value: 'ALL' } });
+    fireEvent.change(screen.getByLabelText('Search Scout Journal'), { target: { value: 'Order Block' } });
+    const searchTable = within(screen.getByRole('table'));
+    expect(searchTable.getByText('EUR/USD')).toBeTruthy();
+    expect(searchTable.queryByText('GBP/USD')).toBeNull();
+
+    // Strategy & pair filter empty match
+    fireEvent.change(screen.getByLabelText('Search Scout Journal'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Scout Journal strategy filter'), { target: { value: 'strat-trend' } });
+    fireEvent.change(screen.getByLabelText('Scout Journal pair filter'), { target: { value: 'EUR/USD' } });
+    expect(screen.getByText(/No Scout Lab trades match these filters/i)).toBeTruthy();
+
+    // True empty state when only non-lab trades exist
+    rerender(
+      <TradingProvider>
+        <ScoutJournalTab
+          trades={[regularTrade]}
+          strategies={strategies}
+          labAccountId={demoAcc.id}
+          summary={computeScoutTestDemoSummary([regularTrade], [demoAcc], strategies)}
+          autoLogAllEnabled={true}
+          onToggleAutoLogAll={vi.fn()}
+          onEditTrade={onEditTrade}
+          onDeleteTrade={onDeleteTrade}
+          onAutoLogOutcome={onAutoLogOutcome}
+        />
+      </TradingProvider>
+    );
+    expect(screen.getByText(/No Scout Lab trades logged yet/i)).toBeTruthy();
+  });
+
+  it('keeps Regular Journal separated from Scout Research Lab trades', () => {
+    window.localStorage.clear();
+    const scoutOnlyTrade = makeTrade({
+      id: 'scout-only-1',
+      pair: 'XAG/USD',
+      accountId: SCOUT_TEST_DEMO_ACCOUNT_BASE_ID,
+      source: SCOUT_TRADE_SOURCE_TEST,
+      status: 'OPEN',
+    });
+    window.localStorage.setItem('odin_trading_system_trades_v10', JSON.stringify([scoutOnlyTrade]));
+
+    render(
+      <TradingProvider>
+        <JournalView />
+      </TradingProvider>
+    );
+
+    expect(screen.queryByText('XAG/USD')).toBeNull();
+    expect(screen.getByText('No trades logged yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Scout Journal/i })).toBeTruthy();
+    expect(screen.queryByText(/Research Lab Only/i)).toBeNull();
+    window.localStorage.clear();
   });
 
   it('renders both Auto-Log options, shows outcome badges, and closes on Escape', () => {

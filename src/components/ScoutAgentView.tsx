@@ -54,6 +54,7 @@ import type {
 import { ScoutSetupDrawer } from './scout/ScoutSetupDrawer';
 import { ScoutAutoLogButton } from './scout/ScoutAutoLogButton';
 import { ScoutResearchLabPanel } from './scout/ScoutResearchLabPanel';
+import { ScoutJournalTab } from './scout/ScoutJournalTab';
 import {
   computeScoutTestDemoSummary,
   findScoutLoggedTradesForAlert,
@@ -109,7 +110,11 @@ export const ScoutAgentView: React.FC = () => {
     activeAccount,
     autoLogScoutTrade,
     autoLogScoutBatchToLab,
-    openJournalWithScope,
+    pendingScoutTab,
+    clearPendingScoutTab,
+    openEditTradeModal,
+    deleteTrade,
+    autoLogTradeOutcome,
     trackerFeedStatus,
   } = useTrading();
 
@@ -140,6 +145,7 @@ export const ScoutAgentView: React.FC = () => {
 
   const [isScanning, setIsScanning] = useState(false);
   const [showControls, setShowControls] = useState(true);
+  const [scoutTab, setScoutTab] = useState<'RADAR' | 'JOURNAL'>('RADAR');
   const [scanSummary, setScanSummary] = useState<ScoutScanSummary | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
 
@@ -228,6 +234,15 @@ export const ScoutAgentView: React.FC = () => {
     window.addEventListener(USER_SESSION_RESET_EVENT, handleReset);
     return () => window.removeEventListener(USER_SESSION_RESET_EVENT, handleReset);
   }, [pairPool]);
+
+  // Honor deep-link to a specific Scout sub-tab (e.g. from Settings → Accounts or notifications)
+  useEffect(() => {
+    if (!pendingScoutTab) return;
+    setScoutTab(pendingScoutTab);
+    if (typeof clearPendingScoutTab === 'function') {
+      clearPendingScoutTab();
+    }
+  }, [pendingScoutTab, clearPendingScoutTab]);
 
   // Honor notification click deep-link to a specific alert
   useEffect(() => {
@@ -753,36 +768,101 @@ export const ScoutAgentView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowControls((prev) => !prev)}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-            <span>{showControls ? 'Hide Playbook' : 'Configure Playbook'}</span>
-          </button>
+          {scoutTab === 'RADAR' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowControls((prev) => !prev)}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/15 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>{showControls ? 'Hide Playbook' : 'Configure Playbook'}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => void runScan()}
-            disabled={isScanning}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
-          >
-            {isScanning ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>Scanning...</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Scan Now</span>
-              </>
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={() => void runScan()}
+                disabled={isScanning}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+              >
+                {isScanning ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <span>Scanning...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Scan Now</span>
+                  </>
+                )}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
+      {/* Scout Sub-Tabs: Radar vs Separate Scout Journal */}
+      <div
+        role="tablist"
+        aria-label="Scout sections"
+        className="inline-flex rounded-2xl bg-black/45 border border-white/10 p-1 gap-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scoutTab === 'RADAR'}
+          onClick={() => setScoutTab('RADAR')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+            scoutTab === 'RADAR'
+              ? 'bg-amber-500/20 border border-amber-400/45 text-amber-200'
+              : 'border border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+          }`}
+        >
+          <Radar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Radar &amp; Setups</span>
+          <span className="font-mono text-[11px] tabular-nums opacity-80">({counts.total})</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scoutTab === 'JOURNAL'}
+          onClick={() => setScoutTab('JOURNAL')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+            scoutTab === 'JOURNAL'
+              ? 'bg-sky-500/20 border border-sky-400/45 text-sky-100'
+              : 'border border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
+          }`}
+        >
+          <span>Scout Journal</span>
+          <span className="font-mono text-[11px] tabular-nums opacity-80">({scoutTestSummary.total})</span>
+        </button>
+      </div>
+
+      {scoutTab === 'JOURNAL' ? (
+        <ScoutJournalTab
+          trades={Array.isArray(trades) ? trades : []}
+          strategies={Array.isArray(strategies) ? strategies : []}
+          labAccountId={scoutTestSummary.account?.id ?? null}
+          summary={scoutTestSummary}
+          autoLogAllEnabled={autoLogAllToLab}
+          onToggleAutoLogAll={() => {
+            setConfig((prev) => {
+              const nextEnabled = prev.autoLogAllToLab === false;
+              if (nextEnabled) {
+                autoLoggedAttemptedIdsRef.current.clear();
+              }
+              return { ...prev, autoLogAllToLab: nextEnabled };
+            });
+          }}
+          trackerFeedStatus={trackerFeedStatus}
+          onEditTrade={(trade) => openEditTradeModal?.(trade)}
+          onDeleteTrade={(tradeId) => deleteTrade?.(tradeId)}
+          onAutoLogOutcome={(tradeId, outcome) => autoLogTradeOutcome?.(tradeId, outcome)}
+        />
+      ) : (
+      <>
       {/* Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="glass-tile rounded-xl border border-white/10 px-4 py-3">
@@ -1105,13 +1185,7 @@ export const ScoutAgentView: React.FC = () => {
             return { ...prev, autoLogAllToLab: nextEnabled };
           });
         }}
-        onViewLabInJournal={() => {
-          if (typeof openJournalWithScope === 'function') {
-            openJournalWithScope('RESEARCH_LAB');
-          } else {
-            setActiveTab('journal');
-          }
-        }}
+        onViewLabInJournal={() => setScoutTab('JOURNAL')}
         trackerFeedStatus={trackerFeedStatus}
       />
 
@@ -1406,6 +1480,8 @@ export const ScoutAgentView: React.FC = () => {
           );
         })()}
       </div>
+      </>
+      )}
     </div>
   );
 };
