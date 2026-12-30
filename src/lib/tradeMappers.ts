@@ -61,6 +61,7 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
       accountEquity: trade.accountEquity,
       source: trade.source ?? null,
       ...(trade.tracking ? { tracking: trade.tracking } : {}),
+      ...(trade.mt5Execution ? { mt5Execution: trade.mt5Execution } : {}),
       ...(trade.preTradingChecklist && Object.keys(trade.preTradingChecklist).length > 0
         ? { preTradingChecklist: trade.preTradingChecklist }
         : {}),
@@ -133,6 +134,7 @@ export function dbRecordToTrade(row: any): Trade {
     isBacktest: Boolean(safeRow.is_backtest),
     source: sourceVal === null ? undefined : sourceVal,
     ...(execMeta.tracking && typeof execMeta.tracking === 'object' ? { tracking: execMeta.tracking } : {}),
+    ...(execMeta.mt5Execution && typeof execMeta.mt5Execution === 'object' ? { mt5Execution: execMeta.mt5Execution } : {}),
     screenshots: coerceArray(safeRow.screenshots, 'trades', 'screenshots'),
     mindset: safeRow.mindset || 'Calm & Objective',
     notes: typeof safeRow.notes === 'string' ? safeRow.notes : '',

@@ -116,6 +116,10 @@ export const ScoutAgentView: React.FC = () => {
     deleteTrade,
     autoLogTradeOutcome,
     trackerFeedStatus,
+    mt5Status,
+    applyMt5StatusUpdate,
+    refreshMt5Status,
+    dispatchTradeToMt5,
   } = useTrading();
 
   const selectedStrategy = useMemo(() => {
@@ -838,6 +842,14 @@ export const ScoutAgentView: React.FC = () => {
             });
           }}
           trackerFeedStatus={trackerFeedStatus}
+          mt5Enabled={Boolean(mt5Status?.config.enabled && mt5Status?.config.mode !== 'NONE')}
+          mt5Status={mt5Status}
+          defaultPairs={
+            config.selectedPairs.length > 0 ? config.selectedPairs : pairPool.slice(0, 4)
+          }
+          onMt5StatusUpdate={applyMt5StatusUpdate}
+          onRefreshMt5Status={refreshMt5Status}
+          onSendTradeToMt5={dispatchTradeToMt5}
           onEditTrade={(trade) => openEditTradeModal?.(trade)}
           onDeleteTrade={(tradeId) => deleteTrade?.(tradeId)}
           onAutoLogOutcome={(tradeId, outcome) => autoLogTradeOutcome?.(tradeId, outcome)}

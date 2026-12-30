@@ -53,6 +53,26 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-30 — Standalone Native MQL5 Scout Bot (`ODIN_Scout_Bot.mq5`)
+- **Offline MT5 Bot Generator (`src/lib/mt5/scoutMt5BotGenerator.ts`)**:
+  - Added `ScoutMt5BotConfig`, `DEFAULT_SCOUT_MT5_BOT_CONFIG`, and `generateStandaloneScoutMt5Bot()` exporting a compile-ready native MQL5 Expert Advisor (`ODIN_Scout_Bot.mq5`) that runs ODIN's real multi-timeframe ICT/SMC engine directly inside MetaTrader 5 with zero API keys, zero WebRequest URLs, and zero bridge/token setup.
+  - Mirrors `src/lib/scout/scoutEngine.ts` using closed bars only (`shift >= 1`): timeframe presets (`H4 -> M15`, `H1 -> M5`, `M15 -> M1`), HTF EMA(50) slope + MSS bias, 60-bar equilibrium Discount/Premium filter, FVG/Order Block/MSS/Liquidity Sweep detectors, live broker tick-value/tick-size risk sizing (`CalcRiskLots`), spread/cooldown/position/daily-trade guards, optional Kill Zones and auto-breakeven, ODIN-style bounded `0 / 0.5 / 1` Fib + POI chart drawings (`DrawScoutMarkups`), CSV trade logging (`LogTradeCsv`), and `DemoOnlyLock = true` by default (`ACCOUNT_TRADE_MODE_DEMO` check).
+- **Scout Lab UI (`src/components/scout/ScoutMt5Panel.tsx`, `src/components/scout/ScoutJournalTab.tsx`, `src/components/ScoutAgentView.tsx`)**:
+  - Added **`Standalone MT5 Bot`** as the default tab alongside `MT5 EA Bridge` and `MetaApi Cloud REST`, pre-filled from Scout's active pair watchlist via `defaultPairs`, with controls for pairs, timeframes, risk %, R:R, broker suffix, min confluences, cooldown, max open, auto-BE, detector toggles, and 1-click **Download ODIN_Scout_Bot.mq5** / **Copy MQL5 Code**.
+- **Tests (`src/lib/__tests__/mt5DemoBridge.test.tsx`)**: Added unit tests verifying timeframe enums, watchlist/suffix escaping, `DemoOnlyLock`, ICT/SMC detectors, `CalcRiskLots`, `DrawScoutMarkups`, `LogTradeCsv`, absence of WebRequest/tokens, and the updated `ScoutMt5Panel` tab flow.
+
+### 2026-12-30 — Real MT5 Demo Account Bridge for Scout Research Lab (EA Bridge + MetaApi Cloud)
+- **Shared MT5 Engine & MQL5 EA Generator (`src/types/mt5.ts`, `src/lib/mt5/mt5Helpers.ts`, `src/lib/mt5/mt5Client.ts`)**:
+  - Added broker-agnostic symbol mapping (`normalizeMt5Symbol` with suffixes/overrides), IEEE-754-safe FX/metals/CFD lot sizing (`calculateMt5LotSize`), MT5-safe trade comment tagging (`ODIN:<shortId>`), order geometry validation (`validateMt5OrderGeometry`), and `generateMt5BridgeEaSource()` to export a compile-ready **`ODIN_Scout_Bridge.mq5`** Expert Advisor (token input left blank so credentials are never embedded in downloads; `ACCOUNT_TRADE_MODE_DEMO` check enforced inside MQL5).
+- **Server-Side MT5 Bridge & Security Safeguards (`src/lib/server/mt5Service.ts`, `src/lib/server/security.ts`, `src/lib/server/app.ts`)**:
+  - Added `Mt5Manager` supporting **Self-Hosted EA Bridge** (free, zero third-party SaaS; SHA-256 hashed Bearer token verified via `crypto.timingSafeEqual`; query-string tokens rejected) and **MetaApi Cloud REST** (strict allowlisted regional hosts `new-york`/`london`/`singapore`/`vint-hill`, encrypted in-memory token storage, masked `••••last4` responses).
+  - Enforced strict **Demo-Only Safety Lock** across MetaApi (`/account-information` must report `ACCOUNT_TRADE_MODE_DEMO`), EA Bridge (`X-MT5-Trade-Mode: DEMO` + `tradeMode === 'DEMO'`), and MQL5 EA (`OnInit` + `SyncWithOdin`).
+  - Added `/api/mt5/status`, `/api/mt5/config`, `/api/mt5/test`, `/api/mt5/token`, `/api/mt5/sync`, `/api/mt5/orders`, `/api/mt5/orders/:tradeId`, `/api/mt5/ea/poll`, and `/api/mt5/ea/report`, plus GDPR cleanup in `DELETE /api/account`.
+- **Scout Lab Integration & UI (`src/types/trade.ts`, `src/lib/tradeMappers.ts`, `src/context/TradingContext.tsx`, `src/components/scout/ScoutMt5Panel.tsx`, `src/components/scout/ScoutJournalTab.tsx`, `src/components/ScoutAgentView.tsx`)**:
+  - Stored optional `Trade.mt5Execution` inside existing Supabase `execution_meta` JSONB (zero DB schema migrations required).
+  - Auto-dispatches newly logged Scout Research Lab trades to MT5 Demo when `Auto-Send to MT5` is enabled, polls live MT5 positions/deals every 15s (EA Bridge), reconciles closed broker deals directly into Scout Lab outcomes, renders **`ScoutMt5Panel`** inside **Scout → Scout Lab**, adds MT5 ticket/status badges in the ledger, and adds a 1-click **Send to MT5 Demo** action on open Scout Lab trades.
+- **Tests (`src/lib/__tests__/mt5DemoBridge.test.tsx`)**: Verified helpers, EA generation, EA Bridge lifecycle, MetaApi DEMO/REAL lock, and `ScoutMt5Panel` UI alongside `scoutAutoLog.test.tsx` (`21/21` passed).
+
 ### 2026-12-30 — Strict Sandboxing of Scout Lab Away from Main Dashboard & Main Scout Tab
 - **Main Dashboard & Global Trading Surfaces (`src/context/TradingContext.tsx`, `src/components/DashboardView.tsx`, `src/components/AnalyticsView.tsx`, `src/components/Header.tsx`, `src/components/QuickCommandModal.tsx`, `src/components/SettingsPanel.tsx`)**:
   - Filtered `accountTrades` in `DashboardView` and `AnalyticsView` with `!isScoutTestTrade(t) && (!t.accountId || t.accountId === activeAccount.id)` so `EquityCurveChart`, `Recent Setups`, `BreakdownCharts`, KPIs, and pair filters never display Scout Research Lab trades on Live, Prop Firm, or Demo accounts.

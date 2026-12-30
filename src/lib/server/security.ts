@@ -569,3 +569,111 @@ export const WidgetSnapshotInputSchema = z.object({
   }),
 });
 
+export const Mt5ConfigInputSchema = z.object({
+  mode: z.enum(['NONE', 'EA_BRIDGE', 'METAAPI']).optional(),
+  enabled: z.boolean().optional(),
+  autoDispatchScoutTrades: z.boolean().optional(),
+  symbolSuffix: z.string().trim().max(16).optional(),
+  symbolOverrides: z.record(z.string().max(24), z.string().max(32)).optional(),
+  useRiskSizing: z.boolean().optional(),
+  riskPercent: z.number().finite().min(0.05).max(10).optional(),
+  defaultLotSize: z.number().finite().min(0.01).max(50).optional(),
+  maxOpenPositions: z.number().int().min(1).max(50).optional(),
+  magicNumber: z.number().int().min(1).max(2_147_483_647).optional(),
+  pollIntervalSec: z.number().int().min(2).max(120).optional(),
+  maxSlippagePoints: z.number().int().min(1).max(500).optional(),
+  metaApiRegion: z.enum(['new-york', 'london', 'singapore', 'vint-hill']).optional(),
+  metaApiAccountId: z.string().trim().max(64).optional(),
+  metaApiToken: z.string().trim().max(2048).optional(),
+  clearMetaApiToken: z.boolean().optional(),
+});
+
+export const Mt5OrderSubmitSchema = z.object({
+  tradeId: z.string().trim().min(1).max(128),
+  pair: z.string().trim().min(2).max(32),
+  direction: z.enum(['BUY', 'SELL']),
+  entryPrice: z.number().finite().positive(),
+  stopLossPrice: z.number().finite().positive(),
+  takeProfitPrice: z.number().finite().positive(),
+  riskPercent: z.number().finite().min(0.05).max(10).optional(),
+  accountBalance: z.number().finite().positive().optional(),
+  volume: z.number().finite().min(0.01).max(50).optional(),
+  comment: z.string().trim().max(31).optional(),
+});
+
+export const Mt5EaReportSchema = z.object({
+  account: z
+    .object({
+      login: z.union([z.string().max(40), z.number().finite()]).optional(),
+      broker: z.string().max(120).optional(),
+      server: z.string().max(120).optional(),
+      currency: z.string().max(16).optional(),
+      tradeMode: z.string().max(40).optional(),
+      balance: z.number().finite().optional(),
+      equity: z.number().finite().optional(),
+      margin: z.number().finite().optional(),
+      freeMargin: z.number().finite().optional(),
+      leverage: z.number().finite().optional(),
+      tradeAllowed: z.boolean().optional(),
+    })
+    .optional(),
+  positions: z
+    .array(
+      z.object({
+        positionId: z.union([z.string().max(40), z.number().finite()]).optional(),
+        ticket: z.union([z.string().max(40), z.number().finite()]).optional(),
+        symbol: z.string().max(32).optional(),
+        direction: z.string().max(12).optional(),
+        volume: z.number().finite().optional(),
+        openPrice: z.number().finite().optional(),
+        currentPrice: z.number().finite().optional(),
+        stopLoss: z.number().finite().optional(),
+        takeProfit: z.number().finite().optional(),
+        profit: z.number().finite().optional(),
+        swap: z.number().finite().optional(),
+        commission: z.number().finite().optional(),
+        comment: z.string().max(64).optional(),
+        magic: z.number().finite().optional(),
+        openTime: z.string().max(64).optional(),
+      })
+    )
+    .max(100)
+    .optional(),
+  deals: z
+    .array(
+      z.object({
+        dealId: z.union([z.string().max(40), z.number().finite()]).optional(),
+        positionId: z.union([z.string().max(40), z.number().finite()]).optional(),
+        orderId: z.union([z.string().max(40), z.number().finite()]).optional(),
+        symbol: z.string().max(32).optional(),
+        direction: z.string().max(12).optional(),
+        volume: z.number().finite().optional(),
+        openPrice: z.number().finite().optional(),
+        closePrice: z.number().finite().optional(),
+        profit: z.number().finite().optional(),
+        swap: z.number().finite().optional(),
+        commission: z.number().finite().optional(),
+        comment: z.string().max(64).optional(),
+        closeTime: z.string().max(64).optional(),
+      })
+    )
+    .max(100)
+    .optional(),
+  receipts: z
+    .array(
+      z.object({
+        id: z.string().max(80).optional(),
+        tradeId: z.string().max(128).optional(),
+        status: z.string().max(24).optional(),
+        orderId: z.union([z.string().max(40), z.number().finite()]).optional(),
+        ticket: z.union([z.string().max(40), z.number().finite()]).optional(),
+        positionId: z.union([z.string().max(40), z.number().finite()]).optional(),
+        executedPrice: z.number().finite().optional(),
+        error: z.string().max(240).optional(),
+      })
+    )
+    .max(50)
+    .optional(),
+});
+
+

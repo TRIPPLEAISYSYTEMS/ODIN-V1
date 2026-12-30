@@ -195,6 +195,16 @@ import {
   isScoutTestTrade,
   type ScoutAutoLogMode,
 } from '../lib/scout/scoutAutoLog';
+import type { Mt5StatusResponse } from '../types/mt5';
+import {
+  fetchMt5Status,
+  submitMt5Order,
+  syncMt5Now,
+} from '../lib/mt5/mt5Client';
+import {
+  buildMt5OrderSubmitInputFromTrade,
+  matchTradeByMt5Comment,
+} from '../lib/mt5/mt5Helpers';
 
 export type CloudSecretKind = 'ai' | 'marketdata' | 'calendar' | 'webhook' | 'supabase_override';
 
@@ -474,6 +484,17 @@ interface TradingContextType {
   pendingScoutTab: 'RADAR' | 'JOURNAL' | null;
   openScoutJournal: () => void;
   clearPendingScoutTab: () => void;
+
+  // MT5 Demo Bridge (Scout Research Lab -> real MT5 demo terminal)
+  mt5Status: Mt5StatusResponse | null;
+  refreshMt5Status: () => Promise<Mt5StatusResponse | null>;
+  syncMt5Demo: () => Promise<Mt5StatusResponse | null>;
+  applyMt5StatusUpdate: (next: Mt5StatusResponse) => void;
+  dispatchTradeToMt5: (tradeIdOrTrade: string | Trade) => Promise<{
+    ok: boolean;
+    message: string;
+    duplicate?: boolean;
+  }>;
 
   // Active Trade Lifecycle Tracking
   activeOpenTrades: Trade[];
@@ -1387,6 +1408,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT' | null
   >(null);
   const [pendingScoutTab, setPendingScoutTab] = useState<'RADAR' | 'JOURNAL' | null>(null);
+  const [mt5Status, setMt5Status] = useState<Mt5StatusResponse | null>(null);
+  const mt5StatusRef = useRef<Mt5StatusResponse | null>(null);
+  mt5StatusRef.current = mt5Status;
 
   const openScoutJournal = useCallback(() => {
     setPendingScoutTab('JOURNAL');
@@ -4711,6 +4735,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         });
       }
 
+      // Non-blocking auto-dispatch to connected MT5 DEMO account when enabled
+      const liveMt5 = mt5StatusRef.current;
+      if (
+        liveMt5 &&
+        liveMt5.config.enabled &&
+        liveMt5.config.mode !== 'NONE' &&
+        liveMt5.config.autoDispatchScoutTrades
+      ) {
+        void dispatchTradeToMt5Ref.current?.(newTrade);
+      }
+
       return { trade: newTrade, account: derivedDemo, mode: 'TEST' };
     }
 
@@ -4775,6 +4810,238 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     return { loggedCount, skippedDuplicates, invalidCount, account: labAccount };
   };
+
+  // --- MT5 Demo Bridge Reconciliation & Dispatch ---
+  const autoLogTradeOutcomeRef = useRef(autoLogTradeOutcome);
+  autoLogTradeOutcomeRef.current = autoLogTradeOutcome;
+  const commitTradesRef = useRef(commitTrades);
+  commitTradesRef.current = commitTrades;
+
+  const reconcileMt5StatusWithTrades = useCallback((status: Mt5StatusResponse) => {
+    const orders = Array.isArray(status.orders) ? status.orders : [];
+    const deals = Array.isArray(status.recentDeals) ? status.recentDeals : [];
+    if (orders.length === 0 && deals.length === 0) return;
+
+    const currentTrades = tradesRef.current;
+    const nowMs = Date.now();
+    let changed = false;
+    const nextTrades = currentTrades.map((t) => {
+      if (!isScoutTestTrade(t)) return t;
+      const ord = orders.find((o) => o.tradeId === t.id);
+      if (!ord) return t;
+      const prev = t.mt5Execution;
+      const nextExec: NonNullable<Trade['mt5Execution']> = {
+        mode: ord.mode,
+        status: ord.status,
+        symbol: ord.symbol,
+        volume: ord.volume,
+        orderId: ord.orderId ?? prev?.orderId,
+        ticket: ord.ticket ?? prev?.ticket,
+        positionId: ord.positionId ?? prev?.positionId,
+        entryPrice: ord.executedPrice ?? prev?.entryPrice ?? ord.entryPrice,
+        exitPrice: prev?.exitPrice,
+        profitUSD: prev?.profitUSD,
+        error: ord.error,
+        comment: ord.comment,
+        queuedAt: ord.createdAt,
+        executedAt: ord.status === 'EXECUTED' || ord.status === 'CLOSED' ? (prev?.executedAt ?? ord.updatedAt) : prev?.executedAt,
+        closedAt: prev?.closedAt,
+        lastSyncAt: nowMs,
+      };
+      if (
+        !prev ||
+        prev.status !== nextExec.status ||
+        prev.ticket !== nextExec.ticket ||
+        prev.orderId !== nextExec.orderId ||
+        prev.error !== nextExec.error ||
+        prev.volume !== nextExec.volume
+      ) {
+        changed = true;
+        const updated = { ...t, mt5Execution: nextExec, updatedAt: nowMs };
+        Promise.resolve(saveTradeToIDB(updated)).catch(() => {});
+        return updated;
+      }
+      return t;
+    });
+
+    if (changed) {
+      commitTradesRef.current(nextTrades);
+    }
+
+    // Reconcile closed MT5 deals -> auto-close matching OPEN Scout Lab trades with real broker outcome
+    for (const deal of deals) {
+      const matched = matchTradeByMt5Comment(
+        tradesRef.current.filter((t) => isScoutTestTrade(t) && t.status === 'OPEN'),
+        deal.comment,
+        deal.orderId,
+        deal.positionId
+      );
+      if (!matched) continue;
+      const netProfit = (deal.profit || 0) + (deal.swap || 0) + (deal.commission || 0);
+      const outcome: 'WIN' | 'LOSS' | 'BREAKEVEN' =
+        netProfit > 0.01 ? 'WIN' : netProfit < -0.01 ? 'LOSS' : 'BREAKEVEN';
+      const closed = autoLogTradeOutcomeRef.current(
+        matched.id,
+        outcome,
+        deal.closePrice > 0 ? deal.closePrice : undefined,
+        `[MT5 DEMO DEAL #${deal.dealId}] Net P&L $${netProfit.toFixed(2)}`,
+        { exitReason: outcome === 'WIN' ? 'TP_HIT' : outcome === 'LOSS' ? 'SL_HIT' : 'BE_HIT' }
+      );
+      if (closed) {
+        const latest = tradesRef.current.map((t) =>
+          t.id === matched.id
+            ? {
+                ...t,
+                pnlUSD: Number(netProfit.toFixed(2)),
+                mt5Execution: {
+                  ...(t.mt5Execution || {
+                    mode: status.config.mode === 'METAAPI' ? 'METAAPI' : 'EA_BRIDGE',
+                    symbol: deal.symbol,
+                    volume: deal.volume,
+                    queuedAt: t.createdAt,
+                  }),
+                  status: 'CLOSED' as const,
+                  exitPrice: deal.closePrice > 0 ? deal.closePrice : t.exitPrice,
+                  profitUSD: Number(netProfit.toFixed(2)),
+                  closedAt: nowMs,
+                  lastSyncAt: nowMs,
+                },
+                updatedAt: nowMs,
+              }
+            : t
+        );
+        commitTradesRef.current(latest);
+        const closedUpdated = latest.find((t) => t.id === matched.id);
+        if (closedUpdated) {
+          Promise.resolve(saveTradeToIDB(closedUpdated)).catch(() => {});
+          const activeUser = userRef.current;
+          if (activeUser && isSupabaseConfigured && supabase) {
+            const record = tradeToDbRecord(closedUpdated, activeUser.id);
+            supabase.from('trades').update(record).eq('id', closedUpdated.id).then(({ error }) => {
+              if (error) reportCloudSyncError('Supabase MT5 closed trade sync error', error);
+            });
+          }
+        }
+      }
+    }
+  }, []);
+
+  const applyMt5StatusUpdate = useCallback(
+    (next: Mt5StatusResponse) => {
+      mt5StatusRef.current = next;
+      setMt5Status(next);
+      reconcileMt5StatusWithTrades(next);
+    },
+    [reconcileMt5StatusWithTrades]
+  );
+
+  const refreshMt5Status = useCallback(async (): Promise<Mt5StatusResponse | null> => {
+    const res = await fetchMt5Status();
+    if (res.ok && res.data) {
+      applyMt5StatusUpdate(res.data);
+      return res.data;
+    }
+    return null;
+  }, [applyMt5StatusUpdate]);
+
+  const syncMt5Demo = useCallback(async (): Promise<Mt5StatusResponse | null> => {
+    const res = await syncMt5Now();
+    if (res.ok && res.data) {
+      applyMt5StatusUpdate(res.data);
+      return res.data;
+    }
+    return null;
+  }, [applyMt5StatusUpdate]);
+
+  const dispatchTradeToMt5 = useCallback(
+    async (
+      tradeIdOrTrade: string | Trade
+    ): Promise<{ ok: boolean; message: string; duplicate?: boolean }> => {
+      const target =
+        typeof tradeIdOrTrade === 'string'
+          ? tradesRef.current.find((t) => t.id === tradeIdOrTrade)
+          : tradeIdOrTrade;
+      if (!target) {
+        return { ok: false, message: 'Scout Lab trade not found.' };
+      }
+      if (!isScoutTestTrade(target)) {
+        return { ok: false, message: 'Only Scout Research Lab demo trades can be sent to the MT5 demo bridge.' };
+      }
+      const balance = mt5StatusRef.current?.account?.balance || target.accountEquity;
+      const payload = buildMt5OrderSubmitInputFromTrade(target, balance);
+      const res = await submitMt5Order(payload);
+      if (!res.ok || !res.data) {
+        const msg = res.error || 'Failed to send order to MT5 demo bridge.';
+        const nowMs = Date.now();
+        const failedTrades = tradesRef.current.map((t) =>
+          t.id === target.id
+            ? {
+                ...t,
+                mt5Execution: {
+                  mode:
+                    mt5StatusRef.current?.config.mode === 'METAAPI'
+                      ? ('METAAPI' as const)
+                      : ('EA_BRIDGE' as const),
+                  status: 'FAILED' as const,
+                  symbol: target.pair.replace(/[^A-Za-z0-9]/g, ''),
+                  volume: mt5StatusRef.current?.config.defaultLotSize ?? 0.05,
+                  error: msg,
+                  comment: payload.comment,
+                  queuedAt: nowMs,
+                  lastSyncAt: nowMs,
+                },
+                updatedAt: nowMs,
+              }
+            : t
+        );
+        commitTradesRef.current(failedTrades);
+        return { ok: false, message: msg };
+      }
+
+      if (res.data.status) {
+        applyMt5StatusUpdate(res.data.status);
+      }
+
+      const ord = res.data.order;
+      const msg = res.data.duplicate
+        ? `Order already sent to MT5 (${ord.status}${ord.ticket ? ` #${ord.ticket}` : ''}).`
+        : ord.status === 'EXECUTED'
+          ? `Executed ${ord.direction} ${ord.symbol} (${ord.volume} lots) on MT5 DEMO${ord.ticket ? ` · #${ord.ticket}` : ''}.`
+          : ord.status === 'FAILED'
+            ? ord.error || 'MT5 rejected the order.'
+            : `Queued ${ord.direction} ${ord.symbol} (${ord.volume} lots) for MT5 EA execution.`;
+
+      return { ok: ord.status !== 'FAILED', message: msg, duplicate: res.data.duplicate };
+    },
+    [applyMt5StatusUpdate]
+  );
+
+  const dispatchTradeToMt5Ref = useRef(dispatchTradeToMt5);
+  dispatchTradeToMt5Ref.current = dispatchTradeToMt5;
+
+  // Hydrate MT5 Demo Bridge status on mount (silently skipped on static-only hosting)
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMt5Status().then((res) => {
+      if (!cancelled && res.ok && res.data) {
+        applyMt5StatusUpdate(res.data);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyMt5StatusUpdate]);
+
+  // Poll EA Bridge heartbeat/positions/deals every 15s while enabled and visible
+  useEffect(() => {
+    if (!mt5Status?.config.enabled || mt5Status.config.mode !== 'EA_BRIDGE') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshMt5Status();
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [mt5Status?.config.enabled, mt5Status?.config.mode, refreshMt5Status]);
 
   const recordManualPriceCheckpoint = (tradeId: string, price: number): Trade | null => {
     const target = tradesRef.current.find((t) => t.id === tradeId);
@@ -6024,6 +6291,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         pendingScoutTab,
         openScoutJournal,
         clearPendingScoutTab,
+        mt5Status,
+        refreshMt5Status,
+        syncMt5Demo,
+        applyMt5StatusUpdate,
+        dispatchTradeToMt5,
         activeOpenTrades,
         isTrackingPolling,
         lastTrackerPollAt,

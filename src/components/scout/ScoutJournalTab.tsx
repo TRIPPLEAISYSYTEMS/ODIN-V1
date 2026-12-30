@@ -5,6 +5,7 @@ import {
   Edit2,
   FlaskConical,
   Search,
+  Send,
   Trash2,
 } from 'lucide-react';
 import type { CustomStrategy, Trade } from '../../types/trade';
@@ -15,6 +16,7 @@ import { ActiveTradesTracker } from '../ActiveTradesTracker';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ScoutResearchLabPanel } from './ScoutResearchLabPanel';
 import { ScoutExpectancyChart } from './ScoutExpectancyChart';
+import { ScoutMt5Panel } from './ScoutMt5Panel';
 
 export interface ScoutJournalTabProps {
   trades: Trade[];
@@ -24,6 +26,12 @@ export interface ScoutJournalTabProps {
   autoLogAllEnabled: boolean;
   onToggleAutoLogAll: () => void;
   trackerFeedStatus?: string;
+  mt5Enabled?: boolean;
+  mt5Status?: import('../../types/mt5').Mt5StatusResponse | null;
+  defaultPairs?: string[];
+  onMt5StatusUpdate?: (next: import('../../types/mt5').Mt5StatusResponse) => void;
+  onRefreshMt5Status?: () => Promise<import('../../types/mt5').Mt5StatusResponse | null>;
+  onSendTradeToMt5?: (trade: Trade) => Promise<{ ok: boolean; message: string }>;
   onEditTrade: (trade: Trade) => void;
   onDeleteTrade: (tradeId: string) => void;
   onAutoLogOutcome: (tradeId: string, outcome: 'WIN' | 'LOSS' | 'BREAKEVEN') => void;
@@ -42,6 +50,12 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   autoLogAllEnabled,
   onToggleAutoLogAll,
   trackerFeedStatus,
+  mt5Enabled,
+  mt5Status,
+  defaultPairs,
+  onMt5StatusUpdate,
+  onRefreshMt5Status,
+  onSendTradeToMt5,
   onEditTrade,
   onDeleteTrade,
   onAutoLogOutcome,
@@ -51,6 +65,7 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   const [pairFilter, setPairFilter] = useState('ALL');
   const [strategyFilter, setStrategyFilter] = useState('ALL');
   const [notice, setNotice] = useState<string | null>(null);
+  const [sendingMt5Id, setSendingMt5Id] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Trade | null>(null);
 
   const strategyNameById = useMemo(() => {
@@ -173,6 +188,13 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
         autoLogAllEnabled={autoLogAllEnabled}
         onToggleAutoLogAll={onToggleAutoLogAll}
         trackerFeedStatus={trackerFeedStatus}
+      />
+
+      <ScoutMt5Panel
+        mt5Status={mt5Status}
+        defaultPairs={defaultPairs}
+        onStatusUpdate={onMt5StatusUpdate}
+        onRefreshStatus={onRefreshMt5Status}
       />
 
       <ScoutExpectancyChart
@@ -334,8 +356,24 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="text-slate-200 font-sans font-medium">{t.poiType}</div>
-                        <div className="text-[10px] text-sky-300/80 font-sans truncate max-w-[180px]">
-                          {stratName}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="text-[10px] text-sky-300/80 font-sans truncate max-w-[160px]">
+                            {stratName}
+                          </span>
+                          {t.mt5Execution && (
+                            <span
+                              title={t.mt5Execution.error || `MT5 ${t.mt5Execution.symbol} · ${t.mt5Execution.volume} lots`}
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold border ${
+                                t.mt5Execution.status === 'EXECUTED' || t.mt5Execution.status === 'CLOSED'
+                                  ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                                  : t.mt5Execution.status === 'FAILED'
+                                    ? 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                                    : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                              }`}
+                            >
+                              MT5 {t.mt5Execution.ticket ? `#${t.mt5Execution.ticket}` : t.mt5Execution.status}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-right text-slate-200">
@@ -430,6 +468,27 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1">
+                          {mt5Enabled &&
+                            onSendTradeToMt5 &&
+                            t.status === 'OPEN' &&
+                            (!t.mt5Execution || t.mt5Execution.status === 'FAILED' || t.mt5Execution.status === 'CANCELLED') && (
+                              <button
+                                type="button"
+                                disabled={sendingMt5Id === t.id}
+                                aria-label={`Send Scout Lab trade ${t.pair} to MT5 Demo`}
+                                title="Send to MT5 Demo"
+                                onClick={async () => {
+                                  setSendingMt5Id(t.id);
+                                  const res = await onSendTradeToMt5(t);
+                                  setSendingMt5Id(null);
+                                  setNotice(res.message);
+                                  setTimeout(() => setNotice(null), 5000);
+                                }}
+                                className="p-1.5 rounded text-emerald-300 hover:text-emerald-100 hover:bg-emerald-500/15 cursor-pointer disabled:opacity-40"
+                              >
+                                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
                           <button
                             type="button"
                             aria-label={`Edit Scout Lab trade ${t.pair}`}

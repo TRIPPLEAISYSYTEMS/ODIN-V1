@@ -237,6 +237,7 @@ export interface Trade {
   notes: string;
   lessonsLearned?: string;
   tags?: string[];
+  mt5Execution?: import('./mt5').TradeMt5Execution;
   createdAt: number;
   updatedAt: number;
 }

@@ -35,7 +35,11 @@ import {
   StrategyTranslateInputSchema,
   AlertsMonitorPutSchema,
   WidgetSnapshotInputSchema,
+  Mt5ConfigInputSchema,
+  Mt5OrderSubmitSchema,
+  Mt5EaReportSchema,
 } from './security.js';
+import { Mt5BridgeError, Mt5Manager } from './mt5Service.js';
 import {
   DEFAULT_AI_MODELS,
   DEFAULT_PUBLIC_NEWS_FEEDS,
@@ -407,7 +411,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
       req.path === '/public-config' ||
       req.path === '/api/public-config' ||
       req.path === '/widget/feed' ||
-      req.path === '/api/widget/feed'
+      req.path === '/api/widget/feed' ||
+      req.path === '/mt5/ea/poll' ||
+      req.path === '/api/mt5/ea/poll' ||
+      req.path === '/mt5/ea/report' ||
+      req.path === '/api/mt5/ea/report'
     ) {
       return next();
     }
@@ -1693,6 +1701,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
         }
         deletedTables.push('user_secrets');
       }
+      widgetRegistry.clearUser(userId);
+      mt5Manager.clearUser(userId);
 
       if (typeof supabaseAdmin.from === 'function') {
         const userIdTables = [
@@ -3788,8 +3798,13 @@ Respond strictly as JSON matching the schema.`;
   });
 
   const widgetRegistry = new WidgetRegistry();
+  const mt5Manager = new Mt5Manager({
+    fetchImpl: options.fetchImpl,
+    nowFn,
+  });
   app.locals.backgroundAlertLoop = alertManager;
   app.locals.widgetRegistry = widgetRegistry;
+  app.locals.mt5Manager = mt5Manager;
   app.locals.stopBackgroundServices = () => {
     alertManager.stop();
   };
@@ -3964,6 +3979,180 @@ Respond strictly as JSON matching the schema.`;
       ok: true,
       ...data,
     });
+  });
+
+  // =========================================================================
+  // MT5 DEMO BRIDGE ROUTES (Self-Hosted EA Bridge + MetaApi Cloud REST)
+  // Strictly locked to DEMO accounts only.
+  // =========================================================================
+  function handleMt5Error(res: Response, err: unknown) {
+    if (err instanceof Mt5BridgeError) {
+      return res.status(err.statusCode).json({ ok: false, error: err.message });
+    }
+    const msg = sanitizeSnippet((err as any)?.message, 'MT5 bridge error', 180);
+    return res.status(500).json({ ok: false, error: msg });
+  }
+
+  function resolveEaTokenUserId(req: Request, res: Response): string | null {
+    if (req.query.token !== undefined || req.query.access_token !== undefined) {
+      res.status(401).json({
+        ok: false,
+        error: 'Unauthorized: Query-string tokens are forbidden. Send the token in Authorization: Bearer.',
+      });
+      return null;
+    }
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!bearerToken) {
+      res.status(401).json({
+        ok: false,
+        error: 'Unauthorized: MT5 EA bridge token must be sent via Authorization: Bearer.',
+      });
+      return null;
+    }
+    const userId = mt5Manager.resolveUserIdByEaToken(bearerToken);
+    if (!userId) {
+      res.status(401).json({ ok: false, error: 'Unauthorized: Invalid or revoked MT5 EA bridge token.' });
+      return null;
+    }
+    return userId;
+  }
+
+  app.get('/api/mt5/status', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(mt5Manager.getStatus(userId));
+  });
+
+  app.put('/api/mt5/config', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = Mt5ConfigInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ ok: false, error: `Invalid MT5 config: ${issues.join('; ')}` });
+    }
+    try {
+      const status = await mt5Manager.updateConfig(userId, parsed.data);
+      return res.json(status);
+    } catch (err) {
+      return handleMt5Error(res, err);
+    }
+  });
+
+  app.delete('/api/mt5/config', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    mt5Manager.clearUser(userId);
+    return res.json(mt5Manager.getStatus(userId));
+  });
+
+  app.post('/api/mt5/test', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const result = await mt5Manager.testConnection(userId);
+      return res.json(result);
+    } catch (err) {
+      return handleMt5Error(res, err);
+    }
+  });
+
+  app.post('/api/mt5/token', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    const issued = mt5Manager.issueEaToken(userId);
+    return res.json({
+      ok: true,
+      token: issued.token,
+      last4: issued.last4,
+      issuedAt: issued.issuedAt,
+      status: mt5Manager.getStatus(userId),
+    });
+  });
+
+  app.delete('/api/mt5/token', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    const revoked = mt5Manager.revokeEaToken(userId);
+    return res.json({ ok: true, revoked, status: mt5Manager.getStatus(userId) });
+  });
+
+  app.post('/api/mt5/sync', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const status = await mt5Manager.syncState(userId);
+      return res.json(status);
+    } catch (err) {
+      return handleMt5Error(res, err);
+    }
+  });
+
+  app.post('/api/mt5/orders', async (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = Mt5OrderSubmitSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ ok: false, error: `Invalid MT5 order: ${issues.join('; ')}` });
+    }
+    try {
+      const result = await mt5Manager.submitOrder(userId, parsed.data);
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return handleMt5Error(res, err);
+    }
+  });
+
+  app.delete('/api/mt5/orders/:tradeId', (req: Request, res: Response) => {
+    const userId = resolveScopedUserId(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    const tradeId = String(req.params.tradeId || '').trim();
+    if (!tradeId) return res.status(400).json({ ok: false, error: 'tradeId is required.' });
+    const result = mt5Manager.cancelOrder(userId, tradeId);
+    return res.json({ ok: true, ...result });
+  });
+
+  app.get('/api/mt5/ea/poll', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveEaTokenUserId(req, res);
+    if (!userId) return;
+    try {
+      const tradeModeHeader = typeof req.headers['x-mt5-trade-mode'] === 'string'
+        ? req.headers['x-mt5-trade-mode']
+        : undefined;
+      const result = mt5Manager.pollOrdersForEa(userId, tradeModeHeader);
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      return handleMt5Error(res, err);
+    }
+  });
+
+  app.post('/api/mt5/ea/report', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveEaTokenUserId(req, res);
+    if (!userId) return;
+    const parsed = Mt5EaReportSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ ok: false, error: `Invalid EA report: ${issues.join('; ')}` });
+    }
+    try {
+      const status = mt5Manager.applyEaReport(userId, parsed.data);
+      return res.json({ ok: true, accepted: true, account: status.account });
+    } catch (err) {
+      return handleMt5Error(res, err);
+    }
   });
 
   app.get('/api/calendar/events', async (req: Request, res: Response) => {
