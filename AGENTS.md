@@ -64,7 +64,7 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 - **Microsecond CSV Exports (`src/components/scout/ScoutJournalTab.tsx`, `src/lib/importExport.ts`, `src/lib/backtest/runExport.ts`, `src/components/UltimateChartCanvas.tsx`, `src/lib/mt5/scoutMt5BotGenerator.ts`)**:
   - Upgraded Scout Lab, Regular Journal, Backtest, Chart Data, and standalone MT5 bot (`FormatUtcMicros()` via `GetMicrosecondCount()` anchored to `TimeGMT()`) CSV exports to record UTC timestamps to microsecond precision.
 - **Lockfile Sync (`package-lock.json`)**: Ran `npm install --package-lock-only` to sync missing `@types/compression@1.8.1`, `compression@1.8.2`, `compressible`, `debug`, `on-headers`, and `ms` entries; verified `npm ci --dry-run` exits `0`.
-- **Tests (`src/lib/__tests__/notificationsAndMicroseconds.test.tsx`)**: Added unit and UI tests verifying monotonic microsecond formatting, CSV/MQL5 outputs, 3s defaults, clamping, Scout controls, and test-alert dispatch.
+- **Tests & CI Coverage Gate (`src/lib/__tests__/notificationsAndMicroseconds.test.tsx`, `src/lib/__tests__/mt5DemoBridge.test.tsx`)**: Added unit and UI tests for monotonic microsecond formatting, CSV/MQL5 outputs, 3s defaults, clamping, all 5 synthesized Web Audio tones, `NotificationsSettingsSection`, `Mt5Manager` sync/error/validation branches, `mt5Client` wrappers, and `ScoutMt5Panel` standalone bot download/copy controls. Full `npx vitest run --coverage --maxWorkers=2` passed (`79/79` files, `510/510` tests, **`75.1%` statements**, **`77.16%` lines** — meeting the `75%` CI threshold).
 
 ### 2026-12-30 — Standalone Native MQL5 Scout Bot (`ODIN_Scout_Bot.mq5`)
 - **Offline MT5 Bot Generator (`src/lib/mt5/scoutMt5BotGenerator.ts`)**:

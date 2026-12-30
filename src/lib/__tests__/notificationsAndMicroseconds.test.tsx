@@ -3,10 +3,12 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
+  formatMicrosDateUTC,
   formatMicrosIso,
   formatMicrosTimeUTC,
   nowMicrosIso,
 } from '../time/microseconds';
+import { playNotificationChime } from '../soundAlert';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
@@ -133,5 +135,117 @@ describe('Notification defaults & Scout customization', () => {
         scout: expect.objectContaining({ popupDurationSec: 5 }),
       })
     );
+
+    fireEvent.click(screen.getByRole('button', { name: '10s' }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ popupDurationSec: 10 })
+    );
+
+    fireEvent.change(screen.getByLabelText(/Global notification sound tone/i), {
+      target: { value: 'pulse' },
+    });
+    fireEvent.change(screen.getByLabelText(/Global notification sound volume/i), {
+      target: { value: '45' },
+    });
+    fireEvent.change(screen.getByLabelText(/Critical alert duration seconds/i), {
+      target: { value: '8' },
+    });
+    fireEvent.change(screen.getByLabelText(/Max visible popup notifications/i), {
+      target: { value: '4' },
+    });
+    fireEvent.change(screen.getByLabelText(/Scout sound tone/i), {
+      target: { value: 'urgent' },
+    });
+    fireEvent.change(screen.getByLabelText(/Scout sound volume/i), {
+      target: { value: '80' },
+    });
+    fireEvent.change(screen.getByLabelText(/Minimum Scout setup grade/i), {
+      target: { value: 'A+' },
+    });
+    fireEvent.click(screen.getByLabelText(/Enable Scout notifications/i));
+    fireEvent.click(screen.getByLabelText(/New Scout Setups/i));
+    fireEvent.click(screen.getByLabelText(/Show popup toasts/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    fireEvent.click(screen.getByRole('button', { name: /Send Test Notification/i }));
+    expect(onTriggerTest).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'SESSION' })
+    );
+
+    fireEvent.click(screen.getByLabelText(/Enable notifications$/i));
+    fireEvent.click(screen.getByLabelText(/Enable notification sound chimes/i));
+    fireEvent.click(screen.getByLabelText(/Enable browser push notifications/i));
+    fireEvent.click(screen.getByLabelText(/Scout Browser Push/i));
+    fireEvent.click(screen.getByLabelText(/Trade Lifecycle & Outcomes/i));
+  });
+});
+
+describe('Microsecond edge cases & soundAlert engine', () => {
+  it('handles Date, timezone offsets, fallbacks, and UTC date extraction', () => {
+    const dt = new Date(Date.UTC(2026, 11, 30, 8, 5, 6, 7));
+    expect(formatMicrosIso(dt)).toBe('2026-12-30T08:05:06.007000Z');
+    expect(formatMicrosDateUTC(dt)).toBe('2026-12-30');
+    expect(formatMicrosIso('2026-12-30T11:05:06.123456+03:00')).toBe('2026-12-30T08:05:06.123456Z');
+    expect(formatMicrosIso(null, '2026-01-01T00:00:00.000001Z')).toBe('2026-01-01T00:00:00.000001Z');
+    expect(formatMicrosIso('not-a-date', '2026-01-01T00:00:00.000002Z')).toBe('2026-01-01T00:00:00.000002Z');
+    expect(formatMicrosIso('Dec 30, 2026 UTC')).toMatch(/^2026-12-30T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+    expect(formatMicrosIso(Number.NaN)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+  });
+
+  it('plays all synthesized notification tones and skips audio at 0% volume', () => {
+    const startMock = vi.fn();
+    const stopMock = vi.fn();
+    const closeMock = vi.fn(async () => {});
+    const connectMock = vi.fn();
+    const freqSetMock = vi.fn();
+    const gainSetMock = vi.fn();
+    const gainRampMock = vi.fn();
+
+    class MockAudioContext {
+      currentTime = 0;
+      destination = {};
+      createOscillator() {
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime: freqSetMock },
+          connect: connectMock,
+          start: startMock,
+          stop: stopMock,
+        };
+      }
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: gainSetMock,
+            exponentialRampToValueAtTime: gainRampMock,
+          },
+          connect: connectMock,
+        };
+      }
+      close = closeMock;
+    }
+
+    const orig = (window as unknown as { AudioContext?: unknown }).AudioContext;
+    (window as unknown as { AudioContext?: unknown }).AudioContext = MockAudioContext;
+
+    try {
+      playNotificationChime('info', { tone: 'chime', volume: 0 });
+      expect(startMock).not.toHaveBeenCalled();
+
+      playNotificationChime('info', { tone: 'soft', volume: 40 });
+      playNotificationChime('info', { tone: 'pulse', volume: 50 });
+      playNotificationChime('info', { tone: 'radar', volume: 65 });
+      playNotificationChime('info', { tone: 'urgent', volume: 80 });
+      playNotificationChime('critical', { tone: 'chime', volume: 70 });
+      playNotificationChime('warning', { tone: 'chime', volume: 60 });
+      playNotificationChime('success', { tone: 'chime', volume: 60 });
+      playNotificationChime('info');
+
+      expect(startMock).toHaveBeenCalled();
+      expect(stopMock).toHaveBeenCalled();
+      expect(connectMock).toHaveBeenCalled();
+    } finally {
+      (window as unknown as { AudioContext?: unknown }).AudioContext = orig;
+    }
   });
 });
