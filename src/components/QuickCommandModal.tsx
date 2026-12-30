@@ -46,6 +46,7 @@ export const QuickCommandModal: React.FC = () => {
     accounts,
     activeAccountId,
     switchAccount,
+    openScoutJournal,
     metrics,
   } = useTrading();
 
@@ -297,26 +298,34 @@ export const QuickCommandModal: React.FC = () => {
     ];
 
     accounts.forEach((acc) => {
-      if (acc.id !== activeAccountId) {
-        const isLab = isScoutTestDemoAccount(acc);
+      if (acc.id === activeAccountId) return;
+      if (isScoutTestDemoAccount(acc)) {
         base.push({
-          id: `acc-${acc.id}`,
-          group: 'Switch Account',
-          label: isLab ? `Research Lab → ${acc.name}` : `Switch Account → ${acc.name}`,
-          subtitle: isLab
-            ? `Separate Demo · Auto-Logged Scout Tests · $${acc.currentBalance.toLocaleString()}`
-            : `${acc.type} · $${acc.currentBalance.toLocaleString()}`,
-          keywords: isLab
-            ? `research lab scout test demo ${acc.name}`
-            : `account switch ${acc.name} ${acc.type}`,
-          icon: isLab ? (
-            <FlaskConical className="w-4 h-4 text-sky-300" />
-          ) : (
-            <Wallet className="w-4 h-4 text-amber-300" />
-          ),
-          run: () => switchAccount(acc.id),
+          id: `nav-scout-lab-${acc.id}`,
+          group: 'Navigation',
+          label: 'Open Scout Lab',
+          subtitle: `Sandboxed Demo · Auto-Logged Scout Tests · $${acc.currentBalance.toLocaleString()}`,
+          keywords: `scout lab research demo expectancy ${acc.name}`,
+          icon: <FlaskConical className="w-4 h-4 text-sky-300" />,
+          run: () => {
+            if (typeof openScoutJournal === 'function') {
+              openScoutJournal();
+            } else {
+              setActiveTab('scout');
+            }
+          },
         });
+        return;
       }
+      base.push({
+        id: `acc-${acc.id}`,
+        group: 'Switch Account',
+        label: `Switch Account → ${acc.name}`,
+        subtitle: `${acc.type} · $${acc.currentBalance.toLocaleString()}`,
+        keywords: `account switch ${acc.name} ${acc.type}`,
+        icon: <Wallet className="w-4 h-4 text-amber-300" />,
+        run: () => switchAccount(acc.id),
+      });
     });
 
     return base;
@@ -326,6 +335,7 @@ export const QuickCommandModal: React.FC = () => {
     metrics.isDailyLossCapTripped,
     openCoachForTrade,
     openCreateTradeModal,
+    openScoutJournal,
     openSettingsSection,
     setActiveTab,
     switchAccount,

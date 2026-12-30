@@ -970,24 +970,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                           }}
                           className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-semibold text-sky-100 cursor-pointer whitespace-nowrap"
                         >
-                          Open Scout Journal
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAppTab('scout')}
-                          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
-                        >
                           Open Scout Lab
                         </button>
-                        {labAccount && labAccount.id !== activeAccountId && (
-                          <button
-                            type="button"
-                            onClick={() => switchAccount(labAccount.id)}
-                            className="px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/15 border border-white/10 text-xs text-slate-200 cursor-pointer whitespace-nowrap"
-                          >
-                            Inspect as Active
-                          </button>
-                        )}
                         {labAccount && accounts.length > 1 && (
                           <button
                             type="button"

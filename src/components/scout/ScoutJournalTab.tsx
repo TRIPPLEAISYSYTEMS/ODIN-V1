@@ -14,6 +14,7 @@ import { formatPriceByPair } from '../../lib/tradeTracker';
 import { ActiveTradesTracker } from '../ActiveTradesTracker';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ScoutResearchLabPanel } from './ScoutResearchLabPanel';
+import { ScoutExpectancyChart } from './ScoutExpectancyChart';
 
 export interface ScoutJournalTabProps {
   trades: Trade[];
@@ -101,6 +102,13 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
     });
   }, [labTrades, statusFilter, pairFilter, strategyFilter, searchQuery, strategyNameById]);
 
+  const isFiltered = Boolean(
+    searchQuery.trim() ||
+      statusFilter !== 'ALL' ||
+      pairFilter !== 'ALL' ||
+      strategyFilter !== 'ALL'
+  );
+
   const handleExportLabCsv = () => {
     if (labTrades.length === 0) return;
     const headers = [
@@ -165,6 +173,12 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
         autoLogAllEnabled={autoLogAllEnabled}
         onToggleAutoLogAll={onToggleAutoLogAll}
         trackerFeedStatus={trackerFeedStatus}
+      />
+
+      <ScoutExpectancyChart
+        trades={filteredLabTrades}
+        labAccountId={labAccountId}
+        isFiltered={isFiltered}
       />
 
       {notice && (

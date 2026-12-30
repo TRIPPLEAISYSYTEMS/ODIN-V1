@@ -53,6 +53,20 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-30 — Strict Sandboxing of Scout Lab Away from Main Dashboard & Main Scout Tab
+- **Main Dashboard & Global Trading Surfaces (`src/context/TradingContext.tsx`, `src/components/DashboardView.tsx`, `src/components/AnalyticsView.tsx`, `src/components/Header.tsx`, `src/components/QuickCommandModal.tsx`, `src/components/SettingsPanel.tsx`)**:
+  - Filtered `accountTrades` in `DashboardView` and `AnalyticsView` with `!isScoutTestTrade(t) && (!t.accountId || t.accountId === activeAccount.id)` so `EquityCurveChart`, `Recent Setups`, `BreakdownCharts`, KPIs, and pair filters never display Scout Research Lab trades on Live, Prop Firm, or Demo accounts.
+  - Updated `TradingContext` so `metrics` excludes `isScoutTestTrade(t)`, `activeAccountId` initialization ignores stored Scout Lab account IDs, `activeAccount` prefers non-lab accounts, and `switchAccount()` refuses to put the Scout Lab demo account on the main Dashboard (routing directly to **Scout → Scout Lab** instead).
+  - Removed the `Research Lab (Separate Demo)` dropdown block from `Header.tsx`, removed `Inspect as Active` from `SettingsPanel.tsx` (consolidated into **`Open Scout Lab`**), and moved Scout Lab out of `Switch Account` into `Navigation → Open Scout Lab` inside `QuickCommandModal.tsx`.
+- **Main Scout Tab vs. Scout Lab Wing (`src/components/ScoutAgentView.tsx`, `src/components/scout/ScoutResearchLabPanel.tsx`, `src/components/JournalView.tsx`)**:
+  - Removed `<ScoutResearchLabPanel />` from the main **`Radar & Setups`** tab so it contains strictly the original Scout scanner elements.
+  - Renamed the sandboxed wing tab to **`Scout Lab`** (`FlaskConical` icon) housing `ScoutResearchLabPanel`, `ScoutExpectancyChart`, `ActiveTradesTracker scope="SCOUT_LAB"`, and the full Scout Lab trade ledger.
+
+### 2026-12-30 — Scout Journal Win/Loss Expectancy Chart
+- **Time-Series Helper (`src/lib/scout/scoutAutoLog.ts`)**: Added `ScoutExpectancyPoint` and `computeScoutExpectancySeries(trades, labAccountId)` to sort closed Scout Research Lab trades chronologically (excluding `OPEN`, backtests, and non-lab trades) and calculate running win rate %, loss rate %, per-trade expectancy (R), cumulative net R, and cumulative USD P&L matching `computeScoutTestDemoSummary()`.
+- **Chart Component (`src/components/scout/ScoutExpectancyChart.tsx`, `src/components/scout/ScoutJournalTab.tsx`)**: Added an interactive dark-theme SVG chart inside `ScoutJournalTab` with `Expectancy & W/L` (Expectancy R + dashed Win Rate % dual-axis) and `Cumulative R` tabs, colored W/L/BE outcome markers, hover/focus tooltip, live KPI strip, honest empty state, and automatic filter syncing (`Filtered` indicator when Scout Journal filters are active).
+- **Tests (`src/lib/__tests__/scoutAutoLog.test.tsx`)**: Added unit and UI tests verifying chronological series calculations, metric parity with `computeScoutTestDemoSummary()`, empty state, tab toggle, tooltip hover/focus, and `Filtered` badge inside `ScoutJournalTab`.
+
 ### 2026-12-30 — Separated Scout Journal Tab (Under Scout) from Regular Trade Journal
 - **Dedicated Scout Journal Tab (`src/components/scout/ScoutJournalTab.tsx`, `src/components/ScoutAgentView.tsx`, `src/components/scout/ScoutResearchLabPanel.tsx`)**:
   - Added `Radar & Setups` vs `Scout Journal` sub-tabs inside `ScoutAgentView` (`role="tablist"`).

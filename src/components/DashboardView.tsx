@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useTrading } from '../context/TradingContext';
+import { isScoutTestTrade } from '../lib/scout/scoutAutoLog';
 import { EquityCurveChart } from './charts/EquityCurveChart';
 import { BreakdownCharts } from './charts/BreakdownCharts';
 import { PropFirmEngineView } from './PropFirmEngineView';
@@ -91,7 +92,14 @@ export const DashboardView: React.FC = () => {
     };
   }, []);
 
-  const recentTrades = trades.slice(0, 5);
+  const accountTrades = useMemo(
+    () =>
+      trades.filter(
+        (t) => !isScoutTestTrade(t) && (!t.accountId || t.accountId === activeAccount.id)
+      ),
+    [trades, activeAccount.id]
+  );
+  const recentTrades = accountTrades.slice(0, 5);
   const totalAccountValue = accountEquity;
   const showPerformanceSection = viewMode === 'ALL' || viewMode === 'PERFORMANCE';
   const showNewsSection = viewMode === 'ALL' || viewMode === 'NEWS';
@@ -329,7 +337,7 @@ export const DashboardView: React.FC = () => {
           </div>
 
           <EquityCurveChart
-            trades={trades}
+            trades={accountTrades}
             transactions={activeAccount.transactions}
             initialEquity={activeAccount.initialBalance}
             height={210}
@@ -571,7 +579,7 @@ export const DashboardView: React.FC = () => {
               <div className="space-y-2 min-w-0">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 text-xs">
                   <span className="font-bold text-white uppercase tracking-wider font-mono truncate">
-                    Recent Setups ({trades.length})
+                    Recent Setups ({accountTrades.length})
                   </span>
                   <button
                     type="button"
@@ -651,7 +659,7 @@ export const DashboardView: React.FC = () => {
       )}
 
       {/* Restored Edge Distribution & Breakdown Matrices */}
-      {showPerformanceSection && <BreakdownCharts trades={trades} />}
+      {showPerformanceSection && <BreakdownCharts trades={accountTrades} />}
     </div>
   );
 };

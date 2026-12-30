@@ -192,6 +192,7 @@ import {
   findScoutTestDemoAccount,
   hasValidScoutGeometry,
   isScoutTestDemoAccount,
+  isScoutTestTrade,
   type ScoutAutoLogMode,
 } from '../lib/scout/scoutAutoLog';
 
@@ -958,13 +959,21 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [activeAccountId, setActiveAccountId] = useState<string>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY_ACTIVE_ACC_ID);
-      if (stored && rawAccounts.some((a) => a.id === stored)) return stored;
+      if (
+        stored &&
+        rawAccounts.some((a) => a.id === stored && !isScoutTestDemoAccount(a))
+      ) {
+        return stored;
+      }
     } catch {}
-    return rawAccounts[0]?.id || 'acc-demo-primary';
+    const firstRegular = rawAccounts.find((a) => !isScoutTestDemoAccount(a));
+    return firstRegular?.id || rawAccounts[0]?.id || 'acc-demo-primary';
   });
 
   const activeAccount = useMemo(() => {
-    return accounts.find((a) => a.id === activeAccountId) || accounts[0] || INITIAL_ACCOUNTS[0];
+    const selected = accounts.find((a) => a.id === activeAccountId);
+    if (selected && !isScoutTestDemoAccount(selected)) return selected;
+    return accounts.find((a) => !isScoutTestDemoAccount(a)) || accounts[0] || INITIAL_ACCOUNTS[0];
   }, [accounts, activeAccountId]);
 
   // Persistence & synchronous refs so single-tick calls always see latest state
@@ -1490,13 +1499,19 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const openAddPairModal = () => setIsAddPairModalOpen(true);
   const closeAddPairModal = () => setIsAddPairModalOpen(false);
 
-  // Multi-Account Operations
+  // Multi-Account Operations (Main Dashboard strictly supports Live, Prop Firm, and Demo accounts)
   const switchAccount = (id: string) => {
     const resolvedId = resolveAccountId(id);
-    if (rawAccountsRef.current.some((a) => a.id === resolvedId)) {
-      activeAccountIdRef.current = resolvedId;
-      setActiveAccountId(resolvedId);
+    const target = rawAccountsRef.current.find((a) => a.id === resolvedId);
+    if (!target) return;
+    if (isScoutTestDemoAccount(target)) {
+      // Keep the main Dashboard sandboxed from Scout Lab; route user into Scout → Scout Lab instead.
+      setPendingScoutTab('JOURNAL');
+      setActiveTab('scout');
+      return;
     }
+    activeAccountIdRef.current = resolvedId;
+    setActiveAccountId(resolvedId);
   };
 
   const createAccount = (data: Omit<TradingAccount, 'id' | 'createdAt' | 'updatedAt' | 'transactions'>): TradingAccount => {
@@ -3915,7 +3930,9 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Single source of truth metrics computation via calculateMetrics
   const metrics = useMemo<StrategyPerformanceMetrics>(() => {
-    const accountTrades = trades.filter((t) => !t.accountId || t.accountId === activeAccountId);
+    const accountTrades = trades.filter(
+      (t) => !isScoutTestTrade(t) && (!t.accountId || t.accountId === activeAccountId)
+    );
     const initialBalance = activeAccount ? activeAccount.initialBalance : 50000;
     const cashFlowTxs = (activeAccount?.transactions || []).filter(
       (tx): tx is { id: string; accountId: string; amount: number; type: 'DEPOSIT' | 'WITHDRAWAL'; timestamp: number } =>
@@ -4688,7 +4705,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           title: `[Research Lab] Logged ${newTrade.direction} ${newTrade.pair}`,
           message: `Auto-tracking live outcome on ${demoAccount.name} (Entry ${formatPriceByPair(newTrade.pair, newTrade.entryPrice)}, 1:${newTrade.projectedRR}R).`,
           dedupeKey: `scout-log-test:${buildScoutAlertTag(alert.id)}`,
-          actionLabel: 'Open Scout Journal',
+          actionLabel: 'Open Scout Lab',
           actionTab: 'scout',
           actionTradeId: newTrade.id,
         });
@@ -4751,7 +4768,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         title: `[Research Lab] Auto-logged ${loggedCount} Scout ${loggedCount === 1 ? 'setup' : 'setups'}`,
         message: `Tracking outcomes automatically on ${labAccount?.name || 'Scout Research Lab (Test Demo)'} (separate from your active account).`,
         dedupeKey: `scout-lab-batch:${Math.floor(Date.now() / 15_000)}:${loggedCount}`,
-        actionLabel: 'Inspect Lab',
+        actionLabel: 'Open Scout Lab',
         actionTab: 'scout',
       });
     }

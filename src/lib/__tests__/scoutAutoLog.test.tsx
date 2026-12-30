@@ -10,6 +10,7 @@ import {
   SCOUT_TRADE_SOURCE_TEST,
   buildScoutAlertTag,
   buildScoutAutoLogTradePayload,
+  computeScoutExpectancySeries,
   computeScoutTestDemoSummary,
   createScoutTestDemoAccount,
   findScoutLoggedTradesForAlert,
@@ -21,7 +22,12 @@ import {
 import { ScoutAutoLogButton } from '../../components/scout/ScoutAutoLogButton';
 import { ScoutSetupDrawer } from '../../components/scout/ScoutSetupDrawer';
 import { ScoutResearchLabPanel } from '../../components/scout/ScoutResearchLabPanel';
+import { ScoutExpectancyChart } from '../../components/scout/ScoutExpectancyChart';
 import { ScoutJournalTab } from '../../components/scout/ScoutJournalTab';
+import { ScoutAgentView } from '../../components/ScoutAgentView';
+import { DashboardView } from '../../components/DashboardView';
+import { AnalyticsView } from '../../components/AnalyticsView';
+import { Header } from '../../components/Header';
 import { JournalView } from '../../components/JournalView';
 import { TradingProvider } from '../../context/TradingContext';
 import type { ScoutAlert } from '../../types/scout';
@@ -395,11 +401,11 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
     expect(screen.getByText('FVG')).toBeTruthy();
     expect(screen.getByText('Order Block')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Scout Journal/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Scout Lab/i }));
     expect(onOpenJournal).toHaveBeenCalledTimes(1);
   });
 
-  it('omits the Scout Journal shortcut button when onViewLabInJournal is omitted', () => {
+  it('omits the Scout Lab shortcut button when onViewLabInJournal is omitted', () => {
     const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
     const summary = computeScoutTestDemoSummary([], [demoAcc], []);
     render(
@@ -409,7 +415,7 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
         onToggleAutoLogAll={vi.fn()}
       />
     );
-    expect(screen.queryByRole('button', { name: /Scout Journal/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Scout Lab/i })).toBeNull();
   });
 
   it('renders ScoutJournalTab with only Scout Lab trades, filters, outcome actions, and empty state', () => {
@@ -491,7 +497,7 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
     expect(initialTable.getByText('EUR/USD')).toBeTruthy();
     expect(initialTable.getByText('GBP/USD')).toBeTruthy();
     expect(initialTable.queryByText('USD/JPY')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Scout Journal/i })).toBeNull();
+    expect(within(screen.getByTestId('scout-research-lab-panel')).queryByRole('button', { name: /^Scout Lab$/i })).toBeNull();
 
     // Quick outcome resolution
     fireEvent.click(screen.getByRole('button', { name: '+TP' }));
@@ -508,6 +514,7 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
     const winTable = within(screen.getByRole('table'));
     expect(winTable.queryByText('EUR/USD')).toBeNull();
     expect(winTable.getByText('GBP/USD')).toBeTruthy();
+    expect(within(screen.getByTestId('scout-expectancy-chart')).getByText('Filtered')).toBeTruthy();
 
     // Reset status filter, test search filter
     fireEvent.change(screen.getByLabelText('Scout Journal status filter'), { target: { value: 'ALL' } });
@@ -560,9 +567,249 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
 
     expect(screen.queryByText('XAG/USD')).toBeNull();
     expect(screen.getByText('No trades logged yet')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Scout Journal/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Scout Lab/i })).toBeTruthy();
     expect(screen.queryByText(/Research Lab Only/i)).toBeNull();
     window.localStorage.clear();
+  });
+
+  it('strictly sandboxes Scout Lab trades and account away from DashboardView, AnalyticsView, Header, and main Scout Radar tab', () => {
+    window.localStorage.clear();
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const liveAcc: TradingAccount = {
+      id: 'acc-live-main',
+      name: 'Live Main',
+      type: 'LIVE',
+      initialBalance: 25_000,
+      currentBalance: 25_000,
+      currency: 'USD',
+      transactions: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const scoutLabTrade = makeTrade({
+      id: 'scout-leak-1',
+      pair: 'XAG/USD',
+      accountId: demoAcc.id,
+      source: SCOUT_TRADE_SOURCE_TEST,
+      status: 'WIN',
+      realizedR: 4,
+      pnlUSD: 400,
+    });
+    // Even if localStorage previously had the Scout Lab account selected, main Dashboard stays on Live Main.
+    window.localStorage.setItem('odin_trading_accounts_v2', JSON.stringify([liveAcc, demoAcc]));
+    window.localStorage.setItem('odin_trading_active_account_id_v2', demoAcc.id);
+    window.localStorage.setItem('odin_trading_system_trades_v10', JSON.stringify([scoutLabTrade]));
+
+    const { unmount } = render(
+      <TradingProvider>
+        <DashboardView />
+      </TradingProvider>
+    );
+    expect(screen.getByText('Live Main')).toBeTruthy();
+    expect(screen.queryByText('Scout Research Lab (Test Demo)')).toBeNull();
+    expect(screen.getByText('Recent Setups (0)')).toBeTruthy();
+    expect(within(screen.getByLabelText('Equity Curve Growth')).queryByText('XAG/USD')).toBeNull();
+    expect(screen.queryByText('+4R')).toBeNull();
+    expect(screen.queryByText('+$400')).toBeNull();
+    unmount();
+
+    const analyticsRender = render(
+      <TradingProvider>
+        <AnalyticsView />
+      </TradingProvider>
+    );
+    expect(screen.getByText('All Pairs (0)')).toBeTruthy();
+    expect(screen.getByText('0 Closed Trades Indexed')).toBeTruthy();
+    expect(screen.queryByText('+4R')).toBeNull();
+    expect(screen.queryByText('+$400')).toBeNull();
+    analyticsRender.unmount();
+
+    const headerRender = render(
+      <TradingProvider>
+        <Header />
+      </TradingProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Active Trading Account' }));
+    expect(screen.getByRole('option', { name: /Live Main/i })).toBeTruthy();
+    expect(screen.queryByText(/Research Lab \(Separate Demo\)/i)).toBeNull();
+    expect(screen.queryByText('Scout Research Lab (Test Demo)')).toBeNull();
+    headerRender.unmount();
+
+    // Main Scout tab (Radar & Setups) excludes ScoutResearchLabPanel until user opens Scout Lab wing tab
+    const scoutRender = render(
+      <TradingProvider>
+        <ScoutAgentView />
+      </TradingProvider>
+    );
+    expect(screen.queryByTestId('scout-research-lab-panel')).toBeNull();
+    expect(screen.queryByTestId('scout-expectancy-chart')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Scout Lab/i }));
+    expect(screen.getByTestId('scout-research-lab-panel')).toBeTruthy();
+    expect(screen.getByTestId('scout-expectancy-chart')).toBeTruthy();
+    scoutRender.unmount();
+
+    window.localStorage.clear();
+  });
+
+  it('computes chronological Scout expectancy series matching summary metrics', () => {
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const trades: Trade[] = [
+      // Out-of-order timestamps on purpose
+      makeTrade({
+        id: 't-2',
+        date: '2026-12-28',
+        timeUTC: '14:00',
+        pair: 'GBP/USD',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'LOSS',
+        realizedR: -1,
+        pnlUSD: -100,
+      }),
+      makeTrade({
+        id: 't-1',
+        date: '2026-12-27',
+        timeUTC: '09:00',
+        pair: 'EUR/USD',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'WIN',
+        realizedR: 2,
+        pnlUSD: 200,
+      }),
+      makeTrade({
+        id: 't-3',
+        date: '2026-12-29',
+        timeUTC: '10:00',
+        pair: 'XAU/USD',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'BREAKEVEN',
+        realizedR: 0,
+        pnlUSD: 0,
+      }),
+      makeTrade({
+        id: 't-4',
+        date: '2026-12-30',
+        timeUTC: '08:00',
+        pair: 'EUR/USD',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'WIN',
+        realizedR: 3,
+        pnlUSD: 300,
+      }),
+      // Excluded: OPEN, backtest, non-lab actual
+      makeTrade({
+        id: 't-open',
+        date: '2026-12-30',
+        timeUTC: '12:00',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'OPEN',
+      }),
+      makeTrade({
+        id: 't-bt',
+        isBacktest: true,
+        date: '2026-12-26',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'WIN',
+        realizedR: 5,
+      }),
+      makeTrade({
+        id: 't-actual',
+        date: '2026-12-26',
+        accountId: 'acc-live',
+        source: SCOUT_TRADE_SOURCE_ACTUAL,
+        status: 'WIN',
+        realizedR: 4,
+      }),
+    ];
+
+    const series = computeScoutExpectancySeries(trades, demoAcc.id);
+    const summary = computeScoutTestDemoSummary(trades, [demoAcc]);
+
+    expect(series.map((p) => p.tradeId)).toEqual(['t-1', 't-2', 't-3', 't-4']);
+    expect(series[0].winRatePct).toBe(100);
+    expect(series[0].lossRatePct).toBe(0);
+    expect(series[0].expectancyR).toBe(2);
+    expect(series[0].cumulativeR).toBe(2);
+
+    expect(series[1].winRatePct).toBe(50);
+    expect(series[1].lossRatePct).toBe(50);
+    expect(series[1].expectancyR).toBe(0.5);
+    expect(series[1].cumulativeR).toBe(1);
+
+    // Breakeven does not alter decided W/L rates or expectancy
+    expect(series[2].breakevens).toBe(1);
+    expect(series[2].winRatePct).toBe(50);
+    expect(series[2].expectancyR).toBe(0.5);
+
+    // Latest point matches summary metrics 1:1
+    const last = series[series.length - 1];
+    expect(last.winRatePct).toBe(summary.winRatePct);
+    expect(last.expectancyR).toBe(summary.expectancyR);
+    expect(last.cumulativeR).toBe(summary.netR);
+    expect(last.cumulativePnlUSD).toBe(summary.netPnlUSD);
+  });
+
+  it('renders ScoutExpectancyChart empty state, toggles view modes, and shows tooltip on hover/focus', () => {
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const { rerender } = render(
+      <ScoutExpectancyChart
+        trades={[makeTrade({ id: 'open-only', accountId: demoAcc.id, source: SCOUT_TRADE_SOURCE_TEST, status: 'OPEN' })]}
+        labAccountId={demoAcc.id}
+      />
+    );
+    expect(screen.getByText(/No closed Scout Lab trades to plot yet/i)).toBeTruthy();
+
+    const closedTrades: Trade[] = [
+      makeTrade({
+        id: 'c-1',
+        date: '2026-12-27',
+        timeUTC: '09:00',
+        pair: 'EUR/USD',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'WIN',
+        realizedR: 2,
+        pnlUSD: 200,
+      }),
+      makeTrade({
+        id: 'c-2',
+        date: '2026-12-28',
+        timeUTC: '11:00',
+        pair: 'GBP/USD',
+        accountId: demoAcc.id,
+        source: SCOUT_TRADE_SOURCE_TEST,
+        status: 'LOSS',
+        realizedR: -1,
+        pnlUSD: -100,
+      }),
+    ];
+
+    rerender(<ScoutExpectancyChart trades={closedTrades} labAccountId={demoAcc.id} />);
+
+    const chart = within(screen.getByTestId('scout-expectancy-chart'));
+    expect(chart.getByRole('img', { name: /Scout expectancy curve across 2 closed trades/i })).toBeTruthy();
+    expect(chart.getAllByText('+0.5R').length).toBeGreaterThanOrEqual(1);
+    expect(chart.getAllByText('50%').length).toBeGreaterThanOrEqual(2);
+
+    // Hover/focus dot reveals tooltip
+    const pointBtn = chart.getByRole('button', { name: /Trade 2: GBP\/USD LOSS -1R/i });
+    fireEvent.focus(pointBtn);
+    const tooltip = screen.getByRole('tooltip');
+    expect(within(tooltip).getByText('#2 · GBP/USD')).toBeTruthy();
+    expect(within(tooltip).getByText('1W-1L-0BE')).toBeTruthy();
+
+    fireEvent.blur(pointBtn);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    // Toggle to Cumulative R mode
+    fireEvent.click(chart.getByRole('tab', { name: 'Cumulative R' }));
+    expect(chart.getByRole('img', { name: /Scout cumulative R curve across 2 closed trades/i })).toBeTruthy();
   });
 
   it('renders both Auto-Log options, shows outcome badges, and closes on Escape', () => {

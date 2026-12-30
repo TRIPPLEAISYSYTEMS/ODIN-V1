@@ -200,9 +200,9 @@ export const JournalView: React.FC = () => {
             type="button"
             onClick={() => openScoutJournal?.()}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 font-medium text-xs rounded-xl border border-sky-400/30 transition-all cursor-pointer whitespace-nowrap shrink-0"
-            title="View auto-logged Scout Research Lab trades under Scout"
+            title="Open sandboxed Scout Lab wing under Scout"
           >
-            <span>Scout Journal</span>
+            <span>Scout Lab</span>
           </button>
 
           <button

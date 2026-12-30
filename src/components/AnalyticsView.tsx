@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTrading } from '../context/TradingContext';
+import { isScoutTestTrade } from '../lib/scout/scoutAutoLog';
 import { EquityCurveChart } from './charts/EquityCurveChart';
 import { BreakdownCharts } from './charts/BreakdownCharts';
 import { AiPostTradeCoach } from './AiPostTradeCoach';
@@ -23,8 +24,17 @@ export const AnalyticsView: React.FC = () => {
   const [filterPeriod, setFilterPeriod] = useState<'ALL' | '30D' | '90D'>('ALL');
   const [selectedPairFilter, setSelectedPairFilter] = useState<string>('ALL');
 
+  // Strictly sandbox Scout Research Lab trades out of main Analytics
+  const accountTrades = useMemo(
+    () =>
+      trades.filter(
+        (t) => !isScoutTestTrade(t) && (!t.accountId || t.accountId === activeAccount.id)
+      ),
+    [trades, activeAccount.id]
+  );
+
   // Filter trades based on selected controls
-  const filteredTrades = trades.filter((t) => {
+  const filteredTrades = accountTrades.filter((t) => {
     if (selectedPairFilter !== 'ALL' && t.pair !== selectedPairFilter) return false;
     if (filterPeriod === 'ALL') return true;
     const tradeDate = new Date(t.date).getTime();
@@ -44,7 +54,7 @@ export const AnalyticsView: React.FC = () => {
   const totalNetR = closedTrades.reduce((acc, t) => acc + (t.realizedR || 0), 0);
   const totalNetUSD = closedTrades.reduce((acc, t) => acc + (t.pnlUSD || 0), 0);
 
-  const availablePairsInFiltered = Array.from(new Set(trades.map((t) => t.pair)));
+  const availablePairsInFiltered = Array.from(new Set(accountTrades.map((t) => t.pair)));
 
   return (
     <div className="space-y-5 max-w-[1400px] mx-auto animate-in fade-in duration-200">
@@ -77,7 +87,7 @@ export const AnalyticsView: React.FC = () => {
               onChange={(e) => setSelectedPairFilter(e.target.value)}
               className="bg-transparent text-amber-300 font-mono font-bold text-xs focus:outline-none cursor-pointer"
             >
-              <option value="ALL" className="bg-slate-900 text-white">All Pairs ({trades.length})</option>
+              <option value="ALL" className="bg-slate-900 text-white">All Pairs ({accountTrades.length})</option>
               {availablePairsInFiltered.map((p) => (
                 <option key={p} value={p} className="bg-slate-900 text-white">
                   {p}

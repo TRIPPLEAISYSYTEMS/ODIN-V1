@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Clock,
+  FlaskConical,
   LineChart,
   Play,
   PlusCircle,
@@ -53,7 +54,6 @@ import type {
 } from '../types/scout';
 import { ScoutSetupDrawer } from './scout/ScoutSetupDrawer';
 import { ScoutAutoLogButton } from './scout/ScoutAutoLogButton';
-import { ScoutResearchLabPanel } from './scout/ScoutResearchLabPanel';
 import { ScoutJournalTab } from './scout/ScoutJournalTab';
 import {
   computeScoutTestDemoSummary,
@@ -201,18 +201,8 @@ export const ScoutAgentView: React.FC = () => {
     for (const a of unattempted) {
       autoLoggedAttemptedIdsRef.current.add(a.id);
     }
-    const batch = autoLogScoutBatchToLab(unattempted);
-    if (batch.loggedCount > 0) {
-      const feedHint =
-        trackerFeedStatus === 'UNCONFIGURED'
-          ? ' Connect a live market data feed in Settings so outcomes auto-close on TP/SL.'
-          : ' Live outcome tracking is active.';
-      setAutoLogNotice({
-        type: 'info',
-        message: `Research Lab auto-logged ${batch.loggedCount} Scout ${batch.loggedCount === 1 ? 'suggestion' : 'suggestions'} to "${batch.account?.name || 'Scout Research Lab (Test Demo)'}".${feedHint}`,
-      });
-    }
-  }, [alerts, autoLogAllToLab, autoLogScoutBatchToLab, trackerFeedStatus]);
+    autoLogScoutBatchToLab(unattempted);
+  }, [alerts, autoLogAllToLab, autoLogScoutBatchToLab]);
 
   useEffect(() => {
     saveScoutCooldowns(cooldowns);
@@ -383,17 +373,7 @@ export const ScoutAgentView: React.FC = () => {
       for (const a of mergedAlerts) {
         autoLoggedAttemptedIdsRef.current.add(a.id);
       }
-      const batch = autoLogScoutBatchToLab(mergedAlerts);
-      if (batch.loggedCount > 0) {
-        const feedHint =
-          trackerFeedStatus === 'UNCONFIGURED'
-            ? ' Connect a live market data feed in Settings so outcomes auto-close on TP/SL.'
-            : ' Live outcome tracking is active.';
-        setAutoLogNotice({
-          type: 'info',
-          message: `Research Lab auto-logged ${batch.loggedCount} Scout ${batch.loggedCount === 1 ? 'suggestion' : 'suggestions'} to "${batch.account?.name || 'Scout Research Lab (Test Demo)'}".${feedHint}`,
-        });
-      }
+      autoLogScoutBatchToLab(mergedAlerts);
     }
 
     // Push gated alerts to ODIN's unified Notification Center
@@ -802,7 +782,7 @@ export const ScoutAgentView: React.FC = () => {
         </div>
       </div>
 
-      {/* Scout Sub-Tabs: Radar vs Separate Scout Journal */}
+      {/* Scout Sub-Tabs: Main Radar & Setups vs Sandboxed Scout Lab Wing */}
       <div
         role="tablist"
         aria-label="Scout sections"
@@ -835,7 +815,8 @@ export const ScoutAgentView: React.FC = () => {
               : 'border border-transparent text-slate-400 hover:text-white hover:bg-white/[0.05]'
           }`}
         >
-          <span>Scout Journal</span>
+          <FlaskConical className="w-3.5 h-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+          <span>Scout Lab</span>
           <span className="font-mono text-[11px] tabular-nums opacity-80">({scoutTestSummary.total})</span>
         </button>
       </div>
@@ -1173,23 +1154,7 @@ export const ScoutAgentView: React.FC = () => {
         </div>
       )}
 
-      <ScoutResearchLabPanel
-        summary={scoutTestSummary}
-        autoLogAllEnabled={autoLogAllToLab}
-        onToggleAutoLogAll={() => {
-          setConfig((prev) => {
-            const nextEnabled = prev.autoLogAllToLab === false;
-            if (nextEnabled) {
-              autoLoggedAttemptedIdsRef.current.clear();
-            }
-            return { ...prev, autoLogAllToLab: nextEnabled };
-          });
-        }}
-        onViewLabInJournal={() => setScoutTab('JOURNAL')}
-        trackerFeedStatus={trackerFeedStatus}
-      />
-
-      {/* Main Split: Radar Feed + Detail Drawer */}
+      {/* Main Split: Original Radar Feed + Detail Drawer (Scout Lab lives in its own wing tab) */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
         <div className="space-y-3 min-w-0">
           {/* Filter Bar */}

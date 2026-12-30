@@ -116,7 +116,7 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
               onClick={onViewLabInJournal}
               className="px-3 py-1.5 min-h-[34px] rounded-xl bg-white/[0.05] hover:bg-sky-500/20 border border-white/15 hover:border-sky-400/40 text-xs font-semibold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
             >
-              <span>Scout Journal</span>
+              <span>Scout Lab</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           )}

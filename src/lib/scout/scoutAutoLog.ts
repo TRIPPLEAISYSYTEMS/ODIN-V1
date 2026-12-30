@@ -374,3 +374,140 @@ export function computeScoutTestDemoSummary(
     }),
   };
 }
+
+export interface ScoutExpectancyPoint {
+  index: number;
+  tradeId: string;
+  pair: string;
+  direction: Trade['direction'];
+  status: 'WIN' | 'LOSS' | 'BREAKEVEN';
+  date: string;
+  timeUTC: string;
+  dateLabel: string;
+  timestamp: number;
+  poiType: string;
+  session: string;
+  realizedR: number;
+  pnlUSD: number;
+  wins: number;
+  losses: number;
+  breakevens: number;
+  decided: number;
+  winRatePct: number | null;
+  lossRatePct: number | null;
+  expectancyR: number | null;
+  cumulativeR: number;
+  cumulativePnlUSD: number;
+}
+
+function parseTradeTimestamp(t: Trade): number {
+  if (t.date) {
+    const iso = `${t.date}T${t.timeUTC || '00:00'}:00Z`;
+    const parsed = Date.parse(iso);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Number.isFinite(t.createdAt) ? t.createdAt : 0;
+}
+
+function formatShortDate(date: string, timestamp: number): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return `${date.slice(5, 7)}/${date.slice(8, 10)}`;
+  }
+  if (timestamp > 0) {
+    const d = new Date(timestamp);
+    if (Number.isFinite(d.getTime())) {
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      return `${mm}/${dd}`;
+    }
+  }
+  return date || '—';
+}
+
+export function computeScoutExpectancySeries(
+  trades: Trade[],
+  labAccountId?: string | null
+): ScoutExpectancyPoint[] {
+  const closedTrades = trades
+    .filter((t) => isScoutTestTrade(t, labAccountId) && t.status !== 'OPEN')
+    .map((t) => ({ trade: t, timestamp: parseTradeTimestamp(t) }))
+    .sort((a, b) => {
+      if (a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
+      if ((a.trade.createdAt || 0) !== (b.trade.createdAt || 0)) {
+        return (a.trade.createdAt || 0) - (b.trade.createdAt || 0);
+      }
+      return String(a.trade.id).localeCompare(String(b.trade.id));
+    });
+
+  let wins = 0;
+  let losses = 0;
+  let breakevens = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let cumulativeR = 0;
+  let cumulativePnlUSD = 0;
+
+  return closedTrades.map(({ trade: t, timestamp }, idx) => {
+    const status = t.status as 'WIN' | 'LOSS' | 'BREAKEVEN';
+    const realizedR =
+      typeof t.realizedR === 'number' && Number.isFinite(t.realizedR)
+        ? round2(t.realizedR)
+        : status === 'WIN' && Number.isFinite(t.projectedRR)
+          ? round2(t.projectedRR)
+          : status === 'LOSS'
+            ? -1
+            : 0;
+    const pnlUSD =
+      typeof t.pnlUSD === 'number' && Number.isFinite(t.pnlUSD) ? round2(t.pnlUSD) : 0;
+
+    if (status === 'WIN') {
+      wins += 1;
+      if (realizedR > 0) grossWinR += realizedR;
+    } else if (status === 'LOSS') {
+      losses += 1;
+      if (realizedR < 0) grossLossR += Math.abs(realizedR);
+    } else {
+      breakevens += 1;
+    }
+
+    cumulativeR += realizedR;
+    cumulativePnlUSD += pnlUSD;
+
+    const decided = wins + losses;
+    const winRatePct = decided > 0 ? Math.round((wins / decided) * 1000) / 10 : null;
+    const lossRatePct = decided > 0 ? Math.round((losses / decided) * 1000) / 10 : null;
+    let expectancyR: number | null = null;
+    if (decided > 0) {
+      const pWin = wins / decided;
+      const pLoss = losses / decided;
+      const avgWinR = wins > 0 ? grossWinR / wins : 0;
+      const avgLossR = losses > 0 ? grossLossR / losses : 0;
+      expectancyR = round2(pWin * avgWinR - pLoss * avgLossR);
+    }
+
+    return {
+      index: idx + 1,
+      tradeId: t.id,
+      pair: t.pair,
+      direction: t.direction,
+      status,
+      date: t.date,
+      timeUTC: t.timeUTC || '00:00',
+      dateLabel: formatShortDate(t.date, timestamp),
+      timestamp,
+      poiType: t.poiType || 'Unknown',
+      session: t.session || '—',
+      realizedR,
+      pnlUSD,
+      wins,
+      losses,
+      breakevens,
+      decided,
+      winRatePct,
+      lossRatePct,
+      expectancyR,
+      cumulativeR: round2(cumulativeR),
+      cumulativePnlUSD: round2(cumulativePnlUSD),
+    };
+  });
+}
