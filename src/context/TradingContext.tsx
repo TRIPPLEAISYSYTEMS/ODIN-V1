@@ -16,9 +16,13 @@ import {
   EconomicNewsEvent,
   OdinNotification,
   NotificationCategory,
+  NotificationPreferences,
+  ScoutNotificationEvent,
   DEFAULT_NOTIFICATION_PREFERENCES,
+  DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
 } from '../types/trade';
 import type { ScoutChartFocus } from '../types/scout';
+import { nowMicrosIso } from '../lib/time/microseconds';
 import {
   computeRAtPrice,
   createInitialTrackingState,
@@ -520,7 +524,11 @@ interface TradingContextType {
   dismissNotification: (id: string) => void;
   dismissToastNotification: (id: string) => void;
   clearAllNotifications: () => void;
-  triggerTestNotification: () => void;
+  triggerTestNotification: (options?: {
+    category?: NotificationCategory;
+    scoutEvent?: ScoutNotificationEvent;
+    prefsOverride?: NotificationPreferences;
+  }) => void;
 
   // AI Post-Trade Coach Deep-Link
   coachFocusTradeId: string | null;
@@ -4370,6 +4378,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         : {}),
       createdAt: now,
       updatedAt: now,
+      createdAtMicros: nowMicrosIso(),
+      updatedAtMicros: nowMicrosIso(),
     };
 
     const nextTrades = [newTrade, ...tradesRef.current];
@@ -4442,7 +4452,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     const target = tradesRef.current.find((t) => t.id === id);
     if (!target) return null;
 
-    const merged: Trade = { ...target, ...updates, updatedAt: Date.now() };
+    const nowTs = Date.now();
+    const nowMicro = nowMicrosIso();
+    const isClosing =
+      updates.status && updates.status !== 'OPEN' && target.status === 'OPEN';
+    const merged: Trade = {
+      ...target,
+      ...updates,
+      updatedAt: nowTs,
+      updatedAtMicros: nowMicro,
+      ...(isClosing ? { closedAtMicros: nowMicro } : {}),
+    };
     if (updates.rules) {
       merged.ruleComplianceScore = Object.values(updates.rules || {}).filter(Boolean).length;
     }
@@ -4602,6 +4622,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       tracking: finalizedTracking,
       notes: (target.notes ? `${target.notes}${logEntry}` : logEntry).trim(),
       updatedAt: nowMs,
+      updatedAtMicros: nowMicrosIso(),
+      closedAtMicros: nowMicrosIso(),
     };
 
     const nextTrades = currentTrades.map((t) => (t.id === tradeId ? resolvedTrade : t));
@@ -4632,13 +4654,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const isScoutTest = target.source === SCOUT_TRADE_SOURCE_TEST;
       pushNotification({
-        category: 'TRADE',
+        category: isScoutTest ? 'SCOUT' : 'TRADE',
+        ...(isScoutTest ? { scoutEvent: 'OUTCOME' as const } : {}),
         severity: outcome === 'WIN' ? 'success' : outcome === 'LOSS' ? 'warning' : 'info',
         title: `${isScoutTest ? '[Research Lab] ' : ''}${target.direction} ${target.pair} Closed (${outcome})`,
         message: `${realizedR > 0 ? `+${realizedR}` : realizedR}R (${pnlUSD >= 0 ? `+$${pnlUSD}` : `-$${Math.abs(pnlUSD)}`}) @ ${formattedExit}`,
         dedupeKey: `trade-close:${tradeId}:${outcome}`,
-        actionLabel: 'Open AI Debrief',
-        actionTab: 'analytics',
+        actionLabel: isScoutTest ? 'Open Scout Lab' : 'Open AI Debrief',
+        actionTab: isScoutTest ? 'scout' : 'analytics',
         actionTradeId: tradeId,
       });
     }
@@ -4708,6 +4731,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         ),
         createdAt: now,
         updatedAt: now,
+        createdAtMicros: nowMicrosIso(),
+        updatedAtMicros: nowMicrosIso(),
       };
 
       const nextTrades = [newTrade, ...tradesRef.current];
@@ -4725,6 +4750,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (!options?.silent) {
         pushNotification({
           category: 'SCOUT',
+          scoutEvent: 'MANUAL_LOG',
           severity: 'info',
           title: `[Research Lab] Logged ${newTrade.direction} ${newTrade.pair}`,
           message: `Auto-tracking live outcome on ${demoAccount.name} (Entry ${formatPriceByPair(newTrade.pair, newTrade.entryPrice)}, 1:${newTrade.projectedRR}R).`,
@@ -4799,6 +4825,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (loggedCount > 0) {
       pushNotification({
         category: 'SCOUT',
+        scoutEvent: 'BATCH_LOG',
         severity: 'info',
         title: `[Research Lab] Auto-logged ${loggedCount} Scout ${loggedCount === 1 ? 'setup' : 'setups'}`,
         message: `Tracking outcomes automatically on ${labAccount?.name || 'Scout Research Lab (Test Demo)'} (separate from your active account).`,
@@ -5340,14 +5367,35 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const pushNotification = useCallback(
     (
-      input: Omit<OdinNotification, 'id' | 'createdAt' | 'read'> & { force?: boolean }
+      input: Omit<OdinNotification, 'id' | 'createdAt' | 'read'> & {
+        force?: boolean;
+        prefsOverride?: NotificationPreferences;
+      }
     ): OdinNotification | null => {
-      const prefs = settingsRef.current.notificationPreferences || DEFAULT_NOTIFICATION_PREFERENCES;
-      if (!input.force && !isCategoryEnabled(input.category, prefs)) {
-        return null;
+      const prefs =
+        input.prefsOverride ||
+        settingsRef.current.notificationPreferences ||
+        DEFAULT_NOTIFICATION_PREFERENCES;
+      const scoutPrefs = {
+        ...DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+        ...(prefs.scout || {}),
+      };
+      const isScoutNotif = input.category === 'SCOUT' || Boolean(input.scoutEvent);
+
+      if (!input.force) {
+        if (!isCategoryEnabled(input.category, prefs)) {
+          return null;
+        }
+        if (isScoutNotif) {
+          if (!scoutPrefs.enabled) return null;
+          if (input.scoutEvent === 'NEW_SETUP' && !scoutPrefs.newSetups) return null;
+          if (input.scoutEvent === 'BATCH_LOG' && !scoutPrefs.batchAutoLog) return null;
+          if (input.scoutEvent === 'OUTCOME' && !scoutPrefs.outcomes) return null;
+        }
       }
 
       const now = Date.now();
+      const createdAtMicros = nowMicrosIso();
       if (input.dedupeKey && !input.force) {
         const twelveHoursAgo = now - 12 * 3600 * 1000;
         const already = notificationsRef.current.some(
@@ -5356,6 +5404,32 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (already) return null;
       }
 
+      const globalDurationSec =
+        typeof prefs.popupDurationSec === 'number' && Number.isFinite(prefs.popupDurationSec)
+          ? Math.min(30, Math.max(1, prefs.popupDurationSec))
+          : 3;
+      const criticalDurationSec =
+        typeof prefs.criticalDurationSec === 'number' && Number.isFinite(prefs.criticalDurationSec)
+          ? Math.min(30, Math.max(1, prefs.criticalDurationSec))
+          : globalDurationSec;
+      const effectiveDurationSec = isScoutNotif && scoutPrefs.popupDurationSec != null
+        ? Math.min(30, Math.max(1, scoutPrefs.popupDurationSec))
+        : input.severity === 'critical'
+          ? criticalDurationSec
+          : globalDurationSec;
+      const ttlMs = Math.round(effectiveDurationSec * 1000);
+
+      const maxToasts =
+        typeof prefs.maxVisibleToasts === 'number' && Number.isFinite(prefs.maxVisibleToasts)
+          ? Math.min(6, Math.max(1, Math.round(prefs.maxVisibleToasts)))
+          : 3;
+
+      const showPopup = input.force
+        ? true
+        : isScoutNotif
+          ? prefs.popupEnabled !== false && scoutPrefs.popupEnabled !== false
+          : prefs.popupEnabled !== false;
+
       const created: OdinNotification = {
         id: `notif-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         category: input.category,
@@ -5363,32 +5437,46 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         title: input.title,
         message: input.message,
         createdAt: now,
+        createdAtMicros,
         read: false,
+        popupDurationMs: ttlMs,
+        ...(input.scoutEvent ? { scoutEvent: input.scoutEvent } : {}),
         ...(input.dedupeKey ? { dedupeKey: input.dedupeKey } : {}),
         ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),
         ...(input.actionTab ? { actionTab: input.actionTab } : {}),
         ...(input.actionSettingsSection ? { actionSettingsSection: input.actionSettingsSection } : {}),
         ...(input.actionTradeId ? { actionTradeId: input.actionTradeId } : {}),
+        ...(input.actionScoutAlertId ? { actionScoutAlertId: input.actionScoutAlertId } : {}),
       };
 
       const nextList = [created, ...notificationsRef.current].slice(0, 60);
       notificationsRef.current = nextList;
       setNotifications(nextList);
 
-      setActiveToastNotifications((prev) => [created, ...prev].slice(0, 3));
-      const ttl = created.severity === 'critical' ? 12_000 : 7_500;
-      if (typeof window !== 'undefined') {
-        window.setTimeout(() => {
-          setActiveToastNotifications((prev) => prev.filter((n) => n.id !== created.id));
-        }, ttl);
+      if (showPopup) {
+        setActiveToastNotifications((prev) => [created, ...prev].slice(0, maxToasts));
+        if (typeof window !== 'undefined') {
+          window.setTimeout(() => {
+            setActiveToastNotifications((prev) => prev.filter((n) => n.id !== created.id));
+          }, ttlMs);
+        }
       }
 
-      if (prefs.soundChime) {
-        playNotificationChime(created.severity);
+      const playSound = isScoutNotif
+        ? prefs.soundChime && scoutPrefs.soundEnabled
+        : prefs.soundChime;
+      if (playSound) {
+        playNotificationChime(created.severity, {
+          tone: isScoutNotif ? scoutPrefs.soundTone : prefs.soundTone ?? 'chime',
+          volume: isScoutNotif ? scoutPrefs.soundVolume : prefs.soundVolume ?? 60,
+        });
       }
 
+      const shouldBrowserPush = isScoutNotif
+        ? Boolean(prefs.browserPush || scoutPrefs.browserPush)
+        : Boolean(prefs.browserPush);
       if (
-        prefs.browserPush &&
+        shouldBrowserPush &&
         typeof Notification !== 'undefined' &&
         Notification.permission === 'granted'
       ) {
@@ -5439,18 +5527,33 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     setActiveToastNotifications([]);
   }, []);
 
-  const triggerTestNotification = useCallback(() => {
-    pushNotification({
-      force: true,
-      category: 'SESSION',
-      severity: 'info',
-      title: 'ODIN Live Alert Test',
-      message: 'Notifications, chime playback, and header badge alerts are operational.',
-      actionLabel: 'Notification Settings',
-      actionTab: 'settings',
-      actionSettingsSection: 'notifications',
-    });
-  }, [pushNotification]);
+  const triggerTestNotification = useCallback(
+    (options?: {
+      category?: NotificationCategory;
+      scoutEvent?: ScoutNotificationEvent;
+      prefsOverride?: NotificationPreferences;
+    }) => {
+      const isScout = options?.category === 'SCOUT';
+      (pushNotification as (input: Omit<OdinNotification, 'id' | 'createdAt' | 'read'> & {
+        force?: boolean;
+        prefsOverride?: NotificationPreferences;
+      }) => OdinNotification | null)({
+        force: true,
+        category: isScout ? 'SCOUT' : 'SESSION',
+        ...(isScout ? { scoutEvent: options?.scoutEvent || 'NEW_SETUP' } : {}),
+        severity: 'info',
+        title: isScout ? 'Scout Alert Test' : 'ODIN Live Alert Test',
+        message: isScout
+          ? 'Previewing your custom Scout popup duration, sound tone, and microsecond timestamp.'
+          : 'Notifications, custom chime playback, popup timer, and header alerts are operational.',
+        actionLabel: 'Notification Settings',
+        actionTab: 'settings',
+        actionSettingsSection: 'notifications',
+        prefsOverride: options?.prefsOverride,
+      });
+    },
+    [pushNotification]
+  );
 
   const unreadNotificationsCount = useMemo(
     () => notifications.filter((n) => !n.read).length,

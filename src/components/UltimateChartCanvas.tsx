@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { formatMicrosIso } from '../lib/time/microseconds';
 import {
   Candle,
   ChartType,
@@ -1674,9 +1675,10 @@ export const UltimateChartCanvas: React.FC<UltimateChartCanvasProps> = ({
 
   const handleExportCSV = () => {
     if (activeDataset.length === 0) return;
-    const headers = ['Timestamp', 'Time', 'Open', 'High', 'Low', 'Close', 'Volume'];
+    const headers = ['Timestamp', 'TimestampUTC_Micros', 'Time', 'Open', 'High', 'Low', 'Close', 'Volume'];
     const rows = activeDataset.map((c) => [
       c.timestamp,
+      `"${formatMicrosIso(c.timestamp)}"`,
       `"${c.formattedTime}"`,
       c.open,
       c.high,

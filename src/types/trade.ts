@@ -240,6 +240,9 @@ export interface Trade {
   mt5Execution?: import('./mt5').TradeMt5Execution;
   createdAt: number;
   updatedAt: number;
+  createdAtMicros?: string;          // YYYY-MM-DDTHH:mm:ss.uuuuuuZ
+  updatedAtMicros?: string;          // YYYY-MM-DDTHH:mm:ss.uuuuuuZ
+  closedAtMicros?: string;           // YYYY-MM-DDTHH:mm:ss.uuuuuuZ
 }
 
 export type AccountType = 'DEMO' | 'LIVE' | 'PROP_FIRM';
@@ -461,6 +464,12 @@ export type NotificationCategory =
 
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
 
+export type NotificationSoundTone = 'soft' | 'chime' | 'pulse' | 'radar' | 'urgent';
+
+export type ScoutNotificationEvent = 'NEW_SETUP' | 'BATCH_LOG' | 'OUTCOME' | 'MANUAL_LOG';
+
+export type ScoutNotificationMinGrade = 'ANY' | 'C' | 'B' | 'A' | 'A+';
+
 export interface OdinNotification {
   id: string;
   category: NotificationCategory;
@@ -468,7 +477,10 @@ export interface OdinNotification {
   title: string;
   message: string;
   createdAt: number;
+  createdAtMicros?: string; // YYYY-MM-DDTHH:mm:ss.uuuuuuZ
   read: boolean;
+  scoutEvent?: ScoutNotificationEvent;
+  popupDurationMs?: number;
   dedupeKey?: string;
   actionLabel?: string;
   actionTab?:
@@ -497,17 +509,58 @@ export interface NotificationCategoryPreferences {
   scoutAlerts?: boolean;
 }
 
+export interface ScoutNotificationPreferences {
+  enabled: boolean;
+  newSetups: boolean;
+  batchAutoLog: boolean;
+  outcomes: boolean;
+  popupEnabled: boolean;
+  popupDurationSec: number | null; // null = inherit global popupDurationSec
+  soundEnabled: boolean;
+  soundTone: NotificationSoundTone;
+  soundVolume: number; // 0..100
+  browserPush: boolean;
+  minGrade: ScoutNotificationMinGrade;
+}
+
+export const DEFAULT_SCOUT_NOTIFICATION_PREFERENCES: ScoutNotificationPreferences = {
+  enabled: true,
+  newSetups: true,
+  batchAutoLog: true,
+  outcomes: true,
+  popupEnabled: true,
+  popupDurationSec: null,
+  soundEnabled: true,
+  soundTone: 'radar',
+  soundVolume: 65,
+  browserPush: false,
+  minGrade: 'ANY',
+};
+
 export interface NotificationPreferences {
   enabled: boolean;
+  popupEnabled?: boolean;
+  popupDurationSec?: number; // Default 3 seconds
+  criticalDurationSec?: number; // Default 3 seconds
+  maxVisibleToasts?: number; // Default 3
   browserPush: boolean;
   soundChime: boolean;
+  soundTone?: NotificationSoundTone;
+  soundVolume?: number; // 0..100
   categories: NotificationCategoryPreferences;
+  scout?: ScoutNotificationPreferences;
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   enabled: true,
+  popupEnabled: true,
+  popupDurationSec: 3,
+  criticalDurationSec: 3,
+  maxVisibleToasts: 3,
   browserPush: false,
   soundChime: true,
+  soundTone: 'chime',
+  soundVolume: 60,
   categories: {
     tradeMilestones: true,
     killZone: true,
@@ -517,6 +570,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     coachTilt: true,
     scoutAlerts: true,
   },
+  scout: DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
 };
 
 export type WidgetFeatureId =

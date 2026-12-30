@@ -197,8 +197,36 @@ CTrade      g_trade;
 SymbolState g_symbols[];
 int         g_dailyTradeCount = 0;
 int         g_lastUtcDay      = -1;
+ulong       g_anchorMicros    = 0;
+datetime    g_anchorGmt       = 0;
 const string CSV_FILE_NAME    = "ODIN_Scout_Bot_Trades.csv";
 const string OBJ_PREFIX       = "ODIN_SCB_";
+
+//+------------------------------------------------------------------+
+//| Format UTC timestamp with microsecond precision                  |
+//+------------------------------------------------------------------+
+string FormatUtcMicros()
+{
+   datetime nowGmt = TimeGMT();
+   ulong nowMicros = GetMicrosecondCount();
+   if(g_anchorGmt == 0)
+   {
+      g_anchorGmt    = nowGmt;
+      g_anchorMicros = nowMicros;
+   }
+   ulong elapsedMicros = (nowMicros >= g_anchorMicros) ? (nowMicros - g_anchorMicros) : 0;
+   datetime calcSec    = g_anchorGmt + (datetime)(elapsedMicros / 1000000);
+   long fracMicros     = (long)(elapsedMicros % 1000000);
+   // Resync anchor if wall clock drifted > 1s from monotonic elapsed time
+   if(MathAbs((double)(nowGmt - calcSec)) > 1.0)
+   {
+      g_anchorGmt    = nowGmt;
+      g_anchorMicros = nowMicros;
+      calcSec        = nowGmt;
+      fracMicros     = 0;
+   }
+   return StringFormat("%s.%06dZ", TimeToString(calcSec, TIME_DATE | TIME_SECONDS), (int)fracMicros);
+}
 
 //+------------------------------------------------------------------+
 //| Check Demo Account Lock                                          |
@@ -673,13 +701,13 @@ void LogTradeCsv(const string sym, const string dirStr, const double lots,
    int fh = FileOpen(CSV_FILE_NAME, FILE_READ | FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
    if(fh == INVALID_HANDLE) return;
    if(!exists)
-      FileWrite(fh, "TimeUTC", "Symbol", "Direction", "Lots", "Entry", "SL", "TP", "Ticket", "Confluences");
+      FileWrite(fh, "TimeUTC_Micros", "Symbol", "Direction", "Lots", "Entry", "SL", "TP", "Ticket", "Confluences");
    else
       FileSeek(fh, 0, SEEK_END);
 
    int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    FileWrite(fh,
-             TimeToString(TimeGMT(), TIME_DATE | TIME_SECONDS),
+             FormatUtcMicros(),
              sym,
              dirStr,
              DoubleToString(lots, 2),
@@ -904,6 +932,8 @@ int OnInit()
       Alert("ODIN Scout Bot: DemoOnlyLock blocked this non-DEMO account.");
       return(INIT_FAILED);
    }
+   g_anchorGmt    = TimeGMT();
+   g_anchorMicros = GetMicrosecondCount();
    InitSymbols();
    EventSetTimer(15);
    Comment(StringFormat("ODIN Scout Bot ACTIVE (%s) | Pairs: %d | Risk: %.2f%% | RR: 1:%.1f | %s",

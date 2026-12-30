@@ -53,6 +53,19 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-30 — 3s Auto-Dismiss Notifications, Customizable Scout Alerts, Microsecond Timestamps & Lockfile Sync
+- **Microsecond UTC Timestamp Utility (`src/lib/time/microseconds.ts`)**:
+  - Added monotonic `nowEpochMicros()`, `nowMicrosIso()`, `formatMicrosIso()`, `formatMicrosTimeUTC()`, and `formatMicrosDateUTC()` formatting to 6 fractional digits (`YYYY-MM-DDTHH:mm:ss.uuuuuuZ`) using `performance.timeOrigin + performance.now()`.
+- **3s Default Toasts & Customizable Global + Scout Notifications (`src/types/trade.ts`, `src/lib/settingsMigration.ts`, `src/lib/soundAlert.ts`, `src/context/TradingContext.tsx`, `src/components/settings/NotificationsSettingsSection.tsx`, `src/components/SettingsPanel.tsx`, `src/components/ScoutAgentView.tsx`, `src/App.tsx`, `src/components/Header.tsx`)**:
+  - Changed default popup auto-dismiss duration to **`3` seconds** (`popupDurationSec: 3`, `criticalDurationSec: 3`), customizable from `1`–`30s` with quick presets (`3s default`, `5s`, `10s`, `15s`) and max visible stack (`1`–`6`).
+  - Added 5 synthesized Web Audio sound tones (`chime`, `soft`, `pulse`, `radar`, `urgent`) with `0`–`100%` volume and live preview buttons.
+  - Added dedicated **`Scout Notifications (Customizable)`** settings: master toggle, New Setups / Lab Auto-Log Summary / Lab Trade Outcomes toggles, Scout popup toggle & duration override, dedicated Scout sound toggle/tone/volume, Scout browser push toggle, minimum setup grade filter (`ANY`..`A+`), and **Test Scout Alert** button.
+  - Displayed microsecond UTC timestamps in floating toast popups and Header Notification Center history rows, and stamped `createdAtMicros`, `updatedAtMicros`, and `closedAtMicros` on trade records (round-tripped in Supabase `execution_meta` JSONB via `src/lib/tradeMappers.ts`).
+- **Microsecond CSV Exports (`src/components/scout/ScoutJournalTab.tsx`, `src/lib/importExport.ts`, `src/lib/backtest/runExport.ts`, `src/components/UltimateChartCanvas.tsx`, `src/lib/mt5/scoutMt5BotGenerator.ts`)**:
+  - Upgraded Scout Lab, Regular Journal, Backtest, Chart Data, and standalone MT5 bot (`FormatUtcMicros()` via `GetMicrosecondCount()` anchored to `TimeGMT()`) CSV exports to record UTC timestamps to microsecond precision.
+- **Lockfile Sync (`package-lock.json`)**: Ran `npm install --package-lock-only` to sync missing `@types/compression@1.8.1`, `compression@1.8.2`, `compressible`, `debug`, `on-headers`, and `ms` entries; verified `npm ci --dry-run` exits `0`.
+- **Tests (`src/lib/__tests__/notificationsAndMicroseconds.test.tsx`)**: Added unit and UI tests verifying monotonic microsecond formatting, CSV/MQL5 outputs, 3s defaults, clamping, Scout controls, and test-alert dispatch.
+
 ### 2026-12-30 — Standalone Native MQL5 Scout Bot (`ODIN_Scout_Bot.mq5`)
 - **Offline MT5 Bot Generator (`src/lib/mt5/scoutMt5BotGenerator.ts`)**:
   - Added `ScoutMt5BotConfig`, `DEFAULT_SCOUT_MT5_BOT_CONFIG`, and `generateStandaloneScoutMt5Bot()` exporting a compile-ready native MQL5 Expert Advisor (`ODIN_Scout_Bot.mq5`) that runs ODIN's real multi-timeframe ICT/SMC engine directly inside MetaTrader 5 with zero API keys, zero WebRequest URLs, and zero bridge/token setup.

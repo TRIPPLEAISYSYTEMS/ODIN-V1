@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { formatMicrosTimeUTC } from '../lib/time/microseconds';
 import { useTrading } from '../context/TradingContext';
 import type { NotificationCategory, OdinNotification } from '../types/trade';
 import {
@@ -424,7 +425,7 @@ export const Header: React.FC = () => {
 
                           <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-mono">
                             <span className="text-slate-400">
-                              {formatCategoryBadge(n.category)} · {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {formatCategoryBadge(n.category)} · {formatMicrosTimeUTC(n.createdAtMicros || n.createdAt)} UTC
                             </span>
                             <div className="flex items-center gap-1.5">
                               {!n.read && (

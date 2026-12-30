@@ -62,6 +62,9 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
       source: trade.source ?? null,
       ...(trade.tracking ? { tracking: trade.tracking } : {}),
       ...(trade.mt5Execution ? { mt5Execution: trade.mt5Execution } : {}),
+      ...(trade.createdAtMicros ? { createdAtMicros: trade.createdAtMicros } : {}),
+      ...(trade.updatedAtMicros ? { updatedAtMicros: trade.updatedAtMicros } : {}),
+      ...(trade.closedAtMicros ? { closedAtMicros: trade.closedAtMicros } : {}),
       ...(trade.preTradingChecklist && Object.keys(trade.preTradingChecklist).length > 0
         ? { preTradingChecklist: trade.preTradingChecklist }
         : {}),
@@ -142,6 +145,15 @@ export function dbRecordToTrade(row: any): Trade {
     tags: coerceArray(safeRow.tags, 'trades', 'tags'),
     createdAt: coerceTimestampMs(safeRow.created_at, nowFallback, 'trades', 'created_at'),
     updatedAt: coerceTimestampMs(safeRow.updated_at, nowFallback, 'trades', 'updated_at'),
+    ...(typeof execMeta.createdAtMicros === 'string' && execMeta.createdAtMicros
+      ? { createdAtMicros: execMeta.createdAtMicros }
+      : {}),
+    ...(typeof execMeta.updatedAtMicros === 'string' && execMeta.updatedAtMicros
+      ? { updatedAtMicros: execMeta.updatedAtMicros }
+      : {}),
+    ...(typeof execMeta.closedAtMicros === 'string' && execMeta.closedAtMicros
+      ? { closedAtMicros: execMeta.closedAtMicros }
+      : {}),
   };
 }
 

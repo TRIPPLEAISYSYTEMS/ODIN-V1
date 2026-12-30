@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { formatMicrosTimeUTC } from './lib/time/microseconds';
 import { TradingProvider, useTrading } from './context/TradingContext';
 import { ConsentProvider, useConsent } from './context/ConsentContext';
 import { Header } from './components/Header';
@@ -340,6 +341,12 @@ const AppContent: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-300 leading-snug">{toast.message}</p>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+                <span>{formatMicrosTimeUTC(toast.createdAtMicros || toast.createdAt)} UTC</span>
+                {toast.popupDurationMs ? (
+                  <span>{Math.round(toast.popupDurationMs / 1000)}s</span>
+                ) : null}
+              </div>
               {(toast.actionTab || toast.actionSettingsSection || toast.actionTradeId || toast.actionScoutAlertId) && (
                 <div className="flex items-center justify-end gap-2">
                   <button

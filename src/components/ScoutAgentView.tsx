@@ -382,25 +382,42 @@ export const ScoutAgentView: React.FC = () => {
 
     // Push gated alerts to ODIN's unified Notification Center
     if (newlyTriggered.length > 0 && typeof pushNotification === 'function') {
-      const lead = newlyTriggered[0];
-      const title =
-        newlyTriggered.length === 1
-          ? `Scout: ${lead.direction === 'BULLISH' ? 'Bullish' : 'Bearish'} ${lead.pair}`
-          : `Scout: ${newlyTriggered.length} new setups detected`;
-      const message =
-        newlyTriggered.length === 1
-          ? `${lead.primaryLabel} (${lead.triggerEvent === 'FIRST_TAP' ? 'First fresh tap' : 'Formation'}) · ${lead.htfTimeframe}/${lead.ltfTimeframe} · 1:${lead.geometry.projectedRR}R`
-          : `${newlyTriggered.slice(0, 3).map((a) => a.pair).join(', ')} passed session & cooldown gates.`;
-      pushNotification({
-        category: 'SCOUT',
-        severity: 'info',
-        title,
-        message,
-        dedupeKey: `scout:${lead.id}`,
-        actionLabel: 'Inspect Setup',
-        actionTab: 'scout',
-        actionScoutAlertId: lead.id,
-      });
+      const minGrade = settings.notificationPreferences?.scout?.minGrade || 'ANY';
+      const gradeRank = (g?: string): number => {
+        if (g === 'A+') return 4;
+        if (g === 'A') return 3;
+        if (g === 'B') return 2;
+        if (g === 'C') return 1;
+        return 0;
+      };
+      const minRank = minGrade === 'ANY' ? 0 : gradeRank(minGrade);
+      const eligible =
+        minRank === 0
+          ? newlyTriggered
+          : newlyTriggered.filter((a) => gradeRank((a as { grade?: string; setupGrade?: string }).grade || (a as { grade?: string; setupGrade?: string }).setupGrade) >= minRank);
+
+      if (eligible.length > 0) {
+        const lead = eligible[0];
+        const title =
+          eligible.length === 1
+            ? `Scout: ${lead.direction === 'BULLISH' ? 'Bullish' : 'Bearish'} ${lead.pair}`
+            : `Scout: ${eligible.length} new setups detected`;
+        const message =
+          eligible.length === 1
+            ? `${lead.primaryLabel} (${lead.triggerEvent === 'FIRST_TAP' ? 'First fresh tap' : 'Formation'}) · ${lead.htfTimeframe}/${lead.ltfTimeframe} · 1:${lead.geometry.projectedRR}R`
+            : `${eligible.slice(0, 3).map((a) => a.pair).join(', ')} passed session & cooldown gates.`;
+        pushNotification({
+          category: 'SCOUT',
+          scoutEvent: 'NEW_SETUP',
+          severity: 'info',
+          title,
+          message,
+          dedupeKey: `scout:${lead.id}`,
+          actionLabel: 'Inspect Setup',
+          actionTab: 'scout',
+          actionScoutAlertId: lead.id,
+        });
+      }
     }
 
     if (pairsWithData === 0) {

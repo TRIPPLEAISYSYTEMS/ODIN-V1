@@ -4,6 +4,9 @@ import {
   DEFAULT_TRADE_PLAN,
   DEFAULT_PRE_TRADING_CHECKLIST,
   DEFAULT_NOTIFICATION_PREFERENCES,
+  DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+  NotificationSoundTone,
+  ScoutNotificationMinGrade,
   Trade,
   TradingAccount,
   CustomStrategy,
@@ -82,24 +85,113 @@ export function hydrateSettingsWithDefaults(
       typeof src.strictPreTradeChecklist === 'boolean'
         ? src.strictPreTradeChecklist
         : Boolean(DEFAULT_USER_SETTINGS.strictPreTradeChecklist ?? false),
-    notificationPreferences: {
-      enabled:
-        typeof src.notificationPreferences?.enabled === 'boolean'
-          ? src.notificationPreferences.enabled
-          : DEFAULT_NOTIFICATION_PREFERENCES.enabled,
-      browserPush:
-        typeof src.notificationPreferences?.browserPush === 'boolean'
-          ? src.notificationPreferences.browserPush
-          : DEFAULT_NOTIFICATION_PREFERENCES.browserPush,
-      soundChime:
-        typeof src.notificationPreferences?.soundChime === 'boolean'
-          ? src.notificationPreferences.soundChime
-          : DEFAULT_NOTIFICATION_PREFERENCES.soundChime,
-      categories: {
-        ...DEFAULT_NOTIFICATION_PREFERENCES.categories,
-        ...(src.notificationPreferences?.categories || {}),
-      },
-    },
+    notificationPreferences: (() => {
+      const rawNotif = src.notificationPreferences;
+      const rawScout = rawNotif?.scout;
+      const validTones: NotificationSoundTone[] = ['soft', 'chime', 'pulse', 'radar', 'urgent'];
+      const validGrades: ScoutNotificationMinGrade[] = ['ANY', 'C', 'B', 'A', 'A+'];
+      const clampSec = (v: unknown, fallback: number): number => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(30, Math.max(1, Math.round(n))) : fallback;
+      };
+      const clampVol = (v: unknown, fallback: number): number => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : fallback;
+      };
+      const clampMaxToasts = (v: unknown, fallback: number): number => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(6, Math.max(1, Math.round(n))) : fallback;
+      };
+
+      return {
+        enabled:
+          typeof rawNotif?.enabled === 'boolean'
+            ? rawNotif.enabled
+            : DEFAULT_NOTIFICATION_PREFERENCES.enabled,
+        popupEnabled:
+          typeof rawNotif?.popupEnabled === 'boolean'
+            ? rawNotif.popupEnabled
+            : DEFAULT_NOTIFICATION_PREFERENCES.popupEnabled ?? true,
+        popupDurationSec: clampSec(
+          rawNotif?.popupDurationSec,
+          DEFAULT_NOTIFICATION_PREFERENCES.popupDurationSec ?? 3
+        ),
+        criticalDurationSec: clampSec(
+          rawNotif?.criticalDurationSec,
+          DEFAULT_NOTIFICATION_PREFERENCES.criticalDurationSec ?? 3
+        ),
+        maxVisibleToasts: clampMaxToasts(
+          rawNotif?.maxVisibleToasts,
+          DEFAULT_NOTIFICATION_PREFERENCES.maxVisibleToasts ?? 3
+        ),
+        browserPush:
+          typeof rawNotif?.browserPush === 'boolean'
+            ? rawNotif.browserPush
+            : DEFAULT_NOTIFICATION_PREFERENCES.browserPush,
+        soundChime:
+          typeof rawNotif?.soundChime === 'boolean'
+            ? rawNotif.soundChime
+            : DEFAULT_NOTIFICATION_PREFERENCES.soundChime,
+        soundTone:
+          rawNotif?.soundTone && validTones.includes(rawNotif.soundTone)
+            ? rawNotif.soundTone
+            : DEFAULT_NOTIFICATION_PREFERENCES.soundTone ?? 'chime',
+        soundVolume: clampVol(
+          rawNotif?.soundVolume,
+          DEFAULT_NOTIFICATION_PREFERENCES.soundVolume ?? 60
+        ),
+        categories: {
+          ...DEFAULT_NOTIFICATION_PREFERENCES.categories,
+          ...(rawNotif?.categories || {}),
+        },
+        scout: {
+          enabled:
+            typeof rawScout?.enabled === 'boolean'
+              ? rawScout.enabled
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.enabled,
+          newSetups:
+            typeof rawScout?.newSetups === 'boolean'
+              ? rawScout.newSetups
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.newSetups,
+          batchAutoLog:
+            typeof rawScout?.batchAutoLog === 'boolean'
+              ? rawScout.batchAutoLog
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.batchAutoLog,
+          outcomes:
+            typeof rawScout?.outcomes === 'boolean'
+              ? rawScout.outcomes
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.outcomes,
+          popupEnabled:
+            typeof rawScout?.popupEnabled === 'boolean'
+              ? rawScout.popupEnabled
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.popupEnabled,
+          popupDurationSec:
+            rawScout?.popupDurationSec === null || rawScout?.popupDurationSec === undefined
+              ? null
+              : clampSec(rawScout.popupDurationSec, 3),
+          soundEnabled:
+            typeof rawScout?.soundEnabled === 'boolean'
+              ? rawScout.soundEnabled
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.soundEnabled,
+          soundTone:
+            rawScout?.soundTone && validTones.includes(rawScout.soundTone)
+              ? rawScout.soundTone
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.soundTone,
+          soundVolume: clampVol(
+            rawScout?.soundVolume,
+            DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.soundVolume
+          ),
+          browserPush:
+            typeof rawScout?.browserPush === 'boolean'
+              ? rawScout.browserPush
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.browserPush,
+          minGrade:
+            rawScout?.minGrade && validGrades.includes(rawScout.minGrade)
+              ? rawScout.minGrade
+              : DEFAULT_SCOUT_NOTIFICATION_PREFERENCES.minGrade,
+        },
+      };
+    })(),
     newsFeeds: Array.isArray(src.newsFeeds)
       ? src.newsFeeds
       : DEFAULT_USER_SETTINGS.newsFeeds,
@@ -170,6 +262,10 @@ export function mergeUserSettingsPreservingFields(
           categories: {
             ...(base.notificationPreferences?.categories || DEFAULT_NOTIFICATION_PREFERENCES.categories),
             ...(incoming.notificationPreferences.categories || {}),
+          },
+          scout: {
+            ...(base.notificationPreferences?.scout || DEFAULT_SCOUT_NOTIFICATION_PREFERENCES),
+            ...(incoming.notificationPreferences.scout || {}),
           },
         }
       : base.notificationPreferences,

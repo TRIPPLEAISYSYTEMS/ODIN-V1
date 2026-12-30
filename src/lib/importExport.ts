@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Trade, TradingAccount, CustomStrategy } from '../types/trade';
+import { formatMicrosIso, formatMicrosTimeUTC } from './time/microseconds';
 
 export const TradeZodSchema = z.object({
   id: z.string(),
@@ -299,6 +300,9 @@ export function exportToCSV(trades: Trade[]): void {
   const headers = [
     'ID',
     'AccountId',
+    'Timestamp_UTC_Micros',
+    'UpdatedAt_Micros',
+    'ClosedAt_Micros',
     'Date',
     'Time_UTC',
     'Pair',
@@ -318,27 +322,35 @@ export function exportToCSV(trades: Trade[]): void {
     'Lessons_Learned',
   ];
 
-  const rows = trades.map((t) => [
-    escapeCsvField(t.id),
-    escapeCsvField(t.accountId || 'acc-demo-primary'),
-    escapeCsvField(t.date),
-    escapeCsvField(t.timeUTC),
-    escapeCsvField(t.pair),
-    escapeCsvField(t.direction),
-    escapeCsvField(t.status),
-    t.entryPrice,
-    t.stopLossPrice,
-    t.takeProfitPrice,
-    t.exitPrice ?? '',
-    t.riskPercentage,
-    t.projectedRR,
-    t.realizedR ?? '',
-    t.pnlUSD ?? '',
-    `${t.ruleComplianceScore}/10`,
-    escapeCsvField(t.mindset),
-    escapeCsvField(t.notes || ''),
-    escapeCsvField(t.lessonsLearned || ''),
-  ]);
+  const rows = trades.map((t) => {
+    const createdMicros = formatMicrosIso(t.createdAtMicros || t.createdAt);
+    const updatedMicros = formatMicrosIso(t.updatedAtMicros || t.updatedAt);
+    const closedMicros = t.closedAtMicros ? formatMicrosIso(t.closedAtMicros) : '';
+    return [
+      escapeCsvField(t.id),
+      escapeCsvField(t.accountId || 'acc-demo-primary'),
+      escapeCsvField(createdMicros),
+      escapeCsvField(updatedMicros),
+      escapeCsvField(closedMicros),
+      escapeCsvField(t.date),
+      escapeCsvField(formatMicrosTimeUTC(createdMicros)),
+      escapeCsvField(t.pair),
+      escapeCsvField(t.direction),
+      escapeCsvField(t.status),
+      t.entryPrice,
+      t.stopLossPrice,
+      t.takeProfitPrice,
+      t.exitPrice ?? '',
+      t.riskPercentage,
+      t.projectedRR,
+      t.realizedR ?? '',
+      t.pnlUSD ?? '',
+      `${t.ruleComplianceScore}/10`,
+      escapeCsvField(t.mindset),
+      escapeCsvField(t.notes || ''),
+      escapeCsvField(t.lessonsLearned || ''),
+    ];
+  });
 
   const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

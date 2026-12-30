@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { formatMicrosIso, formatMicrosTimeUTC } from '../../lib/time/microseconds';
 import {
   CheckCircle2,
   Download,
@@ -127,8 +128,11 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   const handleExportLabCsv = () => {
     if (labTrades.length === 0) return;
     const headers = [
+      'TimestampUTC_Micros',
       'Date',
       'TimeUTC',
+      'UpdatedAt_Micros',
+      'ClosedAt_Micros',
       'Pair',
       'Direction',
       'Strategy',
@@ -146,10 +150,16 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
     const lines = [headers.join(',')];
     for (const t of filteredLabTrades) {
       const strat = t.strategyId ? strategyNameById.get(t.strategyId) || t.strategyId : 'General / Unassigned';
+      const createdMicros = formatMicrosIso(t.createdAtMicros || t.createdAt);
+      const updatedMicros = formatMicrosIso(t.updatedAtMicros || t.updatedAt);
+      const closedMicros = t.closedAtMicros ? formatMicrosIso(t.closedAtMicros) : '';
       lines.push(
         [
+          createdMicros,
           t.date,
-          t.timeUTC,
+          formatMicrosTimeUTC(createdMicros),
+          updatedMicros,
+          closedMicros,
           t.pair,
           t.direction,
           strat,

@@ -1,4 +1,5 @@
 import { BacktestTrade } from './engine';
+import { formatMicrosIso } from '../time/microseconds';
 
 function escapeCsvCell(value: string | number | boolean | undefined | null): string {
   if (value === undefined || value === null) return '';
@@ -42,8 +43,8 @@ export function exportBacktestTradesToCsv(trades: BacktestTrade[]): string {
       t.positionId || t.id,
       t.symbol,
       t.direction,
-      new Date(t.entryTime).toISOString(),
-      new Date(t.exitTime).toISOString(),
+      formatMicrosIso(t.entryTime),
+      formatMicrosIso(t.exitTime),
       t.entryPrice,
       t.exitPrice,
       t.initialStopPrice ?? t.stopLossPrice,
