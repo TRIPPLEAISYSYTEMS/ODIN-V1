@@ -189,6 +189,12 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const [oandaEnv, setOandaEnv] = useState<'practice' | 'live'>(
     settings.marketDataConfig?.oandaEnv || 'practice'
   );
+  const [scoutKeyRouting, setScoutKeyRouting] = useState<'DEDICATED' | 'FAILOVER'>(
+    settings.marketDataConfig?.scoutKeyRouting === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED'
+  );
+  const [scoutScanKeySlot, setScoutScanKeySlot] = useState<'PRIMARY' | 'BACKUP'>(
+    settings.marketDataConfig?.scoutScanKeySlot === 'BACKUP' ? 'BACKUP' : 'PRIMARY'
+  );
   const [showMarketKey, setShowMarketKey] = useState(false);
   const [showMarketBackupKey, setShowMarketBackupKey] = useState(false);
   const [marketFeedback, setMarketFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -253,10 +259,18 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     setMarketProvider(settings.marketDataConfig?.provider || 'NONE');
     setOandaAccountId(settings.marketDataConfig?.oandaAccountId || '');
     setOandaEnv(settings.marketDataConfig?.oandaEnv || 'practice');
+    setScoutKeyRouting(
+      settings.marketDataConfig?.scoutKeyRouting === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED'
+    );
+    setScoutScanKeySlot(
+      settings.marketDataConfig?.scoutScanKeySlot === 'BACKUP' ? 'BACKUP' : 'PRIMARY'
+    );
   }, [
     settings.marketDataConfig?.provider,
     settings.marketDataConfig?.oandaAccountId,
     settings.marketDataConfig?.oandaEnv,
+    settings.marketDataConfig?.scoutKeyRouting,
+    settings.marketDataConfig?.scoutScanKeySlot,
   ]);
 
   useEffect(() => {
@@ -297,6 +311,10 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       marketProvider !== (settings.marketDataConfig?.provider || 'NONE') ||
       oandaAccountId !== (settings.marketDataConfig?.oandaAccountId || '') ||
       oandaEnv !== (settings.marketDataConfig?.oandaEnv || 'practice') ||
+      scoutKeyRouting !==
+        (settings.marketDataConfig?.scoutKeyRouting === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED') ||
+      scoutScanKeySlot !==
+        (settings.marketDataConfig?.scoutScanKeySlot === 'BACKUP' ? 'BACKUP' : 'PRIMARY') ||
       calProviderName !== (settings.calendarConfig?.providerName || '') ||
       calFeedUrl !== (settings.calendarConfig?.feedUrl || '') ||
       webhookUrl !== (settings.webhookConfig?.defaultWebhookUrl || '') ||
@@ -414,6 +432,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
         backupApiKey: marketBackupKeyDraft.trim() || getSavedMarketBackupKeyForProvider(marketProvider),
         oandaAccountId: oandaAccountId.trim(),
         oandaEnv,
+        scoutKeyRouting,
+        scoutScanKeySlot,
       },
       calendarConfig: {
         providerName: calProviderName.trim(),
@@ -452,6 +472,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
     marketBackupKeyDraft,
     oandaAccountId,
     oandaEnv,
+    scoutKeyRouting,
+    scoutScanKeySlot,
     calProviderName,
     calFeedUrl,
     calKeyDraft,
@@ -484,6 +506,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
       backupApiKey: marketBackupKeyDraft.trim() || getSavedMarketBackupKeyForProvider(marketProvider),
       oandaAccountId: oandaAccountId.trim(),
       oandaEnv,
+      scoutKeyRouting,
+      scoutScanKeySlot,
     },
     calendarConfig: {
       providerName: calProviderName.trim(),
@@ -664,6 +688,16 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
   const handleSaveMarket = async () => {
     setMarketFeedback(null);
     setIsSavingMarket(true);
+    updateSettings({
+      marketDataConfig: {
+        ...(settings.marketDataConfig || { provider: marketProvider, apiKey: '' }),
+        provider: marketProvider,
+        oandaAccountId: oandaAccountId.trim(),
+        oandaEnv,
+        scoutKeyRouting,
+        scoutScanKeySlot,
+      },
+    });
     const res = await saveIntegrationSecret('marketdata', {
       provider: marketProvider,
       apiKey: marketKeyDraft.trim() || undefined,
@@ -1451,7 +1485,11 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="settings-market-apikey" className="text-xs font-medium text-slate-300">
-                  {marketProvider} API Key
+                  {marketProvider === 'TWELVEDATA' && scoutKeyRouting === 'DEDICATED'
+                    ? scoutScanKeySlot === 'PRIMARY'
+                      ? 'TWELVEDATA API Key 1 — Scout Scan (New Setups / 1m)'
+                      : 'TWELVEDATA API Key 1 — Scout Lab (Trade Performance / 1m)'
+                    : `${marketProvider} API Key`}
                 </label>
                 <div className="flex items-center gap-2">
                   <button
@@ -1515,7 +1553,11 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <label htmlFor="settings-market-backup-apikey" className="text-xs font-medium text-slate-300">
-                  {marketProvider} Backup API Key (Auto-Failover)
+                  {marketProvider === 'TWELVEDATA' && scoutKeyRouting === 'DEDICATED'
+                    ? scoutScanKeySlot === 'BACKUP'
+                      ? 'TWELVEDATA Backup Key 2 — Scout Scan (New Setups / 1m)'
+                      : 'TWELVEDATA Backup Key 2 — Scout Lab (Trade Performance / 1m)'
+                    : `${marketProvider} Backup API Key (Auto-Failover)`}
                 </label>
                 {marketBackupConfigured && (
                   <span className="text-[11px] font-mono text-emerald-300">
@@ -1584,8 +1626,52 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({
               </button>
             </div>
             <p className="text-[11px] text-slate-400">
-              Automatically switches when {marketProvider} hits credit or rate limits and logs a notice in Notification Center.
+              {marketProvider === 'TWELVEDATA' && scoutKeyRouting === 'DEDICATED'
+                ? 'Both keys run simultaneously on separate 1-minute quotas — Scout Scan never borrows Scout Lab credits (and vice versa).'
+                : `Automatically switches when ${marketProvider} hits credit or rate limits and logs a notice in Notification Center.`}
             </p>
+            {marketProvider === 'TWELVEDATA' && (
+              <div
+                data-testid="twelvedata-dual-key-routing"
+                className="mt-2 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-amber-200">
+                    Dual-Key Routing Mode
+                  </div>
+                  <div className="text-[11px] text-slate-300 font-mono">
+                    {scoutKeyRouting === 'DEDICATED'
+                      ? `Scan: ${scoutScanKeySlot === 'PRIMARY' ? 'Key 1' : 'Key 2'} (every 1m) · Lab Perf: ${scoutScanKeySlot === 'PRIMARY' ? 'Key 2' : 'Key 1'} (every 1m)`
+                      : 'Classic Primary → Backup auto-failover'}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="TwelveData dual-key routing mode"
+                    value={scoutKeyRouting}
+                    onChange={(e) => {
+                      const nextMode = e.target.value === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED';
+                      setScoutKeyRouting(nextMode);
+                    }}
+                    className="bg-black/60 border border-white/15 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-100 cursor-pointer"
+                  >
+                    <option value="DEDICATED" className="bg-slate-900">Dedicated Split (1m Parallel)</option>
+                    <option value="FAILOVER" className="bg-slate-900">Auto-Failover Backup</option>
+                  </select>
+                  {scoutKeyRouting === 'DEDICATED' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScoutScanKeySlot((prev) => (prev === 'PRIMARY' ? 'BACKUP' : 'PRIMARY'))
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] font-medium text-amber-200 cursor-pointer whitespace-nowrap"
+                    >
+                      Swap Key Roles
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

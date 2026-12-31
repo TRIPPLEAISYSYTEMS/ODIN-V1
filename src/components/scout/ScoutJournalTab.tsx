@@ -27,6 +27,11 @@ export interface ScoutJournalTabProps {
   autoLogAllEnabled: boolean;
   onToggleAutoLogAll: () => void;
   trackerFeedStatus?: string;
+  labFeedStatus?: string;
+  labKeySlot?: 'PRIMARY' | 'BACKUP' | null;
+  lastLabPollAt?: number | null;
+  isLabPolling?: boolean;
+  onSyncLabNow?: () => void;
   mt5Enabled?: boolean;
   mt5Status?: import('../../types/mt5').Mt5StatusResponse | null;
   defaultPairs?: string[];
@@ -51,6 +56,11 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   autoLogAllEnabled,
   onToggleAutoLogAll,
   trackerFeedStatus,
+  labFeedStatus,
+  labKeySlot,
+  lastLabPollAt,
+  isLabPolling,
+  onSyncLabNow,
   mt5Enabled,
   mt5Status,
   defaultPairs,
@@ -198,6 +208,11 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
         autoLogAllEnabled={autoLogAllEnabled}
         onToggleAutoLogAll={onToggleAutoLogAll}
         trackerFeedStatus={trackerFeedStatus}
+        labFeedStatus={labFeedStatus}
+        labKeySlot={labKeySlot}
+        lastLabPollAt={lastLabPollAt}
+        isLabPolling={isLabPolling}
+        onSyncLabNow={onSyncLabNow}
       />
 
       <ScoutMt5Panel

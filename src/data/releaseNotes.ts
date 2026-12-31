@@ -23,6 +23,27 @@ export const LAST_SEEN_UPDATE_VERSION_KEY = 'odin_last_seen_update_version_v1';
  */
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '1.3.2',
+    date: '2026-12-31',
+    title: 'Dedicated Dual-Key TwelveData Routing (1m Parallel Scan & Lab)',
+    summary:
+      'Your two TwelveData API keys now work in dedicated parallel lanes: Key 1 scans for new Scout setups every minute while Key 2 tracks live Scout Lab trade performance every minute at the exact same time—without eating into each other\'s quota.',
+    items: [
+      {
+        category: 'Feature',
+        text: 'Dedicated Split Mode (on by default): Key 1 is pinned strictly to Scout Setup Scanning (every 1m) and Key 2 is pinned strictly to Scout Lab Performance quote tracking (every 1m) with zero cross-key spillover when both keys are configured.',
+      },
+      {
+        category: 'Feature',
+        text: 'Added a Swap Key Roles button and a Dual-Key Routing Mode toggle (Dedicated Split vs. Auto-Failover Backup) inside Settings → Integrations for TwelveData.',
+      },
+      {
+        category: 'Visual',
+        text: 'Added live key-slot badges and timestamps across Scout Radar (Scan & Lab Perf status chip + Start 1m Parallel shortcut), Scout Lab header (with manual Sync Lab Perf button), and the active Scout Lab trades tracker.',
+      },
+    ],
+  },
+  {
     version: '1.3.1',
     date: '2026-12-31',
     title: 'Interactive Glass Themes, Update Notes & Inline Strategy Editor',

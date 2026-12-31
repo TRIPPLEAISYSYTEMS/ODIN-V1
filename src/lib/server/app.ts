@@ -65,6 +65,15 @@ import {
   isRateLimitOrQuotaError,
 } from '../keyFailover.js';
 import {
+  MARKET_KEY_ROLE_HEADER,
+  MARKET_KEY_SLOT_HEADER,
+  MARKET_KEY_STRICT_HEADER,
+  MARKET_KEY_SLOT_RESPONSE_HEADER,
+  normalizeMarketKeyRole,
+  normalizeMarketKeySlot,
+  pickTwelveDataKeyForDirective,
+} from '../marketData/keyRouting.js';
+import {
   SecretsVault,
   SecretStore,
   SecretKind,
@@ -609,6 +618,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     primary: MarketDataProvider | null;
     backup: MarketDataProvider | null;
     providerName: string;
+    keySlot?: 'PRIMARY' | 'BACKUP';
   }> {
     if (options.marketProvider !== undefined) {
       return {
@@ -645,6 +655,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
       return null;
     };
 
+    const reqKeyRole = normalizeMarketKeyRole(req.headers[MARKET_KEY_ROLE_HEADER]);
+    const reqKeySlot = normalizeMarketKeySlot(req.headers[MARKET_KEY_SLOT_HEADER]);
+    const reqKeyStrict =
+      String(req.headers[MARKET_KEY_STRICT_HEADER] || '').trim().toLowerCase() === 'true' &&
+      reqKeyRole !== 'auto';
+    const buildDirective = (rawProvider: string) => {
+      if (rawProvider !== 'TWELVEDATA' || !reqKeyStrict) {
+        return { role: reqKeyRole, slot: 'AUTO' as const, strict: false };
+      }
+      const fallbackSlot = reqKeyRole === 'scout_lab' ? 'BACKUP' : 'PRIMARY';
+      return {
+        role: reqKeyRole,
+        slot: reqKeySlot === 'PRIMARY' || reqKeySlot === 'BACKUP' ? reqKeySlot : fallbackSlot,
+        strict: true,
+      };
+    };
+
     if (isCloudMode && vault) {
       const userId = (req as any).user?.id as string | undefined;
       if (!userId) return { primary: null, backup: null, providerName: '' };
@@ -661,15 +688,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
       const accountId = String(secret.payload.accountId || '').trim();
       const oandaEnv: 'practice' | 'live' =
         secret.payload.oandaEnvironment === 'live' ? 'live' : 'practice';
+      const picked = pickTwelveDataKeyForDirective(
+        cleanApiKey,
+        cleanBackupKey,
+        buildDirective(rawProvider || 'TWELVEDATA')
+      );
       return {
-        primary:
-          instantiateProvider(rawProvider, cleanApiKey, accountId, oandaEnv, true) ||
-          instantiateProvider(rawProvider, cleanBackupKey, accountId, oandaEnv, true),
+        primary: instantiateProvider(rawProvider, picked.primary, accountId, oandaEnv, true),
         backup:
-          cleanApiKey && cleanBackupKey
-            ? instantiateProvider(rawProvider, cleanBackupKey, accountId, oandaEnv, true)
+          picked.allowFailover && picked.fallback
+            ? instantiateProvider(rawProvider, picked.fallback, accountId, oandaEnv, true)
             : null,
         providerName: rawProvider || 'TWELVEDATA',
+        keySlot: picked.slotUsed === 'PRIMARY' || picked.slotUsed === 'BACKUP' ? picked.slotUsed : undefined,
       };
     }
 
@@ -686,16 +717,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
       (req.headers['x-oanda-env'] || '').toString().trim().toLowerCase() === 'live'
         ? 'live'
         : 'practice';
+    const picked = pickTwelveDataKeyForDirective(
+      headerKey,
+      headerBackupKey,
+      buildDirective(headerProvider || 'TWELVEDATA')
+    );
 
     return {
-      primary:
-        instantiateProvider(headerProvider, headerKey, accountId, oandaEnv, isCloudMode) ||
-        instantiateProvider(headerProvider, headerBackupKey, accountId, oandaEnv, isCloudMode),
+      primary: instantiateProvider(headerProvider, picked.primary, accountId, oandaEnv, isCloudMode),
       backup:
-        headerKey && headerBackupKey
-          ? instantiateProvider(headerProvider, headerBackupKey, accountId, oandaEnv, isCloudMode)
+        picked.allowFailover && picked.fallback
+          ? instantiateProvider(headerProvider, picked.fallback, accountId, oandaEnv, isCloudMode)
           : null,
       providerName: headerProvider || 'TWELVEDATA',
+      keySlot: picked.slotUsed === 'PRIMARY' || picked.slotUsed === 'BACKUP' ? picked.slotUsed : undefined,
     };
   }
 
@@ -707,16 +742,20 @@ export function createApp(options: CreateAppOptions = {}): Express {
     req: Request,
     res: Response,
     fn: (provider: MarketDataProvider) => Promise<T>
-  ): Promise<{ value: T; usedBackupKey: boolean } | null> {
-    const { primary, backup, providerName } = await resolveRequestMarketProviders(req);
+  ): Promise<{ value: T; usedBackupKey: boolean; keySlot?: 'PRIMARY' | 'BACKUP' } | null> {
+    const { primary, backup, providerName, keySlot } = await resolveRequestMarketProviders(req);
     if (!primary) return null;
+    if (keySlot) {
+      res.setHeader(MARKET_KEY_SLOT_RESPONSE_HEADER, keySlot);
+    }
     try {
       const value = await fn(primary);
-      return { value, usedBackupKey: false };
+      return { value, usedBackupKey: false, ...(keySlot ? { keySlot } : {}) };
     } catch (err: any) {
       const errMsg = sanitizeSnippet(err?.message, 'Market provider error', 180);
       const errStatus = inferUpstreamStatusFromError(err, 502);
       if (backup && isRateLimitOrQuotaError(errStatus, errMsg)) {
+        res.setHeader(MARKET_KEY_SLOT_RESPONSE_HEADER, 'BACKUP');
         res.setHeader(
           KEY_FAILOVER_HEADER,
           encodeKeyFailoverHeader({
@@ -726,7 +765,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           })
         );
         const value = await fn(backup);
-        return { value, usedBackupKey: true };
+        return { value, usedBackupKey: true, keySlot: 'BACKUP' };
       }
       throw err;
     }
@@ -3364,6 +3403,7 @@ Respond strictly as JSON matching the schema.`;
         lastTimestamp: result.candles[result.candles.length - 1]?.timestamp || 0,
         candles: result.candles,
         ...(outcome.usedBackupKey ? { usedBackupKey: true } : {}),
+        ...(outcome.keySlot ? { keySlot: outcome.keySlot } : {}),
       });
     } catch (err: any) {
       const status = inferUpstreamStatusFromError(err, 502);
@@ -3415,12 +3455,16 @@ Respond strictly as JSON matching the schema.`;
     if (!providers.primary) {
       return res.status(503).json({ error: 'No market data provider configured. Configure Market Data API Key in Settings.' });
     }
+    if (providers.keySlot) {
+      res.setHeader(MARKET_KEY_SLOT_RESPONSE_HEADER, providers.keySlot);
+    }
     try {
       const symbols = queryParse.data.symbols
         ? queryParse.data.symbols.split(',').map((s) => s.trim()).filter(Boolean)
         : ['EUR/USD', 'GBP/USD', 'USD/JPY', 'XAU/USD', 'XAG/USD'];
       let activeProvider: MarketDataProvider = providers.primary;
       let usingBackup = false;
+      let activeKeySlot: 'PRIMARY' | 'BACKUP' | undefined = providers.keySlot;
       let notifiedFailover = false;
 
       const settled = await runWithConcurrency(symbols, 4, async (sym) => {
@@ -3432,9 +3476,11 @@ Respond strictly as JSON matching the schema.`;
           const errStatus = inferUpstreamStatusFromError(err, 502);
           if (!usingBackup && providers.backup && isRateLimitOrQuotaError(errStatus, errMsg)) {
             usingBackup = true;
+            activeKeySlot = 'BACKUP';
             activeProvider = providers.backup;
             if (!notifiedFailover) {
               notifiedFailover = true;
+              res.setHeader(MARKET_KEY_SLOT_RESPONSE_HEADER, 'BACKUP');
               res.setHeader(
                 KEY_FAILOVER_HEADER,
                 encodeKeyFailoverHeader({
@@ -3481,6 +3527,7 @@ Respond strictly as JSON matching the schema.`;
         quotes,
         ...(Object.keys(errors).length > 0 ? { errors } : {}),
         ...(usingBackup ? { usedBackupKey: true } : {}),
+        ...(activeKeySlot ? { keySlot: activeKeySlot } : {}),
       });
     } catch (err: any) {
       const status = inferUpstreamStatusFromError(err, 503);

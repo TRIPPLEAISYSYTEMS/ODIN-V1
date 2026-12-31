@@ -55,6 +55,23 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2026-12-31 — Dedicated TwelveData Dual-Key Routing (1m Parallel Scout Scan & Lab Performance)
+- **Pure Routing Helper & Defaults (`src/lib/marketData/keyRouting.ts`, `src/types/trade.ts`, `src/lib/settingsMigration.ts`, `src/lib/tradeMappers.ts`)**:
+  - Added `SCOUT_DUAL_KEY_INTERVAL_MS = 60_000`, non-secret routing headers (`x-market-key-role`, `x-market-key-slot`, `x-market-key-strict`, response `x-odin-market-key-slot`), and strict slot helpers (`normalizeMarketKeyRole`, `normalizeMarketKeySlot`, `getScoutKeyRoutingMode`, `getScoutScanKeySlot`, `getScoutLabKeySlot`, `isTwelveDataDedicatedDualKeyActive`, `resolveTwelveDataKeySlotForRole`, `pickTwelveDataKeyForDirective`, `formatMarketKeySlotLabel`).
+  - Added `scoutKeyRouting: 'DEDICATED' | 'FAILOVER'` (default `'DEDICATED'`) and `scoutScanKeySlot: 'PRIMARY' | 'BACKUP'` (default `'PRIMARY'`) on `MarketDataConfig` and round-tripped them cleanly in Supabase `preferences_meta` JSONB (zero DB schema migrations).
+  - Single-key users gracefully fall back to the only available key; when both keys exist in `DEDICATED` mode, `allowFailover` is `false` so Scout Scan and Scout Lab never steal each other's per-minute quota. Classic `role: 'auto'` and `FAILOVER` mode remain 100% backward-compatible.
+- **Client, Scout Loader & Server Enforcement (`src/lib/aiClient.ts`, `src/lib/marketData/clientMarketRouter.ts`, `src/lib/scout/scoutMarketLoader.ts`, `src/lib/server/app.ts`)**:
+  - Emitted non-secret routing directive headers even in cloud vault mode; updated `requestMarketQuotes`/`requestMarketCandles` direct TwelveData CORS fallback and server `resolveRequestMarketProviders` (both cloud vault and header modes) to honor strict slot pinning and echo `x-odin-market-key-slot` + `keySlot` in JSON responses.
+  - Tagged both `requestMarketCandles` calls in `scoutMarketLoader.ts` with `{ keyRole: 'scout_scan' }`.
+- **Parallel 1-Minute Context Polling (`src/context/TradingContext.tsx`)**:
+  - Split Scout Lab quote polling (`syncScoutLabTradesNow` with `{ keyRole: 'scout_lab' }`) onto its own dedicated 60s interval (`SCOUT_DUAL_KEY_INTERVAL_MS`), keeping regular account tracking isolated on its own timer when dedicated dual-key routing is active. Manual `syncActiveTradesNow()` runs both in parallel via `Promise.allSettled`.
+  - Shared `applyQuotesToOpenTrades()` cleanly routes Scout Lab milestone notifications to `category: 'SCOUT'`, `actionTab: 'scout'`, `actionLabel: 'Open Scout Lab'`.
+- **UI & Release Note (`src/components/settings/IntegrationsSection.tsx`, `src/components/scout/ScoutResearchLabPanel.tsx`, `src/components/scout/ScoutJournalTab.tsx`, `src/components/ScoutAgentView.tsx`, `src/components/ActiveTradesTracker.tsx`, `src/data/releaseNotes.ts`)**:
+  - Relabeled TwelveData Key 1/Key 2 dynamically with their assigned role, added `Dual-Key Routing Mode` selector (`Dedicated Split (1m Parallel)` / `Auto-Failover Backup`) and `Swap Key Roles` button in Settings → Integrations.
+  - Added live `Scan: Key 1 (1m) · Lab Perf: Key 2 (1m)` status chip + `Start 1m Parallel` button in Scout Radar, `scout-lab-key-badge` + `Sync Lab Perf` button in Scout Lab panel, and wired `ActiveTradesTracker scope="SCOUT_LAB"` to the dedicated Lab feed state.
+  - Added `1.3.2` user-facing update note in `src/data/releaseNotes.ts` (preserving `1.3.1` intact).
+- **Tests (`src/lib/__tests__/dualKeyScoutRouting.test.tsx`)**: Verified pure routing helpers, swapped roles, strict client CORS fallback isolation, cloud-vault header emission, Express server `/api/market/candles` & `/api/market/quotes` strict routing + `keySlot` response headers/fields, settings round-trip, and `ScoutResearchLabPanel` badge + manual sync controls.
+
 ### 2026-12-31 — Recurring Update Notes, God Mode / Light / Dark iOS 18 Glass Themes, Three.js Reactive Particles & Inline Strategy Editor
 - **Recurring Update Notes (`src/data/releaseNotes.ts`, `src/components/WhatsNewModal.tsx`, `src/components/settings/UpdatesSection.tsx`, `src/App.tsx`, `src/components/SettingsPanel.tsx`)**:
   - Added versioned `RELEASE_NOTES` registry and `localStorage`/settings persistence (`lastSeenUpdateVersion`) powering a once-per-version **What's New** popup modal after login plus a permanent **Settings → Updates** tab and clickable footer version shortcut.

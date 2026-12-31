@@ -59,6 +59,10 @@ export function hydrateSettingsWithDefaults(
     marketDataConfig: {
       ...DEFAULT_USER_SETTINGS.marketDataConfig!,
       ...(src.marketDataConfig || {}),
+      scoutKeyRouting:
+        src.marketDataConfig?.scoutKeyRouting === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED',
+      scoutScanKeySlot:
+        src.marketDataConfig?.scoutScanKeySlot === 'BACKUP' ? 'BACKUP' : 'PRIMARY',
     },
     calendarConfig: {
       ...DEFAULT_USER_SETTINGS.calendarConfig!,

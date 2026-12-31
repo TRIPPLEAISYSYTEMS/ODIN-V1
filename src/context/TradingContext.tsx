@@ -145,6 +145,11 @@ import {
   resolveBackendApiUrl,
 } from '../lib/marketData/clientMarketRouter';
 import {
+  SCOUT_DUAL_KEY_INTERVAL_MS,
+  isTwelveDataDedicatedDualKeyActive,
+} from '../lib/marketData/keyRouting';
+import type { MarketKeySlot } from '../types/trade';
+import {
   subscribeKeyFailover,
 } from '../lib/keyFailover';
 import {
@@ -506,9 +511,15 @@ interface TradingContextType {
   lastTrackerPollAt: number | null;
   trackerFeedStatus: TrackerFeedStatus;
   trackerError: string | null;
+  isLabTrackingPolling: boolean;
+  lastLabPollAt: number | null;
+  labFeedStatus: TrackerFeedStatus;
+  labFeedError: string | null;
+  lastLabKeySlot: MarketKeySlot | null;
   recentAutoClosedNotices: ActiveTradeAutoCloseNotice[];
   dismissAutoClosedNotice: (id: string) => void;
   syncActiveTradesNow: () => Promise<void>;
+  syncScoutLabTradesNow: () => Promise<void>;
   recordManualPriceCheckpoint: (tradeId: string, price: number) => Trade | null;
   moveTradeStopToBreakeven: (tradeId: string) => Trade | null;
 
@@ -2526,6 +2537,14 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
           backupApiKey: nextBackupKey,
           oandaAccountId: payload.accountId || '',
           oandaEnv: payload.oandaEnvironment === 'live' ? 'live' : 'practice',
+          scoutKeyRouting:
+            settingsRef.current.marketDataConfig?.scoutKeyRouting === 'FAILOVER'
+              ? 'FAILOVER'
+              : 'DEDICATED',
+          scoutScanKeySlot:
+            settingsRef.current.marketDataConfig?.scoutScanKeySlot === 'BACKUP'
+              ? 'BACKUP'
+              : 'PRIMARY',
         },
       });
       const dbRes = await persistLocalAndUserCloudVault(nextMem, settingsRef.current);
@@ -4551,13 +4570,28 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [lastTrackerPollAt, setLastTrackerPollAt] = useState<number | null>(null);
   const [trackerFeedStatus, setTrackerFeedStatus] = useState<TrackerFeedStatus>('IDLE');
   const [trackerError, setTrackerError] = useState<string | null>(null);
+  const [isLabTrackingPolling, setIsLabTrackingPolling] = useState(false);
+  const [lastLabPollAt, setLastLabPollAt] = useState<number | null>(null);
+  const [labFeedStatus, setLabFeedStatus] = useState<TrackerFeedStatus>('IDLE');
+  const [labFeedError, setLabFeedError] = useState<string | null>(null);
+  const [lastLabKeySlot, setLastLabKeySlot] = useState<MarketKeySlot | null>(null);
   const [recentAutoClosedNotices, setRecentAutoClosedNotices] = useState<ActiveTradeAutoCloseNotice[]>([]);
   const isTrackingPollInFlightRef = useRef(false);
+  const isLabTrackingPollInFlightRef = useRef(false);
 
   const activeOpenTrades = useMemo(
     () => trades.filter((t) => t.status === 'OPEN' && !t.isBacktest),
     [trades]
   );
+  const activeRegularOpenTradesCount = useMemo(
+    () => activeOpenTrades.filter((t) => !isScoutTestTrade(t)).length,
+    [activeOpenTrades]
+  );
+  const activeLabOpenTradesCount = useMemo(
+    () => activeOpenTrades.filter((t) => isScoutTestTrade(t)).length,
+    [activeOpenTrades]
+  );
+  const isDedicatedScoutDualKey = isTwelveDataDedicatedDualKeyActive(settings);
 
   const dismissAutoClosedNotice = (id: string) => {
     setRecentAutoClosedNotices((prev) => prev.filter((n) => n.id !== id));
@@ -5151,10 +5185,168 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   };
 
-  const syncActiveTradesNow = async (): Promise<void> => {
+  const applyQuotesToOpenTrades = (
+    targetTrades: Trade[],
+    quotesArr: any[],
+    nowMs: number
+  ): void => {
+    const quoteBySymbol = new Map<string, any>();
+    for (const q of quotesArr) {
+      if (q && typeof q.symbol === 'string' && Number.isFinite(q.price)) {
+        quoteBySymbol.set(q.symbol.toUpperCase(), q);
+      }
+    }
+
+    const closedActions: Array<{
+      tradeId: string;
+      outcome: 'WIN' | 'LOSS' | 'BREAKEVEN';
+      exitPrice: number;
+      summaryNote: string;
+      exitReason: 'TP_HIT' | 'SL_HIT' | 'BE_HIT';
+      tracking: Trade['tracking'];
+    }> = [];
+    const openUpdates = new Map<string, { tracking: Trade['tracking']; shouldSyncCloud: boolean }>();
+
+    for (const trade of targetTrades) {
+      const quote = quoteBySymbol.get(trade.pair.toUpperCase());
+      if (!quote) continue;
+      const evalResult = evaluateTradeTick(trade, quote, nowMs);
+      if (evalResult.kind === 'CLOSED') {
+        closedActions.push({
+          tradeId: trade.id,
+          outcome: evalResult.outcome,
+          exitPrice: evalResult.exitPrice,
+          summaryNote: evalResult.summaryNote,
+          exitReason: evalResult.exitReason,
+          tracking: evalResult.tracking,
+        });
+      } else {
+        const prevTracking = trade.tracking;
+        const changed =
+          !prevTracking ||
+          evalResult.newMilestones.length > 0 ||
+          Math.abs((prevTracking.currentPrice ?? 0) - (evalResult.tracking.currentPrice ?? 0)) > 1e-8 ||
+          prevTracking.mfeR !== evalResult.tracking.mfeR ||
+          prevTracking.maeR !== evalResult.tracking.maeR;
+        if (changed) {
+          openUpdates.set(trade.id, {
+            tracking: evalResult.tracking,
+            shouldSyncCloud: !prevTracking || evalResult.newMilestones.length > 0,
+          });
+        }
+      }
+    }
+
+    if (openUpdates.size > 0) {
+      const nextTrades = tradesRef.current.map((t) => {
+        const upd = openUpdates.get(t.id);
+        if (!upd) return t;
+        const prevTypes = new Set((t.tracking?.milestones || []).map((m) => m.type));
+        const freshMilestones = (upd.tracking?.milestones || []).filter(
+          (m) => m.type !== 'OPENED' && !prevTypes.has(m.type)
+        );
+        for (const m of freshMilestones) {
+          pushNotification({
+            category: isScoutTestTrade(t) ? 'SCOUT' : 'TRADE',
+            severity: m.type === 'DRAWDOWN_ALERT' ? 'warning' : 'success',
+            title: `${t.pair} Trade Milestone`,
+            message: m.message,
+            dedupeKey: `ms:${t.id}:${m.type}`,
+            actionLabel: isScoutTestTrade(t) ? 'Open Scout Lab' : 'View Journal',
+            actionTab: isScoutTestTrade(t) ? 'scout' : 'journal',
+            actionTradeId: t.id,
+          });
+        }
+        const updatedTrade: Trade = {
+          ...t,
+          tracking: upd.tracking,
+          updatedAt: upd.shouldSyncCloud ? nowMs : t.updatedAt,
+        };
+        Promise.resolve(saveTradeToIDB(updatedTrade)).catch(() => {});
+        if (upd.shouldSyncCloud && userRef.current && isSupabaseConfigured && supabase) {
+          const record = tradeToDbRecord(updatedTrade, userRef.current.id);
+          supabase.from('trades').update(record).eq('id', t.id).eq('user_id', userRef.current.id).then(({ error }) => {
+            if (error) reportCloudSyncError('Supabase trade tracking sync error', error);
+          });
+        }
+        return updatedTrade;
+      });
+      commitTrades(nextTrades);
+    }
+
+    for (const action of closedActions) {
+      autoLogTradeOutcome(
+        action.tradeId,
+        action.outcome,
+        action.exitPrice,
+        action.summaryNote,
+        {
+          exitReason: action.exitReason,
+          tracking: action.tracking,
+        }
+      );
+    }
+  };
+
+  const syncScoutLabTradesNow = async (): Promise<void> => {
+    if (isLabTrackingPollInFlightRef.current) return;
+    const labTrades = tradesRef.current.filter(
+      (t) => t.status === 'OPEN' && !t.isBacktest && isScoutTestTrade(t)
+    );
+    if (labTrades.length === 0) {
+      setLabFeedStatus('IDLE');
+      setLabFeedError(null);
+      return;
+    }
+
+    isLabTrackingPollInFlightRef.current = true;
+    setIsLabTrackingPolling(true);
+    try {
+      const symbols = Array.from(new Set(labTrades.map((t) => t.pair)));
+      const quoteRes = await requestMarketQuotes(symbols, settingsRef.current, {
+        keyRole: 'scout_lab',
+      });
+      if (quoteRes.keySlot) {
+        setLastLabKeySlot(quoteRes.keySlot);
+      }
+
+      if (!quoteRes.ok) {
+        const errMsg = String(quoteRes.error || '');
+        if (
+          quoteRes.status === 501 ||
+          quoteRes.status === 400 ||
+          (quoteRes.status === 503 && /no .*provider configured/i.test(errMsg))
+        ) {
+          setLabFeedStatus('UNCONFIGURED');
+          setLabFeedError(null);
+          return;
+        }
+        setLabFeedStatus('ERROR');
+        setLabFeedError(errMsg || `Scout Lab feed error (${quoteRes.status})`);
+        return;
+      }
+
+      const nowMs = Date.now();
+      setLastLabPollAt(nowMs);
+      setLabFeedStatus('LIVE');
+      setLabFeedError(null);
+      applyQuotesToOpenTrades(labTrades, quoteRes.quotes, nowMs);
+    } catch (err: any) {
+      setLabFeedStatus('ERROR');
+      setLabFeedError(sanitizeClientErrorText(err?.message || 'Unable to poll Scout Lab quotes'));
+    } finally {
+      isLabTrackingPollInFlightRef.current = false;
+      setIsLabTrackingPolling(false);
+    }
+  };
+
+  const syncActiveTradesOnly = async (): Promise<void> => {
     if (isTrackingPollInFlightRef.current) return;
-    const openTrades = tradesRef.current.filter((t) => t.status === 'OPEN' && !t.isBacktest);
-    if (openTrades.length === 0) {
+    const useSplit = isTwelveDataDedicatedDualKeyActive(settingsRef.current);
+    const targetTrades = tradesRef.current.filter((t) =>
+      t.status === 'OPEN' && !t.isBacktest && (useSplit ? !isScoutTestTrade(t) : true)
+    );
+    if (targetTrades.length === 0) {
       setTrackerFeedStatus('IDLE');
       setTrackerError(null);
       return;
@@ -5163,7 +5355,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     isTrackingPollInFlightRef.current = true;
     setIsTrackingPolling(true);
     try {
-      const symbols = Array.from(new Set(openTrades.map((t) => t.pair)));
+      const symbols = Array.from(new Set(targetTrades.map((t) => t.pair)));
       const quoteRes = await requestMarketQuotes(symbols, settingsRef.current);
 
       if (!quoteRes.ok) {
@@ -5182,111 +5374,11 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         return;
       }
 
-      const quotesArr = quoteRes.quotes;
-      const quoteBySymbol = new Map<string, any>();
-      for (const q of quotesArr) {
-        if (q && typeof q.symbol === 'string' && Number.isFinite(q.price)) {
-          quoteBySymbol.set(q.symbol.toUpperCase(), q);
-        }
-      }
-
       const nowMs = Date.now();
       setLastTrackerPollAt(nowMs);
       setTrackerFeedStatus('LIVE');
       setTrackerError(null);
-
-      // Evaluate open trades against live quotes
-      const closedActions: Array<{
-        tradeId: string;
-        outcome: 'WIN' | 'LOSS' | 'BREAKEVEN';
-        exitPrice: number;
-        summaryNote: string;
-        exitReason: 'TP_HIT' | 'SL_HIT' | 'BE_HIT';
-        tracking: Trade['tracking'];
-      }> = [];
-      const openUpdates = new Map<string, { tracking: Trade['tracking']; shouldSyncCloud: boolean }>();
-
-      for (const trade of openTrades) {
-        const quote = quoteBySymbol.get(trade.pair.toUpperCase());
-        if (!quote) continue;
-        const evalResult = evaluateTradeTick(trade, quote, nowMs);
-        if (evalResult.kind === 'CLOSED') {
-          closedActions.push({
-            tradeId: trade.id,
-            outcome: evalResult.outcome,
-            exitPrice: evalResult.exitPrice,
-            summaryNote: evalResult.summaryNote,
-            exitReason: evalResult.exitReason,
-            tracking: evalResult.tracking,
-          });
-        } else {
-          const prevTracking = trade.tracking;
-          const changed =
-            !prevTracking ||
-            evalResult.newMilestones.length > 0 ||
-            Math.abs((prevTracking.currentPrice ?? 0) - (evalResult.tracking.currentPrice ?? 0)) > 1e-8 ||
-            prevTracking.mfeR !== evalResult.tracking.mfeR ||
-            prevTracking.maeR !== evalResult.tracking.maeR;
-          if (changed) {
-            openUpdates.set(trade.id, {
-              tracking: evalResult.tracking,
-              shouldSyncCloud: !prevTracking || evalResult.newMilestones.length > 0,
-            });
-          }
-        }
-      }
-
-      // Apply STILL_OPEN tracking updates cleanly in one commit
-      if (openUpdates.size > 0) {
-        const nextTrades = tradesRef.current.map((t) => {
-          const upd = openUpdates.get(t.id);
-          if (!upd) return t;
-          const prevTypes = new Set((t.tracking?.milestones || []).map((m) => m.type));
-          const freshMilestones = (upd.tracking?.milestones || []).filter(
-            (m) => m.type !== 'OPENED' && !prevTypes.has(m.type)
-          );
-          for (const m of freshMilestones) {
-            pushNotification({
-              category: 'TRADE',
-              severity: m.type === 'DRAWDOWN_ALERT' ? 'warning' : 'success',
-              title: `${t.pair} Trade Milestone`,
-              message: m.message,
-              dedupeKey: `ms:${t.id}:${m.type}`,
-              actionLabel: 'View Journal',
-              actionTab: 'journal',
-              actionTradeId: t.id,
-            });
-          }
-          const updatedTrade: Trade = {
-            ...t,
-            tracking: upd.tracking,
-            updatedAt: upd.shouldSyncCloud ? nowMs : t.updatedAt,
-          };
-          Promise.resolve(saveTradeToIDB(updatedTrade)).catch(() => {});
-          if (upd.shouldSyncCloud && userRef.current && isSupabaseConfigured && supabase) {
-            const record = tradeToDbRecord(updatedTrade, userRef.current.id);
-            supabase.from('trades').update(record).eq('id', t.id).eq('user_id', userRef.current.id).then(({ error }) => {
-              if (error) reportCloudSyncError('Supabase trade tracking sync error', error);
-            });
-          }
-          return updatedTrade;
-        });
-        commitTrades(nextTrades);
-      }
-
-      // Apply CLOSED trade auto-logging
-      for (const action of closedActions) {
-        autoLogTradeOutcome(
-          action.tradeId,
-          action.outcome,
-          action.exitPrice,
-          action.summaryNote,
-          {
-            exitReason: action.exitReason,
-            tracking: action.tracking,
-          }
-        );
-      }
+      applyQuotesToOpenTrades(targetTrades, quoteRes.quotes, nowMs);
     } catch (err: any) {
       setTrackerFeedStatus('ERROR');
       setTrackerError(sanitizeClientErrorText(err?.message || 'Unable to poll live market quotes'));
@@ -5296,8 +5388,17 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   };
 
+  const syncActiveTradesNow = async (): Promise<void> => {
+    if (isTwelveDataDedicatedDualKeyActive(settingsRef.current)) {
+      await Promise.allSettled([syncActiveTradesOnly(), syncScoutLabTradesNow()]);
+      return;
+    }
+    await syncActiveTradesOnly();
+  };
+
   useEffect(() => {
-    if (activeOpenTrades.length === 0) {
+    const countToWatch = isDedicatedScoutDualKey ? activeRegularOpenTradesCount : activeOpenTrades.length;
+    if (countToWatch === 0) {
       setTrackerFeedStatus('IDLE');
       setTrackerError(null);
       return;
@@ -5307,15 +5408,37 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
       return;
     }
 
-    void syncActiveTradesNow();
+    void syncActiveTradesOnly();
     const intervalId = setInterval(() => {
-      void syncActiveTradesNow();
+      void syncActiveTradesOnly();
     }, 15_000);
 
     return () => {
       clearInterval(intervalId);
     };
-  }, [activeOpenTrades.length, hasMarketDataConfigured]);
+  }, [activeOpenTrades.length, activeRegularOpenTradesCount, isDedicatedScoutDualKey, hasMarketDataConfigured]);
+
+  // Dedicated 1-minute Scout Lab performance feed using the isolated Scout Lab TwelveData key
+  useEffect(() => {
+    if (!isDedicatedScoutDualKey || activeLabOpenTradesCount === 0) {
+      setLabFeedStatus('IDLE');
+      setLabFeedError(null);
+      return;
+    }
+    if (!hasMarketDataConfigured) {
+      setLabFeedStatus('UNCONFIGURED');
+      return;
+    }
+
+    void syncScoutLabTradesNow();
+    const intervalId = setInterval(() => {
+      void syncScoutLabTradesNow();
+    }, SCOUT_DUAL_KEY_INTERVAL_MS);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [activeLabOpenTradesCount, isDedicatedScoutDualKey, hasMarketDataConfigured]);
 
   // Unified Notification Center state, persistence, and live monitors
   const [notifications, setNotifications] = useState<OdinNotification[]>(() => {
@@ -6418,9 +6541,15 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         lastTrackerPollAt,
         trackerFeedStatus,
         trackerError,
+        isLabTrackingPolling,
+        lastLabPollAt,
+        labFeedStatus,
+        labFeedError,
+        lastLabKeySlot,
         recentAutoClosedNotices,
         dismissAutoClosedNotice,
         syncActiveTradesNow,
+        syncScoutLabTradesNow,
         recordManualPriceCheckpoint,
         moveTradeStopToBreakeven,
         // Unified Notifications & Coach Deep-Link

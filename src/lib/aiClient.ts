@@ -1,6 +1,12 @@
-import { UserSettings } from '../types/trade';
+import { MarketKeyRole, UserSettings } from '../types/trade';
 import * as supabaseMod from './supabase';
 import { getLocalSecrets } from './localVault';
+import {
+  MARKET_KEY_ROLE_HEADER,
+  MARKET_KEY_SLOT_HEADER,
+  MARKET_KEY_STRICT_HEADER,
+  resolveTwelveDataKeySlotForRole,
+} from './marketData/keyRouting';
 
 let serverVaultEnabled = false;
 let activeVaultProbePromise: Promise<unknown> | null = null;
@@ -110,7 +116,11 @@ export async function getAiHeadersAsync(settings?: UserSettings): Promise<Record
 /**
  * Returns HTTP headers configured with BYO Market Data provider credentials + Supabase auth token.
  */
-export function getMarketHeaders(settings?: UserSettings, authToken?: string): Record<string, string> {
+export function getMarketHeaders(
+  settings?: UserSettings,
+  authToken?: string,
+  options?: { keyRole?: MarketKeyRole }
+): Record<string, string> {
   const headers: Record<string, string> = {};
   const localSecrets = getLocalSecrets();
   const md = settings?.marketDataConfig;
@@ -142,6 +152,15 @@ export function getMarketHeaders(settings?: UserSettings, authToken?: string): R
         ''
       );
 
+  const directive = resolveTwelveDataKeySlotForRole(settings, options?.keyRole ?? 'auto');
+  if (directive.role !== 'auto') {
+    headers[MARKET_KEY_ROLE_HEADER] = directive.role;
+    if (directive.strict && directive.slot !== 'AUTO') {
+      headers[MARKET_KEY_SLOT_HEADER] = directive.slot;
+      headers[MARKET_KEY_STRICT_HEADER] = 'true';
+    }
+  }
+
   if (!omitClientSecret && md && md.provider && md.provider !== 'NONE' && (effectiveKey || effectiveBackupKey)) {
     headers['x-market-provider'] = md.provider;
     if (effectiveKey) {
@@ -165,10 +184,13 @@ export function getMarketHeaders(settings?: UserSettings, authToken?: string): R
   return headers;
 }
 
-export async function getMarketHeadersAsync(settings?: UserSettings): Promise<Record<string, string>> {
+export async function getMarketHeadersAsync(
+  settings?: UserSettings,
+  options?: { keyRole?: MarketKeyRole }
+): Promise<Record<string, string>> {
   await waitForServerVaultCheck();
   const token = await getSupabaseAccessToken();
-  return getMarketHeaders(settings, token);
+  return getMarketHeaders(settings, token, options);
 }
 
 /**

@@ -377,7 +377,12 @@ export const ActiveTradesTracker: React.FC<ActiveTradesTrackerProps> = ({ scope 
     lastTrackerPollAt,
     trackerFeedStatus,
     trackerError,
+    isLabTrackingPolling,
+    lastLabPollAt,
+    labFeedStatus,
+    labFeedError,
     syncActiveTradesNow,
+    syncScoutLabTradesNow,
     setActiveTab,
     openSettingsSection,
   } = useTrading();
@@ -401,6 +406,12 @@ export const ActiveTradesTracker: React.FC<ActiveTradesTrackerProps> = ({ scope 
     0
   );
   const isLab = scope === 'SCOUT_LAB';
+  const effPolling = isLab && isLabTrackingPolling !== undefined ? isLabTrackingPolling : isTrackingPolling;
+  const effLastPollAt = isLab && lastLabPollAt !== undefined ? lastLabPollAt : lastTrackerPollAt;
+  const effFeedStatus = isLab && labFeedStatus !== undefined ? labFeedStatus : trackerFeedStatus;
+  const effError = isLab && labFeedError !== undefined ? labFeedError : trackerError;
+  const effSyncNow =
+    isLab && typeof syncScoutLabTradesNow === 'function' ? syncScoutLabTradesNow : syncActiveTradesNow;
 
   return (
     <section
@@ -421,7 +432,7 @@ export const ActiveTradesTracker: React.FC<ActiveTradesTrackerProps> = ({ scope 
             </h2>
             <p className="text-[11px] text-slate-400">
               {isLab
-                ? 'Monitoring auto-logged Scout Research Lab setups until TP/SL — outcomes auto-log to Scout Journal'
+                ? 'Monitoring auto-logged Scout Research Lab setups every 1m on its dedicated key — outcomes auto-log to Scout Journal'
                 : 'Monitoring active positions until TP, SL, or manual close — outcomes auto-log to your Journal'}
             </p>
           </div>
@@ -437,13 +448,13 @@ export const ActiveTradesTracker: React.FC<ActiveTradesTrackerProps> = ({ scope 
             </strong>
           </span>
 
-          {trackerFeedStatus === 'LIVE' && (
+          {effFeedStatus === 'LIVE' && (
             <span className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg">
-              Live Feed{lastTrackerPollAt ? ` · ${new Date(lastTrackerPollAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}
+              Live Feed{effLastPollAt ? ` · ${new Date(effLastPollAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}
             </span>
           )}
 
-          {trackerFeedStatus === 'UNCONFIGURED' && (
+          {effFeedStatus === 'UNCONFIGURED' && (
             <button
               type="button"
               onClick={() => {
@@ -462,22 +473,22 @@ export const ActiveTradesTracker: React.FC<ActiveTradesTrackerProps> = ({ scope 
 
           <button
             type="button"
-            onClick={() => void syncActiveTradesNow()}
-            disabled={isTrackingPolling}
+            onClick={() => void effSyncNow()}
+            disabled={effPolling}
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
           >
-            <RefreshCw className={`w-3 h-3 ${isLab ? 'text-sky-300' : 'text-amber-400'} ${isTrackingPolling ? 'animate-spin' : ''}`} />
-            <span>{isTrackingPolling ? 'Syncing...' : 'Sync Live Prices'}</span>
+            <RefreshCw className={`w-3 h-3 ${isLab ? 'text-sky-300' : 'text-amber-400'} ${effPolling ? 'animate-spin' : ''}`} />
+            <span>{effPolling ? 'Syncing...' : 'Sync Live Prices'}</span>
           </button>
         </div>
       </div>
 
-      {trackerError && (
+      {effError && (
         <div className="text-xs font-mono text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-          <span>{trackerError}</span>
+          <span>{effError}</span>
           <button
             type="button"
-            onClick={() => void syncActiveTradesNow()}
+            onClick={() => void effSyncNow()}
             className="underline text-rose-200 cursor-pointer shrink-0"
           >
             Retry

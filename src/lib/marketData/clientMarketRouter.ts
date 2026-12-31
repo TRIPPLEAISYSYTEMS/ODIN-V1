@@ -1,4 +1,4 @@
-import { UserSettings } from '../../types/trade';
+import { MarketKeyRole, MarketKeySlot, UserSettings } from '../../types/trade';
 import { getMarketHeadersAsync } from '../aiClient';
 import { getLocalSecrets } from '../localVault';
 import {
@@ -6,6 +6,12 @@ import {
   isRateLimitOrQuotaError,
   notifyFailoverFromResponse,
 } from '../keyFailover';
+import {
+  MARKET_KEY_SLOT_RESPONSE_HEADER,
+  normalizeMarketKeySlot,
+  pickTwelveDataKeyForDirective,
+  resolveTwelveDataKeySlotForRole,
+} from './keyRouting';
 import type { Candle } from './qualityReport';
 
 const TD_INTERVAL_MAP: Record<string, string> = {
@@ -34,6 +40,7 @@ export interface MarketQuotesResult {
   quotes: MarketQuoteItem[];
   source: 'backend' | 'twelvedata-direct';
   usedBackupKey?: boolean;
+  keySlot?: MarketKeySlot;
   error?: string;
 }
 
@@ -47,6 +54,7 @@ export interface MarketCandlesResult {
   truncated: boolean;
   source: 'backend' | 'twelvedata-direct';
   usedBackupKey?: boolean;
+  keySlot?: MarketKeySlot;
   error?: string;
 }
 
@@ -229,13 +237,23 @@ function normalizeQuotesArray(rawQuotes: any): MarketQuoteItem[] {
   return [];
 }
 
+function readResponseKeySlot(res: Response, body?: any): MarketKeySlot | undefined {
+  const fromHeader = normalizeMarketKeySlot(res.headers?.get(MARKET_KEY_SLOT_RESPONSE_HEADER));
+  if (fromHeader === 'PRIMARY' || fromHeader === 'BACKUP') return fromHeader;
+  const fromBody = normalizeMarketKeySlot(body?.keySlot);
+  if (fromBody === 'PRIMARY' || fromBody === 'BACKUP') return fromBody;
+  return undefined;
+}
+
 export async function requestMarketQuotes(
   symbols: string[],
-  settings?: UserSettings
+  settings?: UserSettings,
+  options?: { keyRole?: MarketKeyRole }
 ): Promise<MarketQuotesResult> {
+  const keyRole: MarketKeyRole = options?.keyRole ?? 'auto';
   const cleanSymbols = symbols.map((s) => s.trim()).filter(Boolean);
   const queryPath = `/api/market/quotes?symbols=${encodeURIComponent(cleanSymbols.join(','))}`;
-  const headers = await getMarketHeadersAsync(settings);
+  const headers = await getMarketHeadersAsync(settings, { keyRole });
 
   try {
     const res = await fetch(resolveBackendApiUrl(queryPath), { headers });
@@ -248,12 +266,14 @@ export async function requestMarketQuotes(
     const data: any = await res.json().catch(() => ({}));
 
     if (res.ok) {
+      const keySlot = readResponseKeySlot(res, data);
       return {
         ok: true,
         status: res.status,
         quotes: normalizeQuotesArray(data?.quotes),
         source: 'backend',
         ...(didFailover ? { usedBackupKey: true } : {}),
+        ...(keySlot ? { keySlot } : {}),
       };
     }
 
@@ -310,19 +330,31 @@ export async function requestMarketQuotes(
     };
   }
 
-  let usingBackup = !apiKey && Boolean(backupApiKey);
+  const directive = resolveTwelveDataKeySlotForRole(settings, keyRole);
+  const picked = pickTwelveDataKeyForDirective(apiKey, backupApiKey, directive);
+  let activeKey = picked.primary;
+  let activeSlot: MarketKeySlot | undefined =
+    picked.slotUsed === 'PRIMARY' || picked.slotUsed === 'BACKUP' ? picked.slotUsed : undefined;
+  let usingBackup = picked.slotUsed === 'BACKUP';
   const quotes: MarketQuoteItem[] = [];
   for (const sym of cleanSymbols) {
     try {
-      const activeKey = usingBackup ? backupApiKey : apiKey;
       let direct = await fetchTwelveDataDirectCandles({
         apiKey: activeKey,
         symbol: sym,
         interval: '1m',
         limit: 5,
       });
-      if (!direct.ok && !usingBackup && backupApiKey && isRateLimitOrQuotaError(direct.status, direct.error)) {
+      if (
+        !direct.ok &&
+        picked.allowFailover &&
+        !usingBackup &&
+        picked.fallback &&
+        isRateLimitOrQuotaError(direct.status, direct.error)
+      ) {
         usingBackup = true;
+        activeKey = picked.fallback;
+        activeSlot = 'BACKUP';
         emitKeyFailoverEvent({
           kind: 'MARKET',
           provider: 'TWELVEDATA',
@@ -330,7 +362,7 @@ export async function requestMarketQuotes(
           endpoint: 'twelvedata-direct/quotes',
         });
         direct = await fetchTwelveDataDirectCandles({
-          apiKey: backupApiKey,
+          apiKey: picked.fallback,
           symbol: sym,
           interval: '1m',
           limit: 5,
@@ -343,6 +375,7 @@ export async function requestMarketQuotes(
           quotes: [],
           source: 'twelvedata-direct',
           ...(usingBackup ? { usedBackupKey: true } : {}),
+          ...(activeSlot ? { keySlot: activeSlot } : {}),
           error: direct.error || `TwelveData check failed (HTTP ${direct.status}).`,
         };
       }
@@ -365,6 +398,7 @@ export async function requestMarketQuotes(
         status: 0,
         quotes: [],
         source: 'twelvedata-direct',
+        ...(activeSlot ? { keySlot: activeSlot } : {}),
         error: err?.message || 'Unable to reach TwelveData API.',
       };
     }
@@ -376,6 +410,7 @@ export async function requestMarketQuotes(
     quotes,
     source: 'twelvedata-direct',
     ...(usingBackup ? { usedBackupKey: true } : {}),
+    ...(activeSlot ? { keySlot: activeSlot } : {}),
   };
 }
 
@@ -386,8 +421,10 @@ export async function requestMarketCandles(
     start?: string;
     end?: string;
   },
-  settings?: UserSettings
+  settings?: UserSettings,
+  options?: { keyRole?: MarketKeyRole }
 ): Promise<MarketCandlesResult> {
+  const keyRole: MarketKeyRole = options?.keyRole ?? 'auto';
   const qs = new URLSearchParams({
     symbol: params.symbol,
     interval: params.interval,
@@ -396,7 +433,7 @@ export async function requestMarketCandles(
   if (params.end) qs.set('end', params.end);
 
   const apiPath = `/api/market/candles?${qs.toString()}`;
-  const headers = await getMarketHeadersAsync(settings);
+  const headers = await getMarketHeadersAsync(settings, { keyRole });
 
   try {
     const res = await fetch(resolveBackendApiUrl(apiPath), { headers });
@@ -408,6 +445,7 @@ export async function requestMarketCandles(
     );
     const data: any = await res.json().catch(() => ({}));
     if (res.ok) {
+      const keySlot = readResponseKeySlot(res, data);
       return {
         ok: true,
         status: res.status,
@@ -418,6 +456,7 @@ export async function requestMarketCandles(
         truncated: Boolean(data?.truncated),
         source: 'backend',
         ...(didFailover ? { usedBackupKey: true } : {}),
+        ...(keySlot ? { keySlot } : {}),
       };
     }
     if (!shouldFallbackToTwelveDataDirect(res, data, settings)) {
@@ -469,17 +508,28 @@ export async function requestMarketCandles(
   }
 
   try {
-    let usedBackupKey = !apiKey && Boolean(backupApiKey);
+    const directive = resolveTwelveDataKeySlotForRole(settings, keyRole);
+    const picked = pickTwelveDataKeyForDirective(apiKey, backupApiKey, directive);
+    let activeSlot: MarketKeySlot | undefined =
+      picked.slotUsed === 'PRIMARY' || picked.slotUsed === 'BACKUP' ? picked.slotUsed : undefined;
+    let usedBackupKey = picked.slotUsed === 'BACKUP';
     let direct = await fetchTwelveDataDirectCandles({
-      apiKey: usedBackupKey ? backupApiKey : apiKey,
+      apiKey: picked.primary,
       symbol: params.symbol,
       interval: params.interval,
       start: params.start,
       end: params.end,
     });
 
-    if (!direct.ok && !usedBackupKey && backupApiKey && isRateLimitOrQuotaError(direct.status, direct.error)) {
+    if (
+      !direct.ok &&
+      picked.allowFailover &&
+      !usedBackupKey &&
+      picked.fallback &&
+      isRateLimitOrQuotaError(direct.status, direct.error)
+    ) {
       usedBackupKey = true;
+      activeSlot = 'BACKUP';
       emitKeyFailoverEvent({
         kind: 'MARKET',
         provider: 'TWELVEDATA',
@@ -487,7 +537,7 @@ export async function requestMarketCandles(
         endpoint: 'twelvedata-direct/candles',
       });
       direct = await fetchTwelveDataDirectCandles({
-        apiKey: backupApiKey,
+        apiKey: picked.fallback,
         symbol: params.symbol,
         interval: params.interval,
         start: params.start,
@@ -506,6 +556,7 @@ export async function requestMarketCandles(
         truncated: false,
         source: 'twelvedata-direct',
         ...(usedBackupKey ? { usedBackupKey: true } : {}),
+        ...(activeSlot ? { keySlot: activeSlot } : {}),
         error: direct.error || `TwelveData returned HTTP ${direct.status}`,
       };
     }
@@ -520,6 +571,7 @@ export async function requestMarketCandles(
       truncated: direct.candles.length >= 5000,
       source: 'twelvedata-direct',
       ...(usedBackupKey ? { usedBackupKey: true } : {}),
+      ...(activeSlot ? { keySlot: activeSlot } : {}),
     };
   } catch (err: any) {
     return {

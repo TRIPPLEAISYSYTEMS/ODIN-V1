@@ -31,6 +31,12 @@ import {
 } from '../lib/scout/scoutEngine';
 import { loadScoutCandlesForPair } from '../lib/scout/scoutMarketLoader';
 import {
+  formatMarketKeySlotLabel,
+  getScoutLabKeySlot,
+  getScoutScanKeySlot,
+  isTwelveDataDedicatedDualKeyActive,
+} from '../lib/marketData/keyRouting';
+import {
   getStrategyIndicatorOption,
   resolveStrategyIndicatorKeys,
 } from '../lib/scout/strategyIndicators';
@@ -116,11 +122,20 @@ export const ScoutAgentView: React.FC = () => {
     deleteTrade,
     autoLogTradeOutcome,
     trackerFeedStatus,
+    labFeedStatus,
+    lastLabPollAt,
+    lastLabKeySlot,
+    isLabTrackingPolling,
+    syncScoutLabTradesNow,
     mt5Status,
     applyMt5StatusUpdate,
     refreshMt5Status,
     dispatchTradeToMt5,
   } = useTrading();
+
+  const isDualKeyActive = isTwelveDataDedicatedDualKeyActive(settings);
+  const assignedScanSlot = getScoutScanKeySlot(settings);
+  const assignedLabSlot = getScoutLabKeySlot(settings);
 
   const selectedStrategy = useMemo(() => {
     const list = Array.isArray(strategies) ? strategies : [];
@@ -455,15 +470,18 @@ export const ScoutAgentView: React.FC = () => {
     settings,
   ]);
 
-  // Auto-scan interval timer
+  // Auto-scan interval timer (synchronized with Scout Lab 1m performance poll when dual-key mode is active)
   useEffect(() => {
     const entry = AUTO_INTERVALS.find((i) => i.id === config.autoScanInterval);
     if (!entry || entry.ms <= 0) return;
     const id = window.setInterval(() => {
       void runScan();
+      if (isDualKeyActive && config.autoScanInterval === '1m' && typeof syncScoutLabTradesNow === 'function') {
+        void syncScoutLabTradesNow();
+      }
     }, entry.ms);
     return () => window.clearInterval(id);
-  }, [config.autoScanInterval, runScan]);
+  }, [config.autoScanInterval, isDualKeyActive, runScan, syncScoutLabTradesNow]);
 
   const togglePair = (pair: string) => {
     setConfig((prev) => {
@@ -859,6 +877,11 @@ export const ScoutAgentView: React.FC = () => {
             });
           }}
           trackerFeedStatus={trackerFeedStatus}
+          labFeedStatus={labFeedStatus}
+          labKeySlot={isDualKeyActive ? lastLabKeySlot || assignedLabSlot : null}
+          lastLabPollAt={lastLabPollAt}
+          isLabPolling={isLabTrackingPolling}
+          onSyncLabNow={typeof syncScoutLabTradesNow === 'function' ? () => void syncScoutLabTradesNow() : undefined}
           mt5Enabled={Boolean(mt5Status?.config.enabled && mt5Status?.config.mode !== 'NONE')}
           mt5Status={mt5Status}
           defaultPairs={
@@ -983,6 +1006,31 @@ export const ScoutAgentView: React.FC = () => {
                   ))}
                 </select>
               </div>
+              {isDualKeyActive && (
+                <div
+                  data-testid="scout-dual-key-status"
+                  className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-emerald-200 bg-emerald-500/[0.08] border border-emerald-400/25 rounded-lg px-2.5 py-1.5"
+                >
+                  <span>
+                    Scan: {formatMarketKeySlotLabel(assignedScanSlot)} (1m) · Lab Perf: {formatMarketKeySlotLabel(assignedLabSlot)} (1m)
+                  </span>
+                  {config.autoScanInterval !== '1m' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfig((prev) => ({ ...prev, autoScanInterval: '1m' }));
+                        void runScan();
+                        if (typeof syncScoutLabTradesNow === 'function') {
+                          void syncScoutLabTradesNow();
+                        }
+                      }}
+                      className="text-amber-300 hover:text-amber-200 font-semibold cursor-pointer underline"
+                    >
+                      Start 1m Parallel
+                    </button>
+                  )}
+                </div>
+              )}
               {config.autoScanInterval !== 'OFF' && (
                 <div className="flex items-center justify-between text-[11px] text-amber-300">
                   <span>Auto-scan active ({config.autoScanInterval})</span>

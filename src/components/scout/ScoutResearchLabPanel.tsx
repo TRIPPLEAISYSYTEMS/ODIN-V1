@@ -16,6 +16,11 @@ export interface ScoutResearchLabPanelProps {
   onToggleAutoLogAll: () => void;
   onViewLabInJournal?: () => void;
   trackerFeedStatus?: string;
+  labFeedStatus?: string;
+  labKeySlot?: 'PRIMARY' | 'BACKUP' | null;
+  lastLabPollAt?: number | null;
+  isLabPolling?: boolean;
+  onSyncLabNow?: () => void;
 }
 
 type BreakdownTab = 'pair' | 'strategy' | 'session' | 'poi';
@@ -26,6 +31,11 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
   onToggleAutoLogAll,
   onViewLabInJournal,
   trackerFeedStatus,
+  labFeedStatus,
+  labKeySlot,
+  lastLabPollAt,
+  isLabPolling,
+  onSyncLabNow,
 }) => {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [activeTab, setActiveTab] = useState<BreakdownTab>('pair');
@@ -68,6 +78,20 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
             <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-[10px] font-mono font-semibold text-sky-200 uppercase tracking-wider">
               Separate Demo Ledger
             </span>
+            {labKeySlot && (
+              <span
+                data-testid="scout-lab-key-badge"
+                className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono font-semibold text-emerald-200"
+              >
+                {labKeySlot === 'PRIMARY' ? 'Key 1' : 'Key 2'} · 1m Perf
+                {labFeedStatus && labFeedStatus !== 'IDLE' ? ` (${labFeedStatus})` : ''}
+              </span>
+            )}
+            {lastLabPollAt && (
+              <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                Last poll {new Date(lastLabPollAt).toISOString().slice(11, 19)} UTC
+              </span>
+            )}
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed max-w-2xl">
             Isolated from your active trading account, equity curve, and risk gates. Auto-logs Scout trade suggestions and tracks live TP/SL outcomes to measure edge across pairs, strategies, sessions, and setup types.
@@ -92,6 +116,17 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
             )}
             <span>Auto-Log All: {autoLogAllEnabled ? 'ON' : 'OFF'}</span>
           </button>
+
+          {onSyncLabNow && (
+            <button
+              type="button"
+              disabled={isLabPolling}
+              onClick={onSyncLabNow}
+              className="px-3 py-1.5 min-h-[34px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-semibold text-emerald-200 cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              {isLabPolling ? 'Syncing Lab...' : 'Sync Lab Perf'}
+            </button>
+          )}
 
           {summary.total > 0 && (
             <button

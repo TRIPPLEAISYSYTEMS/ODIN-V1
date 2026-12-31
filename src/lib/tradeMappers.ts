@@ -384,6 +384,10 @@ export function stripSecretsFromSettings(settings: UserSettings): UserSettings {
             backupApiKey: '',
             oandaAccountId: marketDataConfig.oandaAccountId || '',
             oandaEnv: marketDataConfig.oandaEnv || 'practice',
+            scoutKeyRouting:
+              marketDataConfig.scoutKeyRouting === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED',
+            scoutScanKeySlot:
+              marketDataConfig.scoutScanKeySlot === 'BACKUP' ? 'BACKUP' : 'PRIMARY',
           },
         }
       : {}),
@@ -621,6 +625,10 @@ export function dbRecordToSettings(row: any): UserSettings {
             backupApiKey: '',
             oandaAccountId: prefsMeta.marketDataConfig.oandaAccountId || '',
             oandaEnv: prefsMeta.marketDataConfig.oandaEnv === 'live' ? 'live' : 'practice',
+            scoutKeyRouting:
+              prefsMeta.marketDataConfig.scoutKeyRouting === 'FAILOVER' ? 'FAILOVER' : 'DEDICATED',
+            scoutScanKeySlot:
+              prefsMeta.marketDataConfig.scoutScanKeySlot === 'BACKUP' ? 'BACKUP' : 'PRIMARY',
           },
         }
       : {}),

@@ -414,6 +414,9 @@ export interface AiProviderConfig {
 }
 
 export type MarketDataProviderId = 'NONE' | 'TWELVEDATA' | 'OANDA';
+export type MarketKeyRole = 'auto' | 'scout_scan' | 'scout_lab';
+export type MarketKeySlot = 'PRIMARY' | 'BACKUP';
+export type MarketKeyRoutingMode = 'DEDICATED' | 'FAILOVER';
 
 export interface MarketDataConfig {
   provider: MarketDataProviderId;
@@ -421,6 +424,8 @@ export interface MarketDataConfig {
   backupApiKey?: string;
   oandaAccountId?: string;
   oandaEnv?: 'practice' | 'live';
+  scoutKeyRouting?: MarketKeyRoutingMode;
+  scoutScanKeySlot?: MarketKeySlot;
 }
 
 export interface CalendarFeedConfig {
@@ -723,6 +728,8 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     apiKey: '',
     oandaAccountId: '',
     oandaEnv: 'practice',
+    scoutKeyRouting: 'DEDICATED',
+    scoutScanKeySlot: 'PRIMARY',
   },
   calendarConfig: {
     providerName: '',

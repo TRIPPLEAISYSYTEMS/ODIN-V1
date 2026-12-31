@@ -27,6 +27,7 @@ export interface LoadedPairCandles {
   htfCandles: CandleData[];
   ltfCandles: CandleData[];
   dataSource: 'LIVE' | 'CACHED' | 'RESAMPLED';
+  keySlot?: 'PRIMARY' | 'BACKUP';
   error?: string;
 }
 
@@ -52,9 +53,10 @@ export async function loadScoutCandlesForPair(params: {
   if (hasLiveProvider) {
     try {
       const [ltfRes, htfRes] = await Promise.all([
-        requestMarketCandles({ symbol: pair, interval: ltfTimeframe }, settings),
-        requestMarketCandles({ symbol: pair, interval: htfTimeframe }, settings),
+        requestMarketCandles({ symbol: pair, interval: ltfTimeframe }, settings, { keyRole: 'scout_scan' }),
+        requestMarketCandles({ symbol: pair, interval: htfTimeframe }, settings, { keyRole: 'scout_scan' }),
       ]);
+      const keySlot = ltfRes.keySlot || htfRes.keySlot;
 
       if (ltfRes.ok && ltfRes.candles.length >= 15) {
         const ltfBars = ltfRes.candles.slice(-300);
@@ -63,6 +65,7 @@ export async function loadScoutCandlesForPair(params: {
             ltfCandles: toCandleData(ltfBars),
             htfCandles: toCandleData(htfRes.candles.slice(-250)),
             dataSource: 'LIVE',
+            ...(keySlot ? { keySlot } : {}),
           };
         }
         // Resample HTF from LTF bars if HTF call failed or returned too few bars
@@ -71,6 +74,7 @@ export async function loadScoutCandlesForPair(params: {
           ltfCandles: toCandleData(ltfBars),
           htfCandles: toCandleData(resampledHtf.slice(-250)),
           dataSource: 'RESAMPLED',
+          ...(keySlot ? { keySlot } : {}),
         };
       }
       liveError = ltfRes.error || htfRes.error;
