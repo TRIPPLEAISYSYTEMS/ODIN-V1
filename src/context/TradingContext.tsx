@@ -3569,10 +3569,24 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   // Apply live theme, glow, and layout density attributes to <html>
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    document.documentElement.dataset.odinTheme = settings.theme || 'infinity-gold';
-    document.documentElement.dataset.odinGlow = settings.glowBloom ? 'on' : 'off';
-    document.documentElement.dataset.odinDensity = settings.layoutDensity || 'default';
-  }, [settings.theme, settings.glowBloom, settings.layoutDensity]);
+    const activeTheme = settings.theme || 'infinity-gold';
+    const root = document.documentElement;
+    root.dataset.odinTheme = activeTheme;
+    root.dataset.odinGlow = settings.glowBloom ? 'on' : 'off';
+    root.dataset.odinDensity = settings.layoutDensity || 'default';
+    root.classList.toggle('dark', activeTheme !== 'light-prism');
+
+    const tuning = settings.themeTuning;
+    if ((activeTheme === 'light-prism' || activeTheme === 'dark-glacial') && tuning) {
+      root.style.setProperty('--odin-glass-blur', `${tuning.glassBlurPx}px`);
+      root.style.setProperty('--odin-surface-alpha', (tuning.surfaceOpacity / 100).toFixed(2));
+      root.style.setProperty('--odin-glow-softness', (tuning.glowSoftness / 100).toFixed(2));
+    } else {
+      root.style.removeProperty('--odin-glass-blur');
+      root.style.removeProperty('--odin-surface-alpha');
+      root.style.removeProperty('--odin-glow-softness');
+    }
+  }, [settings.theme, settings.glowBloom, settings.layoutDensity, settings.themeTuning]);
 
   useEffect(() => {
     let cancelled = false;

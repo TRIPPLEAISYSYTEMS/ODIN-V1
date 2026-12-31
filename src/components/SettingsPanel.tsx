@@ -11,7 +11,9 @@ import {
   PreTradingChecklistItem,
   DEFAULT_NOTIFICATION_PREFERENCES,
   DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+  DEFAULT_THEME_TUNING,
   NotificationPreferences,
+  ThemeTuningPreferences,
 } from '../types/trade';
 import { useInstruments } from '../lib/instruments/useInstruments';
 import { AssetClass, Instrument, getDefaultTemplateByAssetClass } from '../lib/instruments/registry';
@@ -20,7 +22,8 @@ import { EditInstrumentModal } from './EditInstrumentModal';
 import { ImportBackupModal } from './ImportBackupModal';
 import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/IntegrationsSection';
 import { WidgetsSection } from './settings/WidgetsSection';
-import { StrategyIndicatorsCard } from './settings/StrategyIndicatorsCard';
+import { InlineStrategiesEditor } from './settings/InlineStrategiesEditor';
+import { UpdatesSection } from './settings/UpdatesSection';
 import { NotificationsSettingsSection } from './settings/NotificationsSettingsSection';
 import { BrokerConnectionsCard } from './settings/BrokerConnectionsCard';
 import { NativeExecutionModal } from './journal/NativeExecutionModal';
@@ -88,11 +91,27 @@ export const THEME_OPTIONS: {
 }[] = [
   {
     id: 'infinity-gold',
-    name: 'Infinity Gold & Black',
-    desc: 'Deep cosmic #03050a canvas with radiant 24k golden luster and ethereal glow bloom.',
+    name: 'God Mode (Default)',
+    desc: 'Your signature cosmic #03050a canvas with 24k golden luster, constellation grid & ethereal glow bloom.',
     accentColor: '#f59e0b',
     bgTone: '#03050a',
     surfaceTone: '#0e1424',
+  },
+  {
+    id: 'light-prism',
+    name: 'Light Mode',
+    desc: 'Airy iOS 18 frosted glass over golden, sapphire blue & soft rainbow Three.js reactive particles.',
+    accentColor: '#3b82f6',
+    bgTone: '#f4f7fc',
+    surfaceTone: '#dbeafe',
+  },
+  {
+    id: 'dark-glacial',
+    name: 'Dark Mode',
+    desc: 'Cold obsidian-navy iOS 18 frosted glass with glacial cyan & indigo Three.js reactive particles.',
+    accentColor: '#38bdf8',
+    bgTone: '#040812',
+    surfaceTone: '#0c1a30',
   },
   {
     id: 'obsidian-amber',
@@ -145,6 +164,7 @@ export type SettingsTabId =
   | 'widgets'
   | 'supabase'
   | 'data'
+  | 'updates'
   | 'legal';
 
 export interface SettingsPanelProps {
@@ -165,6 +185,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     deleteAccount,
     openCashFlowModal,
     strategies,
+    createStrategy,
+    updateStrategy,
+    deleteStrategy,
     openStrategyBuilder,
     user,
     userProfile,
@@ -225,6 +248,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
   const [layoutDensity, setLayoutDensity] = useState<LayoutDensity>(settings.layoutDensity);
   const [glowBloom, setGlowBloom] = useState(settings.glowBloom);
   const [showConstellations, setShowConstellations] = useState(settings.showConstellations);
+  const themeTuning: ThemeTuningPreferences = {
+    ...DEFAULT_THEME_TUNING,
+    ...(settings.themeTuning || {}),
+  };
+  const updateThemeTuning = (patch: Partial<ThemeTuningPreferences>) => {
+    updateSettings({
+      themeTuning: {
+        ...themeTuning,
+        ...patch,
+      },
+    });
+  };
   const [keepMeLoggedInDraft, setKeepMeLoggedInDraft] = useState<boolean>(() =>
     typeof settings.keepMeLoggedIn === 'boolean'
       ? settings.keepMeLoggedIn
@@ -542,6 +577,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     { id: 'widgets', label: 'Widgets', icon: <LayoutPanelTop className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'supabase', label: 'Cloud Sync', icon: <Database className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'data', label: 'Data & Backup', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
+    { id: 'updates', label: 'Updates', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
     { id: 'legal', label: 'Legal & Privacy', icon: <Scale className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" /> },
   ];
 
@@ -1049,56 +1085,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
         )}
 
         {activeTab === 'strategies' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <h3 className="text-xs font-bold text-amber-300 uppercase tracking-wider font-mono">
-                  Strategy Playbooks & Documents
-                </h3>
-                <p className="text-[11px] text-slate-400">Custom rule checklists & attached PDFs/diagrams</p>
-              </div>
-              <button
-                type="button"
-                onClick={openStrategyBuilder}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
-              >
-                + Open Strategy Builder
-              </button>
-            </div>
-            <div className="space-y-3">
-              {strategies.map((strat) => (
-                <div key={strat.id} className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white text-sm">{strat.name}</span>
-                    <span className="text-xs font-mono text-amber-400 font-bold">Min 1:{strat.minTargetRR} RR</span>
-                  </div>
-                  <p className="text-xs text-slate-400">{strat.description}</p>
-                  {strat.attachments && strat.attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-2">
-                      {strat.attachments.map((att) => (
-                        <a
-                          key={att.id}
-                          href={att.url}
-                          download={att.name}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-white/5 text-[11px] text-amber-300 font-mono border border-white/10 flex items-center gap-1.5"
-                        >
-                          <FileText className="w-3.5 h-3.5 text-rose-400" />
-                          <span>{att.name}</span>
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-            <StrategyIndicatorsCard
-              strategies={strategies}
-              settings={settings}
-              onUpdateSettings={updateSettings}
-            />
-          </div>
+          <InlineStrategiesEditor
+            strategies={strategies}
+            settings={settings}
+            availablePairs={availablePairs}
+            userId={user?.id ?? null}
+            onUpdateStrategy={updateStrategy}
+            onCreateStrategy={createStrategy}
+            onDeleteStrategy={deleteStrategy}
+            onUpdateSettings={updateSettings}
+            onOpenStrategyBuilder={openStrategyBuilder}
+          />
         )}
 
         {activeTab === 'themes' && (
@@ -1197,7 +1194,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 cursor-pointer">
                 <div>
                   <span className="font-semibold text-white block">Starry Constellation Grid</span>
-                  <span className="text-[11px] text-slate-400">Interactive node network synced with the active theme palette.</span>
+                  <span className="text-[11px] text-slate-400">Interactive node network synced with God Mode &amp; classic theme palettes.</span>
                 </div>
                 <input
                   type="checkbox"
@@ -1210,6 +1207,144 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                   className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
                 />
               </label>
+            </div>
+
+            <div className="p-4 rounded-2xl glass-tile-subtle border border-white/10 space-y-4 text-xs" data-testid="theme-fine-tuning">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <div>
+                  <span className="font-bold text-amber-300 uppercase tracking-wider font-mono text-[11px] block">
+                    Fine-Detail Glass &amp; 3D Particle Tuning
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Customize frosted glass depth and Three.js reactive glow for Light Mode &amp; Dark Mode (God Mode stays untouched).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ themeTuning: DEFAULT_THEME_TUNING })}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] font-semibold text-slate-200 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reset Defaults</span>
+                </button>
+              </div>
+
+              <label className="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer">
+                <div>
+                  <span className="font-semibold text-white block">3D Soft-Glow Particle Field</span>
+                  <span className="text-[11px] text-slate-400">Interactive Three.js background reactive to cursor movement and touch drags.</span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={themeTuning.particlesEnabled}
+                  onChange={(e) => updateThemeTuning({ particlesEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="space-y-1.5 block">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-slate-300">Glass Blur Depth</span>
+                    <span className="text-amber-300 font-bold tabular-nums">{themeTuning.glassBlurPx}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Glass Blur Depth"
+                    min={8}
+                    max={32}
+                    step={1}
+                    value={themeTuning.glassBlurPx}
+                    onChange={(e) => updateThemeTuning({ glassBlurPx: Number(e.target.value) })}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-slate-300">Surface Frost Opacity</span>
+                    <span className="text-amber-300 font-bold tabular-nums">{themeTuning.surfaceOpacity}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Surface Frost Opacity"
+                    min={20}
+                    max={95}
+                    step={1}
+                    value={themeTuning.surfaceOpacity}
+                    onChange={(e) => updateThemeTuning({ surfaceOpacity: Number(e.target.value) })}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-slate-300">Particle Density</span>
+                    <span className="text-amber-300 font-bold tabular-nums">{themeTuning.particleDensity}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Particle Density"
+                    min={20}
+                    max={100}
+                    step={5}
+                    value={themeTuning.particleDensity}
+                    onChange={(e) => updateThemeTuning({ particleDensity: Number(e.target.value) })}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-slate-300">Glow Softness</span>
+                    <span className="text-amber-300 font-bold tabular-nums">{themeTuning.glowSoftness}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Glow Softness"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={themeTuning.glowSoftness}
+                    onChange={(e) => updateThemeTuning({ glowSoftness: Number(e.target.value) })}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-slate-300">Cursor &amp; Touch Reactivity</span>
+                    <span className="text-amber-300 font-bold tabular-nums">{themeTuning.cursorReactivity}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Cursor & Touch Reactivity"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={themeTuning.cursorReactivity}
+                    onChange={(e) => updateThemeTuning({ cursorReactivity: Number(e.target.value) })}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-slate-300">Motion Speed</span>
+                    <span className="text-amber-300 font-bold tabular-nums">{themeTuning.motionSpeed}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Motion Speed"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={themeTuning.motionSpeed}
+                    onChange={(e) => updateThemeTuning({ motionSpeed: Number(e.target.value) })}
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </label>
+              </div>
             </div>
           </div>
         )}
@@ -2459,6 +2594,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
               </button>
             </div>
           </div>
+        )}
+
+        {activeTab === 'updates' && (
+          <UpdatesSection
+            onShowLatestPopup={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('odin:open-whats-new'));
+              }
+            }}
+          />
         )}
       </div>
 

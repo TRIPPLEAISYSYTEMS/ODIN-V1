@@ -13,6 +13,8 @@ import { CashFlowModal } from './components/CashFlowModal';
 import { StrategyBuilderModal } from './components/StrategyBuilderModal';
 import { OnboardingTourModal } from './components/OnboardingTourModal';
 import { GoldenConstellationCanvas } from './components/GoldenConstellationCanvas';
+import { ThreeParticleBackground } from './components/ThreeParticleBackground';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ConsentBanner } from './components/ConsentBanner';
@@ -24,6 +26,11 @@ import type { LegalDocTab } from './components/LegalDocumentView';
 import { QuickCommandModal } from './components/QuickCommandModal';
 import { retryLazyImport } from './lib/chunkRecovery';
 import { APP_VERSION } from './lib/version';
+import {
+  getLatestReleaseNote,
+  hasUnseenReleaseNote,
+  writeLastSeenUpdateVersion,
+} from './data/releaseNotes';
 
 // Route-level code splitting with stale-chunk auto-recovery across deploys
 const DashboardView = lazy(retryLazyImport(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))));
@@ -72,8 +79,39 @@ const AppContent: React.FC = () => {
     openCreateTradeModal,
     openCoachForTrade,
     openScoutAlert,
+    updateSettings,
   } = useTrading();
   const { openPreferences, isBannerVisible } = useConsent();
+
+  const latestReleaseNote = getLatestReleaseNote(APP_VERSION);
+  const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
+
+  useEffect(() => {
+    if (!user || isAuthChecking) return;
+    if (hasUnseenReleaseNote(settings.lastSeenUpdateVersion, APP_VERSION)) {
+      setIsWhatsNewOpen(true);
+    }
+  }, [user, isAuthChecking, settings.lastSeenUpdateVersion]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOpen = () => setIsWhatsNewOpen(true);
+    window.addEventListener('odin:open-whats-new', handleOpen);
+    return () => window.removeEventListener('odin:open-whats-new', handleOpen);
+  }, []);
+
+  const dismissWhatsNew = () => {
+    writeLastSeenUpdateVersion(latestReleaseNote.version);
+    updateSettings({ lastSeenUpdateVersion: latestReleaseNote.version });
+    setIsWhatsNewOpen(false);
+  };
+
+  const viewAllUpdatesFromModal = () => {
+    writeLastSeenUpdateVersion(latestReleaseNote.version);
+    updateSettings({ lastSeenUpdateVersion: latestReleaseNote.version });
+    setIsWhatsNewOpen(false);
+    openSettingsSection('updates');
+  };
 
   const [isWidgetMode, setIsWidgetMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -116,9 +154,18 @@ const AppContent: React.FC = () => {
     setIsWidgetMode(false);
   };
 
+  const isThreeTheme = settings.theme === 'light-prism' || settings.theme === 'dark-glacial';
+
   const backgroundBackdrop = (
     <>
-      {settings.showConstellations && <GoldenConstellationCanvas theme={settings.theme} />}
+      {isThreeTheme ? (
+        <ThreeParticleBackground
+          theme={settings.theme as 'light-prism' | 'dark-glacial'}
+          tuning={settings.themeTuning}
+        />
+      ) : (
+        settings.showConstellations && <GoldenConstellationCanvas theme={settings.theme} />
+      )}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
@@ -127,7 +174,13 @@ const AppContent: React.FC = () => {
           <img
             src={ODIN_SIGIL_IMAGE_PATH}
             alt=""
-            className="w-full h-full object-contain opacity-[0.08] filter drop-shadow-[0_0_120px_rgba(245,158,11,0.3)] select-none animate-pulse"
+            className={`w-full h-full object-contain select-none animate-pulse ${
+              settings.theme === 'light-prism'
+                ? 'opacity-[0.05] filter drop-shadow-[0_0_90px_rgba(59,130,246,0.22)]'
+                : settings.theme === 'dark-glacial'
+                ? 'opacity-[0.07] filter drop-shadow-[0_0_120px_rgba(56,189,248,0.28)]'
+                : 'opacity-[0.08] filter drop-shadow-[0_0_120px_rgba(245,158,11,0.3)]'
+            }`}
             style={{ animationDuration: '9s' }}
           />
           <div className="absolute inset-0 rounded-full bg-gradient-radial from-amber-500/10 via-amber-600/5 to-transparent blur-3xl pointer-events-none" />
@@ -274,6 +327,12 @@ const AppContent: React.FC = () => {
       <CashFlowModal />
       <StrategyBuilderModal />
       <OnboardingTourModal />
+      <WhatsNewModal
+        isOpen={isWhatsNewOpen}
+        entry={latestReleaseNote}
+        onDismiss={dismissWhatsNew}
+        onViewAll={viewAllUpdatesFromModal}
+      />
       <QuickCommandModal />
       <OfflineIndicator />
       <ConsentBanner onNavigateLegal={(doc) => setActiveTab(doc)} />
@@ -434,9 +493,15 @@ const AppContent: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="font-semibold text-white tracking-wider shrink-0">ODIN</span>
-            <span className="font-mono text-[11px] text-amber-300/90 shrink-0" data-testid="app-version">
+            <button
+              type="button"
+              onClick={() => openSettingsSection('updates')}
+              title="View update notes"
+              className="font-mono text-[11px] text-amber-300/90 hover:underline shrink-0 cursor-pointer"
+              data-testid="app-version"
+            >
               v{APP_VERSION}
-            </span>
+            </button>
             <span aria-hidden="true" className="text-slate-400">·</span>
             <span>Quantitative Trading Journal &amp; Execution Framework</span>
             <span aria-hidden="true" className="text-slate-400">·</span>

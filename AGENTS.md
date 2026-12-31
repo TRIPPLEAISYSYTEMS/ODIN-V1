@@ -48,10 +48,24 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
    - Whenever dependencies or versions change, `package-lock.json` **must** remain 100% synchronized with `package.json` so `npm ci` passes cleanly in CI (`npm ci --dry-run` should always succeed).
 9. **Mandatory GitHub Pages CI Gate Before Delivering Code**
    - Before finishing any code change, run `npm run lint`, `npx vitest run --coverage` (all tests green AND meeting coverage thresholds including 75% statements), `npm ci --dry-run`, and a GitHub Pages base-path production build (`PUBLIC_BASE_PATH="/ODIN-V1/" npm run build`).
+10. **Recurring User-Facing Update Notes ("What's New")**
+   - Every time meaningful updates ship, append a concise user-facing entry to `src/data/releaseNotes.ts` matching the current version so users see the once-per-version popup and full changelog under **Settings → Updates**.
 
 ---
 
 ## 2. Work Completed Log (Reverse Chronological)
+
+### 2026-12-31 — Recurring Update Notes, God Mode / Light / Dark iOS 18 Glass Themes, Three.js Reactive Particles & Inline Strategy Editor
+- **Recurring Update Notes (`src/data/releaseNotes.ts`, `src/components/WhatsNewModal.tsx`, `src/components/settings/UpdatesSection.tsx`, `src/App.tsx`, `src/components/SettingsPanel.tsx`)**:
+  - Added versioned `RELEASE_NOTES` registry and `localStorage`/settings persistence (`lastSeenUpdateVersion`) powering a once-per-version **What's New** popup modal after login plus a permanent **Settings → Updates** tab and clickable footer version shortcut.
+- **Themes: God Mode (Default), Light Mode & Dark Mode + Fine-Detail Customization (`src/types/trade.ts`, `src/lib/settingsMigration.ts`, `src/index.css`, `src/components/ThreeParticleBackground.tsx`, `src/components/GoldenConstellationCanvas.tsx`, `src/context/TradingContext.tsx`, `src/components/SettingsPanel.tsx`)**:
+  - Renamed the existing default theme (`infinity-gold`) to **God Mode (Default)** without altering its styling; left `obsidian-amber`, `cyber-gold`, and `titanium-slate` definitions untouched.
+  - Added **Light Mode (`light-prism`)** (golden, sapphire blue & soft rainbow hues, crisp slate ink) and **Dark Mode (`dark-glacial`)** (cold obsidian-navy & glacial cyan/indigo palette) using iOS 18-style frosted glassmorphism across tiles, buttons, segmented controls, modals, and headers, plus Tailwind v4 `@custom-variant dark`.
+  - Installed `three` + `@types/three` and built `ThreeParticleBackground` with custom GLSL soft-glow particles and cursor/touch aura orb, software-WebGL detection + `afterDraw` pacing, reduced-motion static rendering, full resource disposal, and graceful CSS fallback.
+  - Added live fine-detail tuning sliders (`glassBlurPx`, `surfaceOpacity`, `particleDensity`, `glowSoftness`, `cursorReactivity`, `motionSpeed`, `particlesEnabled`) with clamping in `settingsMigration.ts` and a one-click reset.
+- **Full Inline Per-Strategy Settings Editor (`src/components/settings/InlineStrategiesEditor.tsx`, `src/types/trade.ts`, `src/lib/tradeMappers.ts`, `src/components/SettingsPanel.tsx`)**:
+  - Replaced the static playbook rows in **Settings → Strategies** with expandable inline cards allowing per-strategy editing of identity/thesis, execution notes, min R:R, optional default risk %, optional max daily trades, target notes, timeframes, sessions, pairs, checklist rules (add/edit/reorder/required/delete), Scout chart indicators (zero auto-presets), attachments, and AI rule extraction, plus Duplicate / Set Active / Delete / Save / Revert.
+  - Round-tripped all new optional strategy fields cleanly inside existing Supabase `user_strategies.payload` JSONB (zero schema migrations required).
 
 ### 2026-12-30 — 3s Auto-Dismiss Notifications, Customizable Scout Alerts, Microsecond Timestamps & Lockfile Sync
 - **Microsecond UTC Timestamp Utility (`src/lib/time/microseconds.ts`)**:

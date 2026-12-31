@@ -320,6 +320,12 @@ export interface CustomStrategy {
   description: string;
   preferredTimeframes: string[];
   minTargetRR: number;
+  defaultRiskPercent?: number;
+  maxDailyTrades?: number;
+  preferredSessions?: string[];
+  preferredPairs?: string[];
+  executionNotes?: string;
+  targetNotes?: string;
   rules: StrategyRule[];
   attachments?: StrategyAttachment[];
   isDefault?: boolean;
@@ -367,7 +373,34 @@ export interface StrategyPerformanceMetrics {
   isDailyTradeCapReached: boolean;   // >= 5 trades today
 }
 
-export type ThemeId = 'infinity-gold' | 'obsidian-amber' | 'cyber-gold' | 'titanium-slate';
+export type ThemeId =
+  | 'infinity-gold'
+  | 'light-prism'
+  | 'dark-glacial'
+  | 'obsidian-amber'
+  | 'cyber-gold'
+  | 'titanium-slate';
+
+export interface ThemeTuningPreferences {
+  glassBlurPx: number;      // 8..32 px
+  surfaceOpacity: number;   // 20..95 %
+  particleDensity: number;  // 20..100 %
+  glowSoftness: number;     // 10..100 %
+  cursorReactivity: number; // 0..100 %
+  motionSpeed: number;      // 0..100 %
+  particlesEnabled: boolean;
+}
+
+export const DEFAULT_THEME_TUNING: ThemeTuningPreferences = {
+  glassBlurPx: 20,
+  surfaceOpacity: 60,
+  particleDensity: 70,
+  glowSoftness: 65,
+  cursorReactivity: 75,
+  motionSpeed: 55,
+  particlesEnabled: true,
+};
+
 export type LayoutDensity = 'default' | 'compact' | 'expanded';
 
 export type AiProvider = AiProviderId;
@@ -638,6 +671,8 @@ export interface UserSettings {
   activeScoutStrategyId?: string;
   keepMeLoggedIn?: boolean;
   onboardingCompletedVersion?: number;
+  themeTuning?: ThemeTuningPreferences;
+  lastSeenUpdateVersion?: string;
   aiConfig: AiProviderConfig;
   marketDataConfig?: MarketDataConfig;
   calendarConfig?: CalendarFeedConfig;
@@ -657,6 +692,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   layoutDensity: 'default',
   glowBloom: true,
   showConstellations: true,
+  themeTuning: DEFAULT_THEME_TUNING,
   activePairs: ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CAD', 'AUD/USD', 'XAU/USD', 'XAG/USD'],
   sessionName: 'London Kill Zone',
   sessionStartUTC: '06:00',

@@ -236,6 +236,16 @@ export function strategyToDbRecord(strategy: CustomStrategy & { updatedAt?: numb
     payload: {
       preferredTimeframes: Array.isArray(strategy.preferredTimeframes) ? strategy.preferredTimeframes : [],
       minTargetRR: Number(strategy.minTargetRR ?? 2),
+      ...(typeof strategy.defaultRiskPercent === 'number' && Number.isFinite(strategy.defaultRiskPercent)
+        ? { defaultRiskPercent: strategy.defaultRiskPercent }
+        : {}),
+      ...(typeof strategy.maxDailyTrades === 'number' && Number.isFinite(strategy.maxDailyTrades)
+        ? { maxDailyTrades: strategy.maxDailyTrades }
+        : {}),
+      ...(Array.isArray(strategy.preferredSessions) ? { preferredSessions: strategy.preferredSessions } : {}),
+      ...(Array.isArray(strategy.preferredPairs) ? { preferredPairs: strategy.preferredPairs } : {}),
+      ...(typeof strategy.executionNotes === 'string' ? { executionNotes: strategy.executionNotes } : {}),
+      ...(typeof strategy.targetNotes === 'string' ? { targetNotes: strategy.targetNotes } : {}),
       rules: Array.isArray(strategy.rules) ? strategy.rules : [],
       ...(Array.isArray(strategy.attachments) ? { attachments: strategy.attachments } : {}),
       ...(typeof strategy.isDefault === 'boolean' ? { isDefault: strategy.isDefault } : {}),
@@ -261,6 +271,20 @@ export function dbRecordToStrategy(row: any): CustomStrategy & { updatedAt?: num
     description: typeof safeRow.description === 'string' ? safeRow.description : '',
     preferredTimeframes: Array.isArray(payload.preferredTimeframes) ? payload.preferredTimeframes : ['15m'],
     minTargetRR: coerceFiniteNumber(payload.minTargetRR ?? 2.0, 2.0, 'user_strategies', 'payload.minTargetRR'),
+    ...(typeof payload.defaultRiskPercent === 'number' && Number.isFinite(payload.defaultRiskPercent)
+      ? { defaultRiskPercent: payload.defaultRiskPercent }
+      : {}),
+    ...(typeof payload.maxDailyTrades === 'number' && Number.isFinite(payload.maxDailyTrades)
+      ? { maxDailyTrades: payload.maxDailyTrades }
+      : {}),
+    ...(Array.isArray(payload.preferredSessions)
+      ? { preferredSessions: payload.preferredSessions.filter((s: unknown): s is string => typeof s === 'string') }
+      : {}),
+    ...(Array.isArray(payload.preferredPairs)
+      ? { preferredPairs: payload.preferredPairs.filter((s: unknown): s is string => typeof s === 'string') }
+      : {}),
+    ...(typeof payload.executionNotes === 'string' ? { executionNotes: payload.executionNotes } : {}),
+    ...(typeof payload.targetNotes === 'string' ? { targetNotes: payload.targetNotes } : {}),
     rules: coerceArray(payload.rules, 'user_strategies', 'payload.rules'),
     ...(Array.isArray(payload.attachments) ? { attachments: payload.attachments } : {}),
     ...(typeof payload.isDefault === 'boolean' ? { isDefault: payload.isDefault } : {}),
@@ -442,6 +466,12 @@ export function settingsToDbRecord(settings: UserSettings, userId: string, updat
   }
   if (typeof safe.onboardingCompletedVersion === 'number') {
     preferencesMeta.onboardingCompletedVersion = safe.onboardingCompletedVersion;
+  }
+  if (safe.themeTuning && typeof safe.themeTuning === 'object') {
+    preferencesMeta.themeTuning = safe.themeTuning;
+  }
+  if (typeof safe.lastSeenUpdateVersion === 'string' && safe.lastSeenUpdateVersion.trim()) {
+    preferencesMeta.lastSeenUpdateVersion = safe.lastSeenUpdateVersion.trim();
   }
 
   return {
@@ -651,6 +681,12 @@ export function dbRecordToSettings(row: any): UserSettings {
       : {}),
     ...(typeof prefsMeta.onboardingCompletedVersion === 'number'
       ? { onboardingCompletedVersion: prefsMeta.onboardingCompletedVersion }
+      : {}),
+    ...(prefsMeta.themeTuning && typeof prefsMeta.themeTuning === 'object'
+      ? { themeTuning: prefsMeta.themeTuning }
+      : {}),
+    ...(typeof prefsMeta.lastSeenUpdateVersion === 'string' && prefsMeta.lastSeenUpdateVersion.trim()
+      ? { lastSeenUpdateVersion: prefsMeta.lastSeenUpdateVersion.trim() }
       : {}),
   };
 }

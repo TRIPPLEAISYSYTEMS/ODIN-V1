@@ -83,6 +83,30 @@ const THEME_PALETTES: Record<
       { core: '#cbd5e1', glow: '#94a3b8' },
     ],
   },
+  'light-prism': {
+    bgStops: ['#f8fafc', '#eef4ff', '#fdf8ef'],
+    canvasBg: '#f4f7fc',
+    lineRgb: '59, 130, 246',
+    brightRgb: '245, 185, 66',
+    deepRgb: '56, 189, 248',
+    nodes: [
+      { core: '#fef08a', glow: '#f5b942' },
+      { core: '#dbeafe', glow: '#3b82f6' },
+      { core: '#fae8ff', glow: '#a855f7' },
+    ],
+  },
+  'dark-glacial': {
+    bgStops: ['#071120', '#030712', '#02060f'],
+    canvasBg: '#040812',
+    lineRgb: '56, 189, 248',
+    brightRgb: '125, 211, 252',
+    deepRgb: '37, 99, 235',
+    nodes: [
+      { core: '#e0f2fe', glow: '#38bdf8' },
+      { core: '#c7d2fe', glow: '#6366f1' },
+      { core: '#cbd5e1', glow: '#94a3b8' },
+    ],
+  },
 };
 
 export const GoldenConstellationCanvas: React.FC<{ theme?: ThemeId }> = ({ theme = 'infinity-gold' }) => {

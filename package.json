@@ -20,6 +20,7 @@
     "@sentry/react": "^11.28.0",
     "@supabase/supabase-js": "^2.118.0",
     "@tanstack/react-virtual": "^3.15.4",
+    "@types/three": "^0.188.0",
     "compression": "^1.8.2",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
@@ -31,6 +32,7 @@
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "three": "^0.188.0",
     "tsx": "^4.21.0",
     "zod": "^4.6.7"
   },

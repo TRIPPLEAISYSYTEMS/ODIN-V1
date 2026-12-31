@@ -292,6 +292,8 @@ export function decodeValidatedRows<T extends z.ZodTypeAny>(
 
 export const SETTINGS_THEME_VALUES = [
   'infinity-gold',
+  'light-prism',
+  'dark-glacial',
   'obsidian-amber',
   'cyber-gold',
   'titanium-slate',

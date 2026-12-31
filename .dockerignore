@@ -9,6 +9,7 @@ coverage
 bun.lock
 reports
 .aistudio
+.backups
 .odin-cache
 *.log
 .DS_Store

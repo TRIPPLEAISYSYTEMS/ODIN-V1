@@ -5,6 +5,7 @@ import {
   DEFAULT_PRE_TRADING_CHECKLIST,
   DEFAULT_NOTIFICATION_PREFERENCES,
   DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+  DEFAULT_THEME_TUNING,
   NotificationSoundTone,
   ScoutNotificationMinGrade,
   Trade,
@@ -216,6 +217,28 @@ export function hydrateSettingsWithDefaults(
     ...(typeof src.activeScoutStrategyId === 'string' && src.activeScoutStrategyId.trim()
       ? { activeScoutStrategyId: src.activeScoutStrategyId.trim() }
       : {}),
+    themeTuning: (() => {
+      const raw = src.themeTuning;
+      const clampRange = (v: unknown, min: number, max: number, fallback: number): number => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+      };
+      return {
+        glassBlurPx: clampRange(raw?.glassBlurPx, 8, 32, DEFAULT_THEME_TUNING.glassBlurPx),
+        surfaceOpacity: clampRange(raw?.surfaceOpacity, 20, 95, DEFAULT_THEME_TUNING.surfaceOpacity),
+        particleDensity: clampRange(raw?.particleDensity, 20, 100, DEFAULT_THEME_TUNING.particleDensity),
+        glowSoftness: clampRange(raw?.glowSoftness, 10, 100, DEFAULT_THEME_TUNING.glowSoftness),
+        cursorReactivity: clampRange(raw?.cursorReactivity, 0, 100, DEFAULT_THEME_TUNING.cursorReactivity),
+        motionSpeed: clampRange(raw?.motionSpeed, 0, 100, DEFAULT_THEME_TUNING.motionSpeed),
+        particlesEnabled:
+          typeof raw?.particlesEnabled === 'boolean'
+            ? raw.particlesEnabled
+            : DEFAULT_THEME_TUNING.particlesEnabled,
+      };
+    })(),
+    ...(typeof src.lastSeenUpdateVersion === 'string' && src.lastSeenUpdateVersion.trim()
+      ? { lastSeenUpdateVersion: src.lastSeenUpdateVersion.trim() }
+      : {}),
     keepMeLoggedIn:
       typeof src.keepMeLoggedIn === 'boolean'
         ? src.keepMeLoggedIn
@@ -269,6 +292,12 @@ export function mergeUserSettingsPreservingFields(
           },
         }
       : base.notificationPreferences,
+    themeTuning: incoming.themeTuning
+      ? {
+          ...(base.themeTuning || DEFAULT_THEME_TUNING),
+          ...incoming.themeTuning,
+        }
+      : base.themeTuning,
   });
 }
 

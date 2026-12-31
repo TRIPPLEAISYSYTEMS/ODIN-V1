@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root,
@@ -75,6 +76,46 @@
     --odin-accent-hex: #38bdf8;
     --odin-accent-light-hex: #bae6fd;
     --odin-accent-deep-hex: #0284c7;
+  }
+
+  /* Light Mode — Golden, Blue & Iridescent Rainbow iOS 18 Glass */
+  html[data-odin-theme="light-prism"] {
+    color-scheme: light;
+    --odin-bg: #f4f7fc;
+    --odin-header-bg: rgba(255, 255, 255, var(--odin-surface-alpha, 0.68));
+    --odin-surface-top: rgba(255, 255, 255, 0.82);
+    --odin-surface-mid: rgba(255, 255, 255, var(--odin-surface-alpha, 0.6));
+    --odin-surface-bot: rgba(238, 244, 255, 0.62);
+    --odin-surface-subtle-mid: rgba(255, 255, 255, 0.52);
+    --odin-surface-subtle-bot: rgba(241, 246, 255, 0.44);
+    --odin-segmented-bg: rgba(255, 255, 255, 0.58);
+    --odin-border: rgba(15, 23, 42, 0.12);
+    --odin-accent-rgb: 37, 99, 235;
+    --odin-accent-bright-rgb: 245, 185, 66;
+    --odin-accent-deep-rgb: 29, 78, 216;
+    --odin-accent-hex: #2563eb;
+    --odin-accent-light-hex: #1d4ed8;
+    --odin-accent-deep-hex: #d97706;
+  }
+
+  /* Dark Mode — Cold Obsidian & Glacial Cyan iOS 18 Glass */
+  html[data-odin-theme="dark-glacial"] {
+    color-scheme: dark;
+    --odin-bg: #040812;
+    --odin-header-bg: rgba(6, 13, 28, var(--odin-surface-alpha, 0.68));
+    --odin-surface-top: rgba(186, 230, 253, 0.13);
+    --odin-surface-mid: rgba(11, 23, 44, var(--odin-surface-alpha, 0.56));
+    --odin-surface-bot: rgba(5, 11, 24, 0.68);
+    --odin-surface-subtle-mid: rgba(10, 22, 42, 0.42);
+    --odin-surface-subtle-bot: rgba(4, 10, 22, 0.52);
+    --odin-segmented-bg: rgba(12, 26, 48, 0.58);
+    --odin-border: rgba(125, 211, 252, 0.22);
+    --odin-accent-rgb: 56, 189, 248;
+    --odin-accent-bright-rgb: 125, 211, 252;
+    --odin-accent-deep-rgb: 37, 99, 235;
+    --odin-accent-hex: #38bdf8;
+    --odin-accent-light-hex: #7dd3fc;
+    --odin-accent-deep-hex: #2563eb;
   }
 
   html[data-odin-glow="off"] {
@@ -179,6 +220,194 @@ html[data-odin-theme="titanium-slate"] .border-amber-400\/60,
 html[data-odin-theme="titanium-slate"] .border-amber-500\/30,
 html[data-odin-theme="titanium-slate"] .border-amber-500\/40 {
   border-color: rgba(125, 211, 252, 0.45);
+}
+
+/* Light Mode (light-prism) Semantic Readability & iOS 18 Glassmorphic Palette */
+html[data-odin-theme="light-prism"],
+html[data-odin-theme="light-prism"] body {
+  background-color: #f4f7fc;
+  color: #0f172a;
+}
+
+html[data-odin-theme="light-prism"] .text-white,
+html[data-odin-theme="light-prism"] .text-slate-100,
+html[data-odin-theme="light-prism"] .text-slate-200 {
+  color: #0f172a;
+}
+html[data-odin-theme="light-prism"] .text-slate-300 {
+  color: #334155;
+}
+html[data-odin-theme="light-prism"] .text-slate-400 {
+  color: #475569;
+}
+html[data-odin-theme="light-prism"] .text-amber-200,
+html[data-odin-theme="light-prism"] .text-amber-300,
+html[data-odin-theme="light-prism"] .text-amber-400 {
+  color: #1d4ed8;
+}
+html[data-odin-theme="light-prism"] .text-sky-200,
+html[data-odin-theme="light-prism"] .text-sky-300 {
+  color: #0369a1;
+}
+html[data-odin-theme="light-prism"] .text-emerald-200,
+html[data-odin-theme="light-prism"] .text-emerald-300,
+html[data-odin-theme="light-prism"] .text-emerald-400 {
+  color: #047857;
+}
+html[data-odin-theme="light-prism"] .text-rose-200,
+html[data-odin-theme="light-prism"] .text-rose-300,
+html[data-odin-theme="light-prism"] .text-rose-400 {
+  color: #be123c;
+}
+html[data-odin-theme="light-prism"] .bg-amber-500 {
+  background: linear-gradient(135deg, #f5b942 0%, #3b82f6 100%);
+  color: #ffffff;
+}
+html[data-odin-theme="light-prism"] .bg-amber-500.text-slate-950,
+html[data-odin-theme="light-prism"] .hover\:bg-amber-400:hover.text-slate-950 {
+  color: #ffffff;
+}
+html[data-odin-theme="light-prism"] .bg-amber-500\/10,
+html[data-odin-theme="light-prism"] .bg-amber-500\/15,
+html[data-odin-theme="light-prism"] .bg-amber-500\/20,
+html[data-odin-theme="light-prism"] .bg-amber-500\/25 {
+  background-color: rgba(59, 130, 246, 0.13);
+}
+html[data-odin-theme="light-prism"] .border-amber-400,
+html[data-odin-theme="light-prism"] .border-amber-400\/30,
+html[data-odin-theme="light-prism"] .border-amber-400\/35,
+html[data-odin-theme="light-prism"] .border-amber-400\/40,
+html[data-odin-theme="light-prism"] .border-amber-400\/45,
+html[data-odin-theme="light-prism"] .border-amber-400\/50,
+html[data-odin-theme="light-prism"] .border-amber-400\/60,
+html[data-odin-theme="light-prism"] .border-amber-500\/30,
+html[data-odin-theme="light-prism"] .border-amber-500\/40 {
+  border-color: rgba(37, 99, 235, 0.36);
+}
+html[data-odin-theme="light-prism"] .bg-black\/20,
+html[data-odin-theme="light-prism"] .bg-black\/25,
+html[data-odin-theme="light-prism"] .bg-black\/30,
+html[data-odin-theme="light-prism"] .bg-black\/35,
+html[data-odin-theme="light-prism"] .bg-black\/40,
+html[data-odin-theme="light-prism"] .bg-black\/45,
+html[data-odin-theme="light-prism"] .bg-black\/50,
+html[data-odin-theme="light-prism"] .bg-black\/60,
+html[data-odin-theme="light-prism"] .bg-slate-950\/95,
+html[data-odin-theme="light-prism"] .bg-slate-950\/70,
+html[data-odin-theme="light-prism"] .bg-slate-900 {
+  background-color: rgba(255, 255, 255, 0.72);
+  color: #0f172a;
+}
+html[data-odin-theme="light-prism"] .bg-white\/\[0\.03\],
+html[data-odin-theme="light-prism"] .bg-white\/\[0\.04\],
+html[data-odin-theme="light-prism"] .bg-white\/\[0\.05\],
+html[data-odin-theme="light-prism"] .bg-white\/\[0\.06\],
+html[data-odin-theme="light-prism"] .bg-white\/5 {
+  background-color: rgba(255, 255, 255, 0.56);
+}
+html[data-odin-theme="light-prism"] .bg-white\/\[0\.08\],
+html[data-odin-theme="light-prism"] .bg-white\/\[0\.12\],
+html[data-odin-theme="light-prism"] .bg-white\/10 {
+  background-color: rgba(255, 255, 255, 0.78);
+}
+html[data-odin-theme="light-prism"] .border-white\/\[0\.08\],
+html[data-odin-theme="light-prism"] .border-white\/5,
+html[data-odin-theme="light-prism"] .border-white\/10,
+html[data-odin-theme="light-prism"] .border-white\/15,
+html[data-odin-theme="light-prism"] .border-white\/20,
+html[data-odin-theme="light-prism"] .border-white\/25 {
+  border-color: rgba(15, 23, 42, 0.12);
+}
+html[data-odin-theme="light-prism"] .glass-tile,
+html[data-odin-theme="light-prism"] .glass-tile-subtle,
+html[data-odin-theme="light-prism"] .glass-segmented,
+html[data-odin-theme="light-prism"] .odin-header-surface {
+  backdrop-filter: blur(var(--odin-glass-blur, 22px)) saturate(195%);
+  -webkit-backdrop-filter: blur(var(--odin-glass-blur, 22px)) saturate(195%);
+  box-shadow: 0 14px 36px -14px rgba(30, 58, 138, 0.18),
+              0 0 calc(26px * var(--odin-glow-softness, 0.65) * var(--odin-glow-strength, 1)) rgba(245, 185, 66, 0.18),
+              inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.92),
+              inset 0 -1px 1px 0 rgba(59, 130, 246, 0.08);
+}
+html[data-odin-theme="light-prism"] .glass-tile:hover {
+  border-color: rgba(59, 130, 246, 0.38);
+  box-shadow: 0 18px 42px -12px rgba(30, 58, 138, 0.24),
+              0 0 calc(32px * var(--odin-glow-softness, 0.65) * var(--odin-glow-strength, 1)) rgba(59, 130, 246, 0.2),
+              inset 0 1px 2px 0 rgba(255, 255, 255, 0.98);
+}
+html[data-odin-theme="light-prism"] .glass-icon-box {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(238, 244, 255, 0.65) 100%);
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 1), 0 6px 18px rgba(30, 58, 138, 0.12);
+}
+html[data-odin-theme="light-prism"] button:not([class*="bg-amber-500"]):not([class*="bg-emerald-500"]):not([class*="bg-rose-500"]) {
+  backdrop-filter: blur(12px) saturate(165%);
+  -webkit-backdrop-filter: blur(12px) saturate(165%);
+}
+html[data-odin-theme="light-prism"] input,
+html[data-odin-theme="light-prism"] select,
+html[data-odin-theme="light-prism"] textarea {
+  color: #0f172a;
+}
+html[data-odin-theme="light-prism"] input::placeholder,
+html[data-odin-theme="light-prism"] textarea::placeholder {
+  color: #64748b;
+}
+html[data-odin-theme="light-prism"] option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+html[data-odin-theme="light-prism"] ::-webkit-scrollbar-thumb {
+  background: rgba(37, 99, 235, 0.28);
+}
+
+/* Dark Mode (dark-glacial) Cold Palette & iOS 18 Glassmorphism */
+html[data-odin-theme="dark-glacial"] .text-amber-200,
+html[data-odin-theme="dark-glacial"] .text-amber-300,
+html[data-odin-theme="dark-glacial"] .text-amber-400 {
+  color: #7dd3fc;
+}
+html[data-odin-theme="dark-glacial"] .bg-amber-500 {
+  background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+  color: #020617;
+}
+html[data-odin-theme="dark-glacial"] .bg-amber-500\/10,
+html[data-odin-theme="dark-glacial"] .bg-amber-500\/15,
+html[data-odin-theme="dark-glacial"] .bg-amber-500\/20,
+html[data-odin-theme="dark-glacial"] .bg-amber-500\/25 {
+  background-color: rgba(56, 189, 248, 0.16);
+}
+html[data-odin-theme="dark-glacial"] .border-amber-400,
+html[data-odin-theme="dark-glacial"] .border-amber-400\/30,
+html[data-odin-theme="dark-glacial"] .border-amber-400\/35,
+html[data-odin-theme="dark-glacial"] .border-amber-400\/40,
+html[data-odin-theme="dark-glacial"] .border-amber-400\/45,
+html[data-odin-theme="dark-glacial"] .border-amber-400\/50,
+html[data-odin-theme="dark-glacial"] .border-amber-400\/60,
+html[data-odin-theme="dark-glacial"] .border-amber-500\/30,
+html[data-odin-theme="dark-glacial"] .border-amber-500\/40 {
+  border-color: rgba(125, 211, 252, 0.42);
+}
+html[data-odin-theme="dark-glacial"] .glass-tile,
+html[data-odin-theme="dark-glacial"] .glass-tile-subtle,
+html[data-odin-theme="dark-glacial"] .glass-segmented,
+html[data-odin-theme="dark-glacial"] .odin-header-surface {
+  backdrop-filter: blur(var(--odin-glass-blur, 22px)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--odin-glass-blur, 22px)) saturate(185%);
+  box-shadow: 0 16px 40px -12px rgba(2, 6, 23, 0.85),
+              0 0 calc(28px * var(--odin-glow-softness, 0.65) * var(--odin-glow-strength, 1)) rgba(56, 189, 248, 0.14),
+              inset 0 1px 1.5px 0 rgba(224, 242, 254, 0.24),
+              inset 0 -1px 1px 0 rgba(2, 6, 23, 0.45);
+}
+html[data-odin-theme="dark-glacial"] .glass-tile:hover {
+  border-color: rgba(125, 211, 252, 0.5);
+  box-shadow: 0 20px 46px -10px rgba(2, 6, 23, 0.9),
+              0 0 calc(34px * var(--odin-glow-softness, 0.65) * var(--odin-glow-strength, 1)) rgba(56, 189, 248, 0.24),
+              inset 0 1px 2px 0 rgba(224, 242, 254, 0.34);
+}
+html[data-odin-theme="dark-glacial"] button:not([class*="bg-amber-500"]):not([class*="bg-emerald-500"]):not([class*="bg-rose-500"]) {
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
 }
 
 /* Header & Footer theme surfaces */
