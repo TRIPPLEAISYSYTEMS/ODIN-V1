@@ -348,7 +348,7 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
                       <td className="py-2.5 px-3 text-slate-300">
                         <div>{t.date}</div>
                         <div className="text-[10px] text-slate-400">
-                          {t.timeUTC} UTC · {t.session || '—'}
+                          {t.createdAtMicros ? formatMicrosTimeUTC(t.createdAtMicros) : t.timeUTC} UTC · {t.session || '—'}
                         </div>
                       </td>
                       <td className="py-2.5 px-3">

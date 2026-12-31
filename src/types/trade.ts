@@ -190,6 +190,8 @@ export interface TradeTrackingState {
   maeR?: number;
   breakevenMoved?: boolean;
   closedAt?: number;
+  openedAtMicros?: string;
+  closedAtMicros?: string;
   exitReason?: 'TP_HIT' | 'SL_HIT' | 'BE_HIT' | 'MANUAL_CLOSE';
   milestones: TradeProgressMilestone[];
 }
@@ -238,6 +240,9 @@ export interface Trade {
   lessonsLearned?: string;
   tags?: string[];
   mt5Execution?: import('./mt5').TradeMt5Execution;
+  execution?: import('./execution').BrokerOrderRecord;
+  rawBrokerEvents?: import('./execution').RawBrokerEvent[];
+  auditTrail?: import('./execution').JournalAuditEntry[];
   createdAt: number;
   updatedAt: number;
   createdAtMicros?: string;          // YYYY-MM-DDTHH:mm:ss.uuuuuuZ
@@ -280,6 +285,8 @@ export interface TradingAccount {
   transactions: AccountTransaction[];
   createdAt: number;
   updatedAt: number;
+  createdAtMicros?: string;
+  updatedAtMicros?: string;
 }
 
 export interface StrategyRule {
@@ -317,6 +324,9 @@ export interface CustomStrategy {
   attachments?: StrategyAttachment[];
   isDefault?: boolean;
   createdAt: number;
+  updatedAt?: number;
+  createdAtMicros?: string;
+  updatedAtMicros?: string;
 }
 
 export interface EconomicNewsEvent {

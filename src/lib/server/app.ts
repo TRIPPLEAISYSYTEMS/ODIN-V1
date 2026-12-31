@@ -41,6 +41,15 @@ import {
 } from './security.js';
 import { Mt5BridgeError, Mt5Manager } from './mt5Service.js';
 import {
+  BrokerBridgeService,
+  CreateBrokerConnectionSchema,
+  UpdateBrokerConnectionSchema,
+  ExecuteBrokerOrderSchema,
+  BridgeHeartbeatSchema,
+  BridgeAckSchema,
+  generateMtEaScript,
+} from './brokerBridge.js';
+import {
   DEFAULT_AI_MODELS,
   DEFAULT_PUBLIC_NEWS_FEEDS,
   PROVIDER_BASE_URL_DEFAULTS,
@@ -120,6 +129,7 @@ export interface CreateAppOptions {
   ownerAdminEmails?: string[];
   sessionTracker?: SessionPolicyTracker;
   nowFn?: () => number;
+  brokerBridge?: BrokerBridgeService;
 }
 
 class HttpStatusError extends Error {
@@ -415,7 +425,13 @@ export function createApp(options: CreateAppOptions = {}): Express {
       req.path === '/mt5/ea/poll' ||
       req.path === '/api/mt5/ea/poll' ||
       req.path === '/mt5/ea/report' ||
-      req.path === '/api/mt5/ea/report'
+      req.path === '/api/mt5/ea/report' ||
+      req.path === '/brokers/mt/bridge/heartbeat' ||
+      req.path === '/api/brokers/mt/bridge/heartbeat' ||
+      req.path === '/brokers/mt/bridge/commands' ||
+      req.path === '/api/brokers/mt/bridge/commands' ||
+      req.path === '/brokers/mt/bridge/ack' ||
+      req.path === '/api/brokers/mt/bridge/ack'
     ) {
       return next();
     }
@@ -4153,6 +4169,183 @@ Respond strictly as JSON matching the schema.`;
     } catch (err) {
       return handleMt5Error(res, err);
     }
+  });
+
+  // --- Native Broker & MetaTrader (MT4/MT5) Connections & Execution ---
+  const brokerBridge =
+    options.brokerBridge ||
+    new BrokerBridgeService({
+      fetchImpl: options.fetchImpl,
+      isCloudMode,
+    });
+  app.locals.brokerBridge = brokerBridge;
+
+  const resolveBrokerUserId = (req: Request, res: Response): string | null => {
+    const uid = (req as any).user?.id as string | undefined;
+    if (uid) return uid;
+    if (!isCloudMode) return 'local-user';
+    res.status(401).json({ error: 'Unauthorized: authenticated user required.' });
+    return null;
+  };
+
+  app.get('/api/brokers/connections', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const connections = brokerBridge.listConnections(userId);
+    const snapshots: Record<string, any> = {};
+    for (const c of connections) {
+      const snap = brokerBridge.getSnapshot(userId, c.id);
+      if (snap) snapshots[c.id] = snap;
+    }
+    return res.json({ connections, snapshots });
+  });
+
+  app.post('/api/brokers/connections', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const parsed = CreateBrokerConnectionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid broker connection: ${issues.join('; ')}` });
+    }
+    try {
+      const created = brokerBridge.createConnection(userId, parsed.data);
+      return res.status(201).json(created);
+    } catch (err: any) {
+      return res.status(400).json({ error: String(err?.message || 'Failed to create broker connection.') });
+    }
+  });
+
+  app.put('/api/brokers/connections/:id', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const parsed = UpdateBrokerConnectionSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid update payload: ${issues.join('; ')}` });
+    }
+    try {
+      const updated = brokerBridge.updateConnection(userId, String(req.params.id), parsed.data);
+      if (!updated) return res.status(404).json({ error: 'Broker connection not found.' });
+      return res.json(updated);
+    } catch (err: any) {
+      return res.status(400).json({ error: String(err?.message || 'Failed to update broker connection.') });
+    }
+  });
+
+  app.delete('/api/brokers/connections/:id', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const ok = brokerBridge.deleteConnection(userId, String(req.params.id));
+    if (!ok) return res.status(404).json({ error: 'Broker connection not found.' });
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/brokers/connections/:id/test', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const result = await brokerBridge.testConnection(userId, String(req.params.id));
+    return res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post('/api/brokers/connections/:id/sync', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const result = await brokerBridge.syncAccount(userId, String(req.params.id));
+    return res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.get('/api/brokers/connections/:id/commands', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const conn = brokerBridge.getConnection(userId, String(req.params.id));
+    if (!conn) return res.status(404).json({ error: 'Broker connection not found.' });
+    return res.json({ commands: brokerBridge.listCommands(userId, conn.id) });
+  });
+
+  app.post('/api/brokers/connections/:id/orders', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const parsed = ExecuteBrokerOrderSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid order request: ${issues.join('; ')}` });
+    }
+    const result = await brokerBridge.executeOrder(userId, String(req.params.id), parsed.data);
+    return res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.get('/api/brokers/connections/:id/ea-script', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const userId = resolveBrokerUserId(req, res);
+    if (!userId) return;
+    const conn = brokerBridge.getConnection(userId, String(req.params.id));
+    if (!conn || (conn.platform !== 'MT5_EA' && conn.platform !== 'MT4_EA')) {
+      return res.status(404).json({ error: 'MetaTrader EA bridge connection not found.' });
+    }
+    const proto = req.headers['x-forwarded-proto']?.toString().split(',')[0]?.trim() || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host']?.toString().split(',')[0]?.trim() || req.get('host') || 'localhost:3000';
+    const script = generateMtEaScript(conn.platform, {
+      connectionId: conn.id,
+      serverBaseUrl: `${proto}://${host}`,
+    });
+    return res.json(script);
+  });
+
+  // Token-authenticated MT4/MT5 Expert Advisor bridge webhook endpoints
+  app.post('/api/brokers/mt/bridge/heartbeat', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = BridgeHeartbeatSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid bridge heartbeat: ${issues.join('; ')}` });
+    }
+    const token =
+      typeof req.headers['x-odin-bridge-token'] === 'string'
+        ? req.headers['x-odin-bridge-token'].trim()
+        : undefined;
+    const conn = brokerBridge.authenticateBridge(parsed.data.connectionId, token);
+    if (!conn) return res.status(401).json({ error: 'Unauthorized: invalid bridge token.' });
+    const snapshot = brokerBridge.handleBridgeHeartbeat(conn, parsed.data);
+    return res.json({ ok: true, snapshot });
+  });
+
+  app.get('/api/brokers/mt/bridge/commands', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const connectionId = String(req.query.connectionId || '').trim();
+    const token =
+      typeof req.headers['x-odin-bridge-token'] === 'string'
+        ? req.headers['x-odin-bridge-token'].trim()
+        : undefined;
+    const conn = brokerBridge.authenticateBridge(connectionId, token);
+    if (!conn) return res.status(401).json({ error: 'Unauthorized: invalid bridge token.' });
+    return res.json({ ok: true, commands: brokerBridge.pollBridgeCommands(conn) });
+  });
+
+  app.post('/api/brokers/mt/bridge/ack', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = BridgeAckSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid bridge ack: ${issues.join('; ')}` });
+    }
+    const token =
+      typeof req.headers['x-odin-bridge-token'] === 'string'
+        ? req.headers['x-odin-bridge-token'].trim()
+        : undefined;
+    const conn = brokerBridge.authenticateBridge(parsed.data.connectionId, token);
+    if (!conn) return res.status(401).json({ error: 'Unauthorized: invalid bridge token.' });
+    const command = brokerBridge.acknowledgeBridgeCommand(conn, parsed.data);
+    if (!command) return res.status(404).json({ error: 'Command not found.' });
+    return res.json({ ok: true, command });
   });
 
   app.get('/api/calendar/events', async (req: Request, res: Response) => {

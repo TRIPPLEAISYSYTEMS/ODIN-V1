@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 
 const { mockAuth } = vi.hoisted(() => ({
   mockAuth: {
@@ -67,11 +67,13 @@ vi.mock('../../lib/db', () => ({
 
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
+  DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
   DEFAULT_PRE_TRADING_CHECKLIST,
   DEFAULT_USER_SETTINGS,
   Trade,
   UserSettings,
 } from '../../types/trade';
+import { playNotificationChime } from '../soundAlert';
 import { analyzeCoachTelemetry, evaluateImmediateTiltWarning } from '../postTradeCoach';
 import { hydrateSettingsWithDefaults, mergeUserSettingsPreservingFields } from '../settingsMigration';
 import { settingsToDbRecord, dbRecordToSettings } from '../tradeMappers';
@@ -269,13 +271,32 @@ describe('Notifications, AI Post-Trade Coach & Quick Command Workflow', () => {
     expect(checklistGapWarning?.title).toContain('Checklist Gap');
   });
 
-  it('persists notificationPreferences through migration helpers and Supabase DB mappers', () => {
+  it('persists notificationPreferences (including 3s default, tones, volume & Scout settings) through migration and DB mappers', () => {
+    expect(DEFAULT_NOTIFICATION_PREFERENCES.popupDurationSec).toBe(3);
+
     const customSettings: UserSettings = {
       ...DEFAULT_USER_SETTINGS,
       notificationPreferences: {
         ...DEFAULT_NOTIFICATION_PREFERENCES,
         soundChime: false,
+        soundTone: 'urgent',
+        soundVolume: 35,
+        popupDurationSec: 6,
+        criticalDurationSec: 10,
+        maxVisibleToasts: 2,
         browserPush: true,
+        scout: {
+          ...DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+          popupEnabled: false,
+          popupDurationSec: 8,
+          soundEnabled: false,
+          soundTone: 'pulse',
+          browserPush: true,
+          newSetups: true,
+          batchAutoLog: false,
+          outcomes: true,
+          minGrade: 'A',
+        },
         categories: {
           ...DEFAULT_NOTIFICATION_PREFERENCES.categories,
           killZone: false,
@@ -285,19 +306,202 @@ describe('Notifications, AI Post-Trade Coach & Quick Command Workflow', () => {
 
     const hydrated = hydrateSettingsWithDefaults({ ...customSettings });
     expect(hydrated.notificationPreferences?.soundChime).toBe(false);
+    expect(hydrated.notificationPreferences?.soundTone).toBe('urgent');
+    expect(hydrated.notificationPreferences?.soundVolume).toBe(35);
+    expect(hydrated.notificationPreferences?.popupDurationSec).toBe(6);
+    expect(hydrated.notificationPreferences?.criticalDurationSec).toBe(10);
+    expect(hydrated.notificationPreferences?.maxVisibleToasts).toBe(2);
     expect(hydrated.notificationPreferences?.browserPush).toBe(true);
+    expect(hydrated.notificationPreferences?.scout?.popupEnabled).toBe(false);
+    expect(hydrated.notificationPreferences?.scout?.popupDurationSec).toBe(8);
+    expect(hydrated.notificationPreferences?.scout?.soundTone).toBe('pulse');
+    expect(hydrated.notificationPreferences?.scout?.batchAutoLog).toBe(false);
+    expect(hydrated.notificationPreferences?.scout?.outcomes).toBe(true);
+    expect(hydrated.notificationPreferences?.scout?.minGrade).toBe('A');
     expect(hydrated.notificationPreferences?.categories.killZone).toBe(false);
     expect(hydrated.notificationPreferences?.categories.coachTilt).toBe(true);
 
-    const merged = mergeUserSettingsPreservingFields(hydrated, { username: 'AlphaTrader' });
+    // Clamps out-of-range values safely
+    const clamped = hydrateSettingsWithDefaults({
+      ...DEFAULT_USER_SETTINGS,
+      notificationPreferences: {
+        ...DEFAULT_NOTIFICATION_PREFERENCES,
+        popupDurationSec: 99,
+        soundVolume: 150,
+        maxVisibleToasts: 20,
+        scout: {
+          ...DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+          minGrade: 'B',
+          popupDurationSec: 0,
+        },
+      },
+    });
+    expect(clamped.notificationPreferences?.popupDurationSec).toBe(30);
+    expect(clamped.notificationPreferences?.soundVolume).toBe(100);
+    expect(clamped.notificationPreferences?.maxVisibleToasts).toBe(6);
+    expect(clamped.notificationPreferences?.scout?.minGrade).toBe('B');
+    expect(clamped.notificationPreferences?.scout?.popupDurationSec).toBe(1);
+
+    // Deep-merges partial Scout notification patches without losing sibling fields
+    const merged = mergeUserSettingsPreservingFields(hydrated, {
+      username: 'AlphaTrader',
+      notificationPreferences: {
+        ...hydrated.notificationPreferences!,
+        scout: {
+          ...hydrated.notificationPreferences!.scout!,
+          soundEnabled: true,
+        },
+      },
+    });
     expect(merged.notificationPreferences?.soundChime).toBe(false);
     expect(merged.notificationPreferences?.categories.killZone).toBe(false);
+    expect(merged.notificationPreferences?.scout?.soundEnabled).toBe(true);
+    expect(merged.notificationPreferences?.scout?.batchAutoLog).toBe(false);
+    expect(merged.notificationPreferences?.scout?.minGrade).toBe('A');
 
     const dbRow = settingsToDbRecord(customSettings, 'user-1', 1000);
     const restored = dbRecordToSettings(dbRow);
     expect(restored.notificationPreferences?.soundChime).toBe(false);
+    expect(restored.notificationPreferences?.soundTone).toBe('urgent');
+    expect(restored.notificationPreferences?.soundVolume).toBe(35);
+    expect(restored.notificationPreferences?.popupDurationSec).toBe(6);
+    expect(restored.notificationPreferences?.criticalDurationSec).toBe(10);
+    expect(restored.notificationPreferences?.maxVisibleToasts).toBe(2);
     expect(restored.notificationPreferences?.browserPush).toBe(true);
+    expect(restored.notificationPreferences?.scout?.soundTone).toBe('pulse');
+    expect(restored.notificationPreferences?.scout?.popupEnabled).toBe(false);
+    expect(restored.notificationPreferences?.scout?.minGrade).toBe('A');
     expect(restored.notificationPreferences?.categories.killZone).toBe(false);
+  });
+
+  it('auto-dismisses toast popups after 3 seconds by default and respects sticky/maxVisible/Scout popup toggles', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-31T15:00:00Z'));
+
+    const oscillatorSpy = vi.fn();
+    const gainValueSpy = vi.fn();
+    class FakeAudioContext {
+      currentTime = 0;
+      state = 'running';
+      destination = {};
+      createOscillator() {
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          connect: vi.fn(),
+          start: oscillatorSpy,
+          stop: vi.fn(),
+        };
+      }
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: gainValueSpy,
+            linearRampToValueAtTime: gainValueSpy,
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        };
+      }
+      resume() {
+        return Promise.resolve();
+      }
+      close() {
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+
+    // Sound engine handles all custom tones and silent volume safely
+    playNotificationChime('info', { tone: 'radar', volume: 40 });
+    expect(oscillatorSpy).toHaveBeenCalled();
+    const callsBeforeZero = oscillatorSpy.mock.calls.length;
+    playNotificationChime('warning', { tone: 'urgent', volume: 0 });
+    expect(oscillatorSpy.mock.calls.length).toBe(callsBeforeZero);
+
+    let ctx!: ReturnType<typeof useTrading>;
+    const Probe: React.FC = () => {
+      ctx = useTrading();
+      return (
+        <div>
+          <span data-testid="toast-count">{ctx.activeToastNotifications.length}</span>
+          <span data-testid="inbox-count">{ctx.notifications.length}</span>
+        </div>
+      );
+    };
+
+    render(
+      <TradingProvider>
+        <Probe />
+      </TradingProvider>
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Default toast disappears after 3 seconds
+    act(() => {
+      ctx.pushNotification({
+        category: 'TRADE',
+        severity: 'success',
+        title: 'Quick TP Alert',
+        message: 'Hit +2R target.',
+      });
+    });
+    expect(screen.getByTestId('toast-count').textContent).toBe('1');
+
+    act(() => {
+      vi.advanceTimersByTime(2900);
+    });
+    expect(screen.getByTestId('toast-count').textContent).toBe('1');
+
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(screen.getByTestId('toast-count').textContent).toBe('0');
+
+    // Longer custom duration (20s) stays visible past default 3s; maxVisibleToasts caps visible popups
+    act(() => {
+      ctx.updateSettings({
+        notificationPreferences: {
+          ...DEFAULT_NOTIFICATION_PREFERENCES,
+          popupDurationSec: 20,
+          maxVisibleToasts: 2,
+          scout: {
+            ...DEFAULT_SCOUT_NOTIFICATION_PREFERENCES,
+            popupEnabled: false,
+          },
+        },
+      });
+    });
+
+    act(() => {
+      ctx.pushNotification({ category: 'TRADE', severity: 'info', title: 'T1', message: 'm1' });
+      ctx.pushNotification({ category: 'TRADE', severity: 'info', title: 'T2', message: 'm2' });
+      ctx.pushNotification({ category: 'TRADE', severity: 'info', title: 'T3', message: 'm3' });
+    });
+    expect(screen.getByTestId('toast-count').textContent).toBe('2');
+
+    act(() => {
+      vi.advanceTimersByTime(15000);
+    });
+    expect(screen.getByTestId('toast-count').textContent).toBe('2');
+
+    // Scout notification with popupEnabled=false goes to bell inbox only (no popup)
+    const inboxBefore = Number(screen.getByTestId('inbox-count').textContent);
+    act(() => {
+      ctx.pushNotification({
+        category: 'SCOUT',
+        severity: 'info',
+        title: 'Scout Setup EUR/USD',
+        message: 'Fresh tap on OB.',
+        actionScoutAlertId: 'scout-123',
+      });
+    });
+    expect(Number(screen.getByTestId('inbox-count').textContent)).toBe(inboxBefore + 1);
+    expect(screen.getByTestId('toast-count').textContent).toBe('2');
   });
 
   it('renders Header Notification Center, filters categories, clears unread count, and navigates to Notification Settings', async () => {
@@ -395,6 +599,51 @@ describe('Notifications, AI Post-Trade Coach & Quick Command Workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send Test Notification/i }));
     await waitFor(() => {
       expect(Number(screen.getByTestId('unread-count').textContent)).toBeGreaterThanOrEqual(1);
+    });
+
+    // Global pop-up duration, max visible, tone & volume controls
+    fireEvent.click(screen.getByRole('button', { name: /^5s$/i }));
+    await waitFor(() => {
+      expect(ctx.settings.notificationPreferences?.popupDurationSec).toBe(5);
+    });
+
+    fireEvent.change(screen.getByLabelText(/Popup auto-dismiss duration seconds/i), {
+      target: { value: '7' },
+    });
+    await waitFor(() => {
+      expect(ctx.settings.notificationPreferences?.popupDurationSec).toBe(7);
+    });
+
+    fireEvent.change(screen.getByLabelText(/Global notification sound tone/i), {
+      target: { value: 'urgent' },
+    });
+    fireEvent.change(screen.getByLabelText(/Global notification sound volume/i), {
+      target: { value: '40' },
+    });
+    fireEvent.change(screen.getByLabelText(/Max visible popup notifications/i), {
+      target: { value: '2' },
+    });
+    await waitFor(() => {
+      expect(ctx.settings.notificationPreferences?.soundTone).toBe('urgent');
+      expect(ctx.settings.notificationPreferences?.soundVolume).toBe(40);
+      expect(ctx.settings.notificationPreferences?.maxVisibleToasts).toBe(2);
+    });
+
+    // Scout notification customization controls
+    fireEvent.change(screen.getByLabelText(/Scout popup duration/i), {
+      target: { value: '8' },
+    });
+    fireEvent.change(screen.getByLabelText(/Scout sound tone/i), {
+      target: { value: 'pulse' },
+    });
+    fireEvent.change(screen.getByLabelText(/Minimum Scout setup grade for alerts/i), {
+      target: { value: 'A' },
+    });
+
+    await waitFor(() => {
+      expect(ctx.settings.notificationPreferences?.scout?.popupDurationSec).toBe(8);
+      expect(ctx.settings.notificationPreferences?.scout?.soundTone).toBe('pulse');
+      expect(ctx.settings.notificationPreferences?.scout?.minGrade).toBe('A');
     });
   });
 

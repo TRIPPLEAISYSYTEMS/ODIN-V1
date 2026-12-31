@@ -4,6 +4,7 @@ import { tradeToDbRecord, dbRecordToTrade } from './tradeMappers';
 import { calculateMetrics } from './metrics';
 import { evaluateGates } from './riskGate';
 import { getTradingDayKey, getTradingDayKeyFromDate } from './tradingDay';
+import { nowMicrosIso } from './timestamps';
 
 export interface AuditCheckItem {
   id: string;
@@ -177,7 +178,7 @@ export function runFullSystemAudit(
   const overallStatus: SystemAuditReport['overallStatus'] =
     failedCount > 0 ? 'FAILURES_DETECTED' : warnCount > 0 ? 'ATTENTION_NEEDED' : 'HEALTHY_VERIFIED';
 
-  const timestamp = new Date().toISOString();
+  const timestamp = nowMicrosIso();
 
   const markdownReport = `# ODIN SYSTEM REAL-TIME AUDIT REPORT
 **Timestamp (UTC)**: ${timestamp}  

@@ -22,6 +22,10 @@ import { IntegrationsSection, AI_PROVIDER_PRESETS } from './settings/Integration
 import { WidgetsSection } from './settings/WidgetsSection';
 import { StrategyIndicatorsCard } from './settings/StrategyIndicatorsCard';
 import { NotificationsSettingsSection } from './settings/NotificationsSettingsSection';
+import { BrokerConnectionsCard } from './settings/BrokerConnectionsCard';
+import { NativeExecutionModal } from './journal/NativeExecutionModal';
+import { listBrokerConnections, mapBrokerDealToTrade } from '../lib/brokerClient';
+import type { BrokerConnectionPublic } from '../types/broker';
 import {
   SCOUT_TEST_DEMO_ACCOUNT_NAME,
   computeScoutTestDemoSummary,
@@ -190,12 +194,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
     clearRequestedSettingsTab,
     triggerTestNotification,
     openScoutJournal,
+    addTrade,
   } = useTrading();
 
   const { activeInstruments, allInstruments, addInstrument, restoreInstrument, archiveInstrument } = useInstruments();
   const [isPairManagerOpen, setIsPairManagerOpen] = useState(false);
   const [editingInstrument, setEditingInstrument] = useState<Instrument | null>(null);
   const [pendingImport, setPendingImport] = useState<{ file: File; preview: ImportPreview } | null>(null);
+  const [brokerTicketState, setBrokerTicketState] = useState<{
+    open: boolean;
+    connections: BrokerConnectionPublic[];
+    initialConnectionId?: string;
+  }>({ open: false, connections: [] });
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>('profile');
   const [dataNotice, setDataNotice] = useState<string | null>(null);
@@ -994,6 +1004,47 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
                 </div>
               );
             })()}
+
+            <BrokerConnectionsCard
+              accounts={accounts}
+              onOpenTradeTicket={async (connection) => {
+                try {
+                  const res = await listBrokerConnections();
+                  setBrokerTicketState({
+                    open: true,
+                    connections: res.connections.length > 0 ? res.connections : [connection],
+                    initialConnectionId: connection.id,
+                  });
+                } catch {
+                  setBrokerTicketState({
+                    open: true,
+                    connections: [connection],
+                    initialConnectionId: connection.id,
+                  });
+                }
+              }}
+              onSyncDeals={(connection, snapshot) => {
+                if (typeof addTrade !== 'function' || !Array.isArray(snapshot.recentDeals) || snapshot.recentDeals.length === 0) {
+                  return;
+                }
+                const existingExecIds = new Set(
+                  trades
+                    .flatMap((t) => t.rawBrokerEvents || [])
+                    .map((ev) => ev.eventId)
+                );
+                let importedCount = 0;
+                for (const deal of snapshot.recentDeals) {
+                  if (existingExecIds.has(deal.brokerExecutionId)) continue;
+                  const mapped = mapBrokerDealToTrade(deal, connection, snapshot.equity);
+                  addTrade(mapped, { overrideReason: `Broker-confirmed deal sync (${connection.label})` });
+                  existingExecIds.add(deal.brokerExecutionId);
+                  importedCount += 1;
+                }
+                if (importedCount > 0) {
+                  setDataNotice(`Synced ${importedCount} broker-confirmed deal${importedCount === 1 ? '' : 's'} from ${connection.label}.`);
+                }
+              }}
+            />
           </div>
         )}
 
@@ -2456,6 +2507,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onClose }) =
           onClose={() => setPendingImport(null)}
         />
       )}
+      <NativeExecutionModal
+        isOpen={brokerTicketState.open}
+        connections={brokerTicketState.connections}
+        initialConnectionId={brokerTicketState.initialConnectionId}
+        onClose={() => setBrokerTicketState((prev) => ({ ...prev, open: false }))}
+      />
     </form>
   );
 };

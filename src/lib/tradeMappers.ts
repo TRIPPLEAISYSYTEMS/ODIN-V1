@@ -62,6 +62,13 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
       source: trade.source ?? null,
       ...(trade.tracking ? { tracking: trade.tracking } : {}),
       ...(trade.mt5Execution ? { mt5Execution: trade.mt5Execution } : {}),
+      ...(trade.execution ? { execution: trade.execution } : {}),
+      ...(Array.isArray(trade.rawBrokerEvents) && trade.rawBrokerEvents.length > 0
+        ? { rawBrokerEvents: trade.rawBrokerEvents }
+        : {}),
+      ...(Array.isArray(trade.auditTrail) && trade.auditTrail.length > 0
+        ? { auditTrail: trade.auditTrail }
+        : {}),
       ...(trade.createdAtMicros ? { createdAtMicros: trade.createdAtMicros } : {}),
       ...(trade.updatedAtMicros ? { updatedAtMicros: trade.updatedAtMicros } : {}),
       ...(trade.closedAtMicros ? { closedAtMicros: trade.closedAtMicros } : {}),
@@ -74,8 +81,8 @@ export function tradeToDbRecord(trade: Trade, userId: string) {
     notes: trade.notes || '',
     lessons_learned: trade.lessonsLearned || '',
     tags: trade.tags || [],
-    created_at: new Date(trade.createdAt || Date.now()).toISOString(),
-    updated_at: new Date(trade.updatedAt || Date.now()).toISOString(),
+    created_at: trade.createdAtMicros || new Date(trade.createdAt || Date.now()).toISOString(),
+    updated_at: trade.updatedAtMicros || new Date(trade.updatedAt || Date.now()).toISOString(),
   };
 }
 
@@ -138,6 +145,9 @@ export function dbRecordToTrade(row: any): Trade {
     source: sourceVal === null ? undefined : sourceVal,
     ...(execMeta.tracking && typeof execMeta.tracking === 'object' ? { tracking: execMeta.tracking } : {}),
     ...(execMeta.mt5Execution && typeof execMeta.mt5Execution === 'object' ? { mt5Execution: execMeta.mt5Execution } : {}),
+    ...(execMeta.execution && typeof execMeta.execution === 'object' ? { execution: execMeta.execution } : {}),
+    ...(Array.isArray(execMeta.rawBrokerEvents) ? { rawBrokerEvents: execMeta.rawBrokerEvents } : {}),
+    ...(Array.isArray(execMeta.auditTrail) ? { auditTrail: execMeta.auditTrail } : {}),
     screenshots: coerceArray(safeRow.screenshots, 'trades', 'screenshots'),
     mindset: safeRow.mindset || 'Calm & Objective',
     notes: typeof safeRow.notes === 'string' ? safeRow.notes : '',
@@ -173,8 +183,8 @@ export function accountToDbRecord(account: TradingAccount, userId: string) {
     strategy_id: account.strategyId ?? null,
     prop_firm_config: account.propFirmConfig ?? null,
     transactions: account.transactions || [],
-    created_at: new Date(account.createdAt || Date.now()).toISOString(),
-    updated_at: new Date(account.updatedAt || Date.now()).toISOString(),
+    created_at: account.createdAtMicros || new Date(account.createdAt || Date.now()).toISOString(),
+    updated_at: account.updatedAtMicros || new Date(account.updatedAt || Date.now()).toISOString(),
   };
 }
 
@@ -202,6 +212,12 @@ export function dbRecordToAccount(row: any): TradingAccount {
     transactions: coerceArray(safeRow.transactions, 'trading_accounts', 'transactions'),
     createdAt: coerceTimestampMs(safeRow.created_at, nowFallback, 'trading_accounts', 'created_at'),
     updatedAt: coerceTimestampMs(safeRow.updated_at, nowFallback, 'trading_accounts', 'updated_at'),
+    ...(typeof safeRow.created_at === 'string' && /\.\d{6}Z$/.test(safeRow.created_at)
+      ? { createdAtMicros: safeRow.created_at }
+      : {}),
+    ...(typeof safeRow.updated_at === 'string' && /\.\d{6}Z$/.test(safeRow.updated_at)
+      ? { updatedAtMicros: safeRow.updated_at }
+      : {}),
   };
 }
 
@@ -225,8 +241,8 @@ export function strategyToDbRecord(strategy: CustomStrategy & { updatedAt?: numb
       ...(typeof strategy.isDefault === 'boolean' ? { isDefault: strategy.isDefault } : {}),
       updatedAt: updatedMs,
     },
-    created_at: new Date(strategy.createdAt || Date.now()).toISOString(),
-    updated_at: new Date(updatedMs).toISOString(),
+    created_at: strategy.createdAtMicros || new Date(strategy.createdAt || Date.now()).toISOString(),
+    updated_at: strategy.updatedAtMicros || new Date(updatedMs).toISOString(),
   };
 }
 
@@ -250,6 +266,12 @@ export function dbRecordToStrategy(row: any): CustomStrategy & { updatedAt?: num
     ...(typeof payload.isDefault === 'boolean' ? { isDefault: payload.isDefault } : {}),
     createdAt: createdMs,
     updatedAt: updatedMs,
+    ...(typeof safeRow.created_at === 'string' && /\.\d{6}Z$/.test(safeRow.created_at)
+      ? { createdAtMicros: safeRow.created_at }
+      : {}),
+    ...(typeof safeRow.updated_at === 'string' && /\.\d{6}Z$/.test(safeRow.updated_at)
+      ? { updatedAtMicros: safeRow.updated_at }
+      : {}),
   };
 }
 

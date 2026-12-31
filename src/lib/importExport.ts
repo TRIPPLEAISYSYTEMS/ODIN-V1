@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { Trade, TradingAccount, CustomStrategy } from '../types/trade';
 import { formatMicrosIso, formatMicrosTimeUTC } from './time/microseconds';
+import { reconcileTradePnL } from './executionEngine';
+import type { CostAssumptionProfile, CostAssumptionTier } from '../types/execution';
 
 export const TradeZodSchema = z.object({
   id: z.string(),
@@ -48,6 +50,13 @@ export const TradeZodSchema = z.object({
     )
     .optional(),
   tracking: z.any().optional(),
+  mt5Execution: z.any().optional(),
+  execution: z.any().optional(),
+  rawBrokerEvents: z.array(z.any()).optional(),
+  auditTrail: z.array(z.any()).optional(),
+  createdAtMicros: z.string().optional(),
+  updatedAtMicros: z.string().optional(),
+  closedAtMicros: z.string().optional(),
   createdAt: z.number().optional().default(() => Date.now()),
   updatedAt: z.number().optional().default(() => Date.now()),
 });
@@ -110,7 +119,7 @@ export function buildSafeExportPayload(input: {
 }): ExportDataPayload {
   return {
     schemaVersion: 1,
-    exportedAt: input.exportedAt || new Date().toISOString(),
+    exportedAt: input.exportedAt ? formatMicrosIso(input.exportedAt) : formatMicrosIso(Date.now()),
     trades: scrubCredentialsDeep(input.trades || []),
     accounts: scrubCredentialsDeep(input.accounts || []),
     strategies: scrubCredentialsDeep(input.strategies || []),
@@ -294,7 +303,10 @@ function escapeCsvField(val: any): string {
   return `"${str}"`;
 }
 
-export function exportToCSV(trades: Trade[]): void {
+export function exportToCSV(
+  trades: Trade[],
+  options?: { costAssumptionTier?: CostAssumptionTier; costProfiles?: CostAssumptionProfile[] }
+): void {
   if (trades.length === 0) return;
 
   const headers = [
@@ -303,6 +315,14 @@ export function exportToCSV(trades: Trade[]): void {
     'Timestamp_UTC_Micros',
     'UpdatedAt_Micros',
     'ClosedAt_Micros',
+    'Record_Updated_At_UTC',
+    'Closed_At_UTC',
+    'Signal_Created_At_UTC',
+    'Order_Submitted_At_UTC',
+    'Entry_Fill_At_UTC',
+    'Exit_Fill_At_UTC',
+    'Provenance',
+    'Order_State',
     'Date',
     'Time_UTC',
     'Pair',
@@ -312,10 +332,17 @@ export function exportToCSV(trades: Trade[]): void {
     'SL_Price',
     'TP_Price',
     'Exit_Price',
+    'Filled_Quantity',
     'Risk_Pct',
     'Projected_RR',
     'Realized_R',
     'PnL_USD',
+    'Gross_PnL_Reconciled',
+    'Actual_Fees',
+    'Fee_Status',
+    'Estimated_Costs_USD',
+    'Net_PnL_Reconciled',
+    'Cost_Mode',
     'Compliance_Score',
     'Mindset',
     'Notes',
@@ -325,13 +352,46 @@ export function exportToCSV(trades: Trade[]): void {
   const rows = trades.map((t) => {
     const createdMicros = formatMicrosIso(t.createdAtMicros || t.createdAt);
     const updatedMicros = formatMicrosIso(t.updatedAtMicros || t.updatedAt);
-    const closedMicros = t.closedAtMicros ? formatMicrosIso(t.closedAtMicros) : '';
+    const explicitClosedMicros = t.closedAtMicros || t.tracking?.closedAtMicros;
+    const closedMicros = explicitClosedMicros ? formatMicrosIso(explicitClosedMicros) : '';
+    const recon = reconcileTradePnL(t, {
+      costAssumptionTier: options?.costAssumptionTier || 'OFF',
+      costProfiles: options?.costProfiles,
+    });
+    const ts = t.execution?.timestamps;
+    const recordUpdatedAt = formatMicrosIso(
+      ts?.recordUpdatedAt || t.updatedAtMicros || t.updatedAt
+    );
+    const signalCreatedAt = ts?.signalCreatedAt || '';
+    const orderSubmittedAt = ts?.orderSubmittedAt || '';
+    const entryFillAt = t.execution?.entryFills?.[0]?.executedAt || 'UNKNOWN';
+    const exitFillAt =
+      t.execution?.exitFills && t.execution.exitFills.length > 0
+        ? t.execution.exitFills[t.execution.exitFills.length - 1].executedAt
+        : 'UNKNOWN';
+    const closedAtUtc = closedMicros
+      ? closedMicros
+      : exitFillAt !== 'UNKNOWN'
+        ? exitFillAt
+        : 'UNKNOWN';
+    const filledQty =
+      recon.filledEntryQuantity !== null && recon.filledEntryQuantity > 0
+        ? recon.filledEntryQuantity
+        : '';
     return [
       escapeCsvField(t.id),
       escapeCsvField(t.accountId || 'acc-demo-primary'),
       escapeCsvField(createdMicros),
       escapeCsvField(updatedMicros),
       escapeCsvField(closedMicros),
+      escapeCsvField(recordUpdatedAt),
+      escapeCsvField(closedAtUtc),
+      escapeCsvField(signalCreatedAt),
+      escapeCsvField(orderSubmittedAt),
+      escapeCsvField(entryFillAt),
+      escapeCsvField(exitFillAt),
+      escapeCsvField(recon.provenance),
+      escapeCsvField(recon.orderState),
       escapeCsvField(t.date),
       escapeCsvField(formatMicrosTimeUTC(createdMicros)),
       escapeCsvField(t.pair),
@@ -341,10 +401,21 @@ export function exportToCSV(trades: Trade[]): void {
       t.stopLossPrice,
       t.takeProfitPrice,
       t.exitPrice ?? '',
+      filledQty,
       t.riskPercentage,
       t.projectedRR,
       t.realizedR ?? '',
       t.pnlUSD ?? '',
+      escapeCsvField(recon.grossPnL.status === 'KNOWN' ? recon.grossPnL.value ?? 'UNKNOWN' : 'UNKNOWN'),
+      escapeCsvField(recon.actualFees.status === 'KNOWN' ? recon.actualFees.value ?? 'UNKNOWN' : 'UNKNOWN'),
+      escapeCsvField(recon.actualFees.status),
+      recon.estimatedCosts.status === 'ESTIMATED' ? recon.estimatedCosts.value ?? '' : '',
+      escapeCsvField(
+        recon.netPnL.status === 'KNOWN' || recon.netPnL.status === 'ESTIMATED'
+          ? recon.netPnL.value ?? 'UNKNOWN'
+          : 'UNKNOWN'
+      ),
+      escapeCsvField(options?.costAssumptionTier || 'OFF'),
       `${t.ruleComplianceScore}/10`,
       escapeCsvField(t.mindset),
       escapeCsvField(t.notes || ''),

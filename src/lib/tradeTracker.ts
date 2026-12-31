@@ -4,6 +4,7 @@ import {
   TradeProgressMilestone,
   TradeTrackingState,
 } from '../types/trade';
+import { formatTimestampMicros, resolveRecordMicros } from './timestamps';
 
 export interface LiveQuoteTick {
   price: number;
@@ -112,10 +113,12 @@ function makeMilestone(
 }
 
 export function createInitialTrackingState(
-  trade: Pick<Trade, 'pair' | 'direction' | 'entryPrice' | 'stopLossPrice' | 'takeProfitPrice' | 'createdAt'>,
-  nowMs: number = Date.now()
+  trade: Pick<Trade, 'pair' | 'direction' | 'entryPrice' | 'stopLossPrice' | 'takeProfitPrice' | 'createdAt' | 'createdAtMicros'>,
+  nowMs: number = Date.now(),
+  openedAtMicros?: string
 ): TradeTrackingState {
   const openedAt = trade.createdAt || nowMs;
+  const resolvedOpenedMicros = resolveRecordMicros(openedAtMicros ?? trade.createdAtMicros, openedAt);
   const fmtEntry = formatPriceByPair(trade.pair, trade.entryPrice);
   const fmtSl = formatPriceByPair(trade.pair, trade.stopLossPrice);
   const fmtTp = formatPriceByPair(trade.pair, trade.takeProfitPrice);
@@ -123,6 +126,7 @@ export function createInitialTrackingState(
   return {
     initialStopLossPrice: trade.stopLossPrice,
     openedAt,
+    ...(resolvedOpenedMicros ? { openedAtMicros: resolvedOpenedMicros } : {}),
     lastCheckedAt: nowMs,
     currentPrice: trade.entryPrice,
     currentR: 0,
@@ -363,10 +367,12 @@ export function finalizeTrackingOnClose(
     realizedR: number;
     exitReason?: 'TP_HIT' | 'SL_HIT' | 'BE_HIT' | 'MANUAL_CLOSE';
     nowMs?: number;
+    closedAtMicros?: string;
     note?: string;
   }
 ): TradeTrackingState {
   const nowMs = opts.nowMs ?? Date.now();
+  const closedAtMicros = resolveRecordMicros(opts.closedAtMicros, nowMs) || formatTimestampMicros(nowMs);
   const base = ensureTrackingState(trade, nowMs);
   const riskUsd = trade.riskAmountUSD || 0;
   const exitReason =
@@ -398,6 +404,7 @@ export function finalizeTrackingOnClose(
     mfeR: round2(finalMfe),
     maeR: round2(finalMae),
     closedAt: nowMs,
+    closedAtMicros,
     exitReason,
     milestones: alreadyHasCloseMilestone
       ? base.milestones

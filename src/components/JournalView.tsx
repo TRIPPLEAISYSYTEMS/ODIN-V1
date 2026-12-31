@@ -16,14 +16,26 @@ import {
   List,
   ShieldCheck,
   Brain,
+  FileSearch,
+  Zap,
 } from 'lucide-react';
 import { ImportBackupModal } from './ImportBackupModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ResolvedMediaImage } from './MediaElements';
 import { runFullSystemAudit, downloadAuditReport } from '../lib/auditRunner';
-import type { ImportPreview } from '../lib/importExport';
+import { exportToCSV as exportToCSVUtil, type ImportPreview } from '../lib/importExport';
 import { ActiveTradesTracker } from './ActiveTradesTracker';
 import { isScoutTestTrade } from '../lib/scout/scoutAutoLog';
+import { ExecutionBreakdownModal } from './journal/ExecutionBreakdownModal';
+import { NativeExecutionModal } from './journal/NativeExecutionModal';
+import { listBrokerConnections } from '../lib/brokerClient';
+import type { BrokerConnectionPublic } from '../types/broker';
+import {
+  classifyLegacyTradeRecord,
+  getDefaultCostProfiles,
+  reconcileTradePnL,
+} from '../lib/executionEngine';
+import type { CostAssumptionProfile, CostAssumptionTier } from '../types/execution';
 
 export const JournalView: React.FC = () => {
   const {
@@ -54,6 +66,35 @@ export const JournalView: React.FC = () => {
   const [autoLogMessage, setAutoLogMessage] = useState<string | null>(null);
   const [confirmDeleteTrade, setConfirmDeleteTrade] = useState<Trade | null>(null);
   const [pendingImport, setPendingImport] = useState<{ file: File; preview: ImportPreview } | null>(null);
+  const [costEstimateTier, setCostEstimateTier] = useState<CostAssumptionTier>('OFF');
+  const [costProfiles, setCostProfiles] = useState<CostAssumptionProfile[]>(() =>
+    getDefaultCostProfiles()
+  );
+  const [inspectExecutionTrade, setInspectExecutionTrade] = useState<Trade | null>(null);
+  const [brokerTicketOpen, setBrokerTicketOpen] = useState(false);
+  const [brokerConnections, setBrokerConnections] = useState<BrokerConnectionPublic[]>([]);
+
+  const handleOpenBrokerTicket = async () => {
+    setBrokerTicketOpen(true);
+    try {
+      const res = await listBrokerConnections();
+      setBrokerConnections(res.connections || []);
+    } catch {
+      setBrokerConnections([]);
+    }
+  };
+
+  const handleUpdateCostProfile = (updated: CostAssumptionProfile) => {
+    setCostProfiles((prev) => {
+      const idx = prev.findIndex((p) => p.id === updated.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = updated;
+        return next;
+      }
+      return [...prev, updated];
+    });
+  };
 
   useEffect(() => {
     if (!pendingJournalScope) return;
@@ -100,6 +141,19 @@ export const JournalView: React.FC = () => {
       return true;
     });
   }, [regularTrades, selectedStatus, selectedPair, selectedType, searchQuery, activeAccount.id]);
+
+  const provenanceCounts = useMemo(() => {
+    let brokerConfirmed = 0;
+    let simulated = 0;
+    let unverifiedLegacy = 0;
+    for (const t of filteredTrades) {
+      const cls = classifyLegacyTradeRecord(t);
+      if (cls.provenance === 'BROKER_CONFIRMED') brokerConfirmed += 1;
+      else if (cls.provenance === 'QUOTE_REPLAY' || cls.provenance === 'SIMULATED') simulated += 1;
+      else unverifiedLegacy += 1;
+    }
+    return { brokerConfirmed, simulated, unverifiedLegacy };
+  }, [filteredTrades]);
 
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const cardsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -189,11 +243,27 @@ export const JournalView: React.FC = () => {
           </div>
 
           <button
-            onClick={exportCSV}
+            onClick={() => {
+              if (costEstimateTier === 'OFF') {
+                exportCSV();
+              } else {
+                exportToCSVUtil(filteredTrades, { costAssumptionTier: costEstimateTier });
+              }
+            }}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 font-medium text-xs rounded-xl border border-white/10 backdrop-blur-md transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5 text-amber-400" />
             <span>Export CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenBrokerTicket}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-medium text-xs rounded-xl border border-emerald-400/35 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="Open native order ticket for connected Live or Prop Firm brokers"
+          >
+            <Zap className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Trade Live / Prop</span>
           </button>
 
           <button
@@ -323,6 +393,53 @@ export const JournalView: React.FC = () => {
         </div>
       </div>
 
+      {/* Execution Provenance & Cost Scenario Bar */}
+      <div className="glass-tile rounded-2xl px-3.5 py-2.5 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5 text-[11px] font-mono">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-slate-400 uppercase tracking-wider text-[10px]">Provenance:</span>
+          <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-200">
+            Broker-Confirmed: {provenanceCounts.brokerConfirmed}
+          </span>
+          <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-sky-200">
+            Simulated / Replay: {provenanceCounts.simulated}
+          </span>
+          <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-amber-200">
+            Unverified / Legacy: {provenanceCounts.unverifiedLegacy}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-slate-400 uppercase tracking-wider text-[10px]">Cost Scenario:</span>
+          <div
+            className="inline-flex rounded-lg bg-black/50 p-0.5 border border-white/10"
+            role="group"
+            aria-label="Journal estimated cost scenario"
+          >
+            {(['OFF', 'LOW', 'BASE', 'HIGH'] as CostAssumptionTier[]).map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setCostEstimateTier(tier)}
+                className={`px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors ${
+                  costEstimateTier === tier
+                    ? tier === 'OFF'
+                      ? 'bg-emerald-500/25 text-emerald-200'
+                      : 'bg-amber-500/25 text-amber-200'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tier === 'OFF' ? 'OFF (Actual)' : tier}
+              </button>
+            ))}
+          </div>
+          {costEstimateTier !== 'OFF' && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[9px] uppercase">
+              ESTIMATED
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* Trades Content: Empty State / Table View vs Card View */}
       {filteredTrades.length === 0 ? (
         <div className="glass-tile rounded-2xl p-8 border border-white/10 text-center space-y-3">
@@ -381,6 +498,31 @@ export const JournalView: React.FC = () => {
                 {virtualTableItems.map((virtualRow) => {
                   const t = filteredTrades[virtualRow.index];
                   if (!t) return null;
+                  const cls = classifyLegacyTradeRecord(t);
+                  const recon = reconcileTradePnL(t, {
+                    costAssumptionTier: costEstimateTier,
+                    costProfiles,
+                  });
+                  const badgeLabel =
+                    cls.orderState === 'AMBIGUOUS'
+                      ? 'AMBIGUOUS'
+                      : cls.provenance === 'BROKER_CONFIRMED'
+                        ? 'BROKER CONFIRMED'
+                        : cls.provenance === 'SIMULATED'
+                          ? 'SIMULATED'
+                          : cls.provenance === 'QUOTE_REPLAY'
+                            ? 'QUOTE REPLAY'
+                            : cls.provenance === 'UNVERIFIED'
+                              ? 'UNVERIFIED'
+                              : 'LEGACY';
+                  const badgeTone =
+                    cls.orderState === 'AMBIGUOUS'
+                      ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                      : cls.provenance === 'BROKER_CONFIRMED'
+                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                        : cls.provenance === 'SIMULATED' || cls.provenance === 'QUOTE_REPLAY'
+                          ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                          : 'bg-amber-500/15 border-amber-400/35 text-amber-200';
                   return (
                   <tr
                     key={t.id}
@@ -408,11 +550,16 @@ export const JournalView: React.FC = () => {
                         <span className="font-semibold text-white">{t.pair}</span>
                         {isScoutTestTrade(t) && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-mono text-sky-200 uppercase">
-                            Lab
+                            Test Demo
                           </span>
                         )}
+                        <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase ${badgeTone}`}>
+                          {badgeLabel}
+                        </span>
                       </div>
-                      <div className="text-[10px] text-slate-400">{t.htfBias} Bias</div>
+                      <div className="text-[10px] text-slate-400">
+                        {t.htfBias} Bias · {cls.originLabel}
+                      </div>
                     </td>
 
                     <td className="py-2.5 px-3 text-slate-300">
@@ -511,12 +658,40 @@ export const JournalView: React.FC = () => {
 
                     <td
                       className={`py-2.5 px-3 text-right tabular-nums font-semibold ${
-                        (t.pnlUSD || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        recon.netPnL.value !== null
+                          ? recon.netPnL.value >= 0
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
+                          : (t.pnlUSD || 0) >= 0
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
                       }`}
                     >
-                      {(t.pnlUSD || 0) >= 0
-                        ? `+$${Math.abs(t.pnlUSD || 0).toLocaleString()}`
-                        : `-$${Math.abs(t.pnlUSD || 0).toLocaleString()}`}
+                      {recon.netPnL.value !== null ? (
+                        <div>
+                          <div>
+                            {recon.netPnL.value >= 0
+                              ? `+$${Math.abs(recon.netPnL.value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : `-$${Math.abs(recon.netPnL.value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                          </div>
+                          <div className="text-[9px] font-normal text-amber-200/90">
+                            {recon.netPnL.label}
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <div>
+                            {(t.pnlUSD || 0) >= 0
+                              ? `+$${Math.abs(t.pnlUSD || 0).toLocaleString()}`
+                              : `-$${Math.abs(t.pnlUSD || 0).toLocaleString()}`}
+                          </div>
+                          <div className="text-[9px] font-normal text-amber-300/90">
+                            {recon.provenance === 'LEGACY_IMPORT' || recon.provenance === 'UNVERIFIED'
+                              ? 'Plan/Legacy · Fees UNKNOWN'
+                              : `Fees ${recon.actualFees.status}`}
+                          </div>
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-2.5 px-3 text-center">
@@ -553,6 +728,15 @@ export const JournalView: React.FC = () => {
 
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          aria-label={`Inspect execution and costs for ${t.pair} (${t.date})`}
+                          onClick={() => setInspectExecutionTrade(t)}
+                          className="p-1 text-sky-300 hover:text-sky-200 rounded hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+                          title="Inspect execution fills, timestamps, and cost breakdown"
+                        >
+                          <FileSearch className="w-3.5 h-3.5" />
+                        </button>
                         {t.status !== 'OPEN' && typeof openCoachForTrade === 'function' && (
                           <button
                             type="button"
@@ -785,11 +969,34 @@ export const JournalView: React.FC = () => {
               </div>
 
               <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono">
-                <span>P&L: <strong className={t.pnlUSD && t.pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                  {t.pnlUSD && t.pnlUSD >= 0 ? `+$${t.pnlUSD}` : `-$${Math.abs(t.pnlUSD || 0)}`}
-                </strong></span>
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400">{t.mindset}</span>
+                <div className="flex flex-col">
+                  <span>
+                    P&L:{' '}
+                    <strong className={t.pnlUSD && t.pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {t.pnlUSD && t.pnlUSD >= 0 ? `+$${t.pnlUSD}` : `-$${Math.abs(t.pnlUSD || 0)}`}
+                    </strong>
+                  </span>
+                  <span className="text-[9px] text-amber-300/90">
+                    {classifyLegacyTradeRecord(t).provenance.replace(/_/g, ' ')} ·{' '}
+                    {reconcileTradePnL(t, { costAssumptionTier: costEstimateTier, costProfiles }).actualFees.status === 'KNOWN'
+                      ? 'Fees Known'
+                      : 'Fees UNKNOWN'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Inspect execution and costs for ${t.pair} (${t.date})`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInspectExecutionTrade(t);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-[10px] text-sky-200 font-bold cursor-pointer"
+                    title="Inspect execution fills, timestamps, and cost breakdown"
+                  >
+                    <FileSearch className="w-3 h-3" />
+                    <span>Audit</span>
+                  </button>
                   {t.status !== 'OPEN' && typeof openCoachForTrade === 'function' && (
                     <button
                       type="button"
@@ -828,6 +1035,21 @@ export const JournalView: React.FC = () => {
           }
           setConfirmDeleteTrade(null);
         }}
+      />
+
+      <ExecutionBreakdownModal
+        trade={inspectExecutionTrade}
+        costAssumptionTier={costEstimateTier}
+        onChangeTier={setCostEstimateTier}
+        costProfiles={costProfiles}
+        onUpdateCostProfile={handleUpdateCostProfile}
+        onClose={() => setInspectExecutionTrade(null)}
+      />
+
+      <NativeExecutionModal
+        isOpen={brokerTicketOpen}
+        connections={brokerConnections}
+        onClose={() => setBrokerTicketOpen(false)}
       />
     </div>
   );
