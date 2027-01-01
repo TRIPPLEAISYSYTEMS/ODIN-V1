@@ -193,6 +193,7 @@ import {
 } from '../lib/authSessionPrefs';
 import type { ScoutAlert } from '../types/scout';
 import {
+  SCOUT_TEST_DEMO_INITIAL_BALANCE,
   SCOUT_TRADE_SOURCE_TEST,
   buildScoutAlertTag,
   buildScoutAutoLogTradePayload,
@@ -322,8 +323,10 @@ interface TradingContextType {
   updateStrategy: (id: string, updates: Partial<CustomStrategy>) => void;
   deleteStrategy: (id: string) => void;
   isStrategyBuilderOpen: boolean;
-  openStrategyBuilder: () => void;
+  openStrategyBuilder: (strategyId?: string) => void;
   closeStrategyBuilder: () => void;
+  pendingStrategyBuilderEditId: string | null;
+  clearPendingStrategyBuilderEditId: () => void;
 
   // Settings & Preferences
   settings: UserSettings;
@@ -485,6 +488,10 @@ interface TradingContextType {
     loggedCount: number;
     skippedDuplicates: number;
     invalidCount: number;
+    account?: TradingAccount;
+  };
+  resetScoutLabData: () => {
+    removedTradeCount: number;
     account?: TradingAccount;
   };
   pendingJournalScope: 'ALL' | 'LIVE' | 'BACKTEST' | 'RESEARCH_LAB' | 'ACTIVE_ACCOUNT' | null;
@@ -1151,8 +1158,20 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const closeCashFlowModal = () => setIsCashFlowModalOpen(false);
 
   const [isStrategyBuilderOpen, setIsStrategyBuilderOpen] = useState(false);
-  const openStrategyBuilder = () => setIsStrategyBuilderOpen(true);
-  const closeStrategyBuilder = () => setIsStrategyBuilderOpen(false);
+  const [pendingStrategyBuilderEditId, setPendingStrategyBuilderEditId] = useState<string | null>(null);
+  const openStrategyBuilder = (strategyId?: string) => {
+    if (typeof strategyId === 'string' && strategyId.trim().length > 0) {
+      setPendingStrategyBuilderEditId(strategyId);
+    } else {
+      setPendingStrategyBuilderEditId(null);
+    }
+    setIsStrategyBuilderOpen(true);
+  };
+  const closeStrategyBuilder = () => {
+    setIsStrategyBuilderOpen(false);
+    setPendingStrategyBuilderEditId(null);
+  };
+  const clearPendingStrategyBuilderEditId = () => setPendingStrategyBuilderEditId(null);
 
   // Derived Account Equity via single source of truth ledger
   const accountEquity = useMemo(() => {
@@ -4886,6 +4905,81 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
     return { loggedCount, skippedDuplicates, invalidCount, account: labAccount };
   };
 
+  const resetScoutLabData = (): {
+    removedTradeCount: number;
+    account?: TradingAccount;
+  } => {
+    const now = Date.now();
+    const labAccount = findScoutTestDemoAccount(rawAccountsRef.current);
+    const labAccountId = labAccount?.id ?? null;
+
+    const removedTrades = tradesRef.current.filter((t) => isScoutTestTrade(t, labAccountId));
+    const remainingTrades = tradesRef.current.filter((t) => !isScoutTestTrade(t, labAccountId));
+
+    if (removedTrades.length > 0) {
+      commitTrades(remainingTrades);
+      const nextTombTrades = { ...tombstonesRef.current.trades };
+      for (const t of removedTrades) {
+        deleteTradeFromIDB(t.id);
+        nextTombTrades[t.id] = now;
+      }
+      persistTombstones({ ...tombstonesRef.current, trades: nextTombTrades });
+
+      const activeUser = userRef.current;
+      if (activeUser && isSupabaseConfigured && supabase) {
+        const ids = removedTrades.map((t) => t.id);
+        const chunkSize = 100;
+        for (let i = 0; i < ids.length; i += chunkSize) {
+          const chunk = ids.slice(i, i + chunkSize);
+          supabase
+            .from('trades')
+            .delete()
+            .eq('user_id', activeUser.id)
+            .in('id', chunk)
+            .then(({ error }) => {
+              if (error) reportCloudSyncError('Supabase resetScoutLabData sync error', error);
+            });
+        }
+      }
+    }
+
+    let resetAccount: TradingAccount | undefined;
+    if (labAccount) {
+      resetAccount = {
+        ...labAccount,
+        initialBalance: SCOUT_TEST_DEMO_INITIAL_BALANCE,
+        currentBalance: SCOUT_TEST_DEMO_INITIAL_BALANCE,
+        transactions: [],
+        updatedAt: now,
+      };
+      const nextAccounts = rawAccountsRef.current.map((a) =>
+        a.id === labAccount.id ? resetAccount! : a
+      );
+      commitAccounts(nextAccounts);
+      syncAccountToCloud(resetAccount);
+    }
+
+    setLabFeedStatus('IDLE');
+    setLabFeedError(null);
+    setLastLabPollAt(null);
+
+    pushNotification({
+      category: 'SCOUT',
+      scoutEvent: 'MANUAL_LOG',
+      severity: 'info',
+      title: '[Research Lab] Data reset',
+      message:
+        removedTrades.length > 0
+          ? `Cleared ${removedTrades.length} Scout Lab ${removedTrades.length === 1 ? 'trade' : 'trades'} and restored the Lab demo balance to $${SCOUT_TEST_DEMO_INITIAL_BALANCE.toLocaleString()}.`
+          : `Scout Research Lab balance restored to $${SCOUT_TEST_DEMO_INITIAL_BALANCE.toLocaleString()}. Ready to start afresh.`,
+      dedupeKey: `scout-lab-reset:${Math.floor(now / 5_000)}`,
+      actionLabel: 'Open Scout Lab',
+      actionTab: 'scout',
+    });
+
+    return { removedTradeCount: removedTrades.length, account: resetAccount };
+  };
+
   // --- MT5 Demo Bridge Reconciliation & Dispatch ---
   const autoLogTradeOutcomeRef = useRef(autoLogTradeOutcome);
   autoLogTradeOutcomeRef.current = autoLogTradeOutcome;
@@ -6438,6 +6532,8 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         isStrategyBuilderOpen,
         openStrategyBuilder,
         closeStrategyBuilder,
+        pendingStrategyBuilderEditId,
+        clearPendingStrategyBuilderEditId,
         // Navigation & UI
         activeTab,
         setActiveTab,
@@ -6525,6 +6621,7 @@ export const TradingProvider: React.FC<{ children: ReactNode }> = ({ children })
         autoLogTradeOutcome,
         autoLogScoutTrade,
         autoLogScoutBatchToLab,
+        resetScoutLabData,
         pendingJournalScope,
         openJournalWithScope,
         clearPendingJournalScope,

@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { HelpCircle, LogIn, LogOut, Settings as SettingsIcon, User } from 'lucide-react';
 import { useTrading } from '../context/TradingContext';
 import { SettingsPanel } from './SettingsPanel';
+import { UpdateNotesModal } from './UpdateNotesModal';
 import { APP_VERSION } from '../lib/version';
 
 export const SettingsView: React.FC = () => {
   const { user, userProfile, isSupabaseActive, signOutUser, openTutorial, setActiveTab } = useTrading();
+  const [notesOpen, setNotesOpen] = useState(false);
 
   const avatarUrl =
     userProfile?.avatar_url || user?.user_metadata?.avatar_url || user?.user_metadata?.picture || '';
@@ -23,9 +25,14 @@ export const SettingsView: React.FC = () => {
               <h1 className="text-lg sm:text-xl font-extrabold text-white uppercase tracking-wider">
                 System Settings &amp; Configuration
               </h1>
-              <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-[11px] font-mono font-bold text-amber-300">
+              <button
+                type="button"
+                onClick={() => setNotesOpen(true)}
+                title="View update notes"
+                className="px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[11px] font-mono font-bold text-amber-300 cursor-pointer transition-colors"
+              >
                 v{APP_VERSION}
-              </span>
+              </button>
             </div>
             <p className="text-xs text-slate-400 font-mono mt-0.5">
               Profile, API Integrations, Accounts, Strategies, Themes, Sessions, Pairs, Risk &amp; Cloud Database
@@ -95,6 +102,8 @@ export const SettingsView: React.FC = () => {
       <div className="glass-tile rounded-3xl border border-white/10 overflow-hidden flex flex-col">
         <SettingsPanel mode="page" />
       </div>
+
+      <UpdateNotesModal isOpen={notesOpen} onClose={() => setNotesOpen(false)} />
     </div>
   );
 };

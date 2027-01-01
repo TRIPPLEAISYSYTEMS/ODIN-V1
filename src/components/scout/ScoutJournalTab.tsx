@@ -10,8 +10,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { CustomStrategy, Trade } from '../../types/trade';
+import type { ScoutLabBatchInfo } from '../../types/scout';
 import type { ScoutTestDemoSummary } from '../../lib/scout/scoutAutoLog';
-import { isScoutTestTrade } from '../../lib/scout/scoutAutoLog';
+import {
+  SCOUT_TEST_DEMO_INITIAL_BALANCE,
+  isScoutTestTrade,
+} from '../../lib/scout/scoutAutoLog';
 import { formatPriceByPair } from '../../lib/tradeTracker';
 import { ActiveTradesTracker } from '../ActiveTradesTracker';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -24,6 +28,7 @@ export interface ScoutJournalTabProps {
   strategies: CustomStrategy[];
   labAccountId?: string | null;
   summary: ScoutTestDemoSummary;
+  batchInfo?: ScoutLabBatchInfo;
   autoLogAllEnabled: boolean;
   onToggleAutoLogAll: () => void;
   trackerFeedStatus?: string;
@@ -41,6 +46,9 @@ export interface ScoutJournalTabProps {
   onEditTrade: (trade: Trade) => void;
   onDeleteTrade: (tradeId: string) => void;
   onAutoLogOutcome: (tradeId: string, outcome: 'WIN' | 'LOSS' | 'BREAKEVEN') => void;
+  onResetLab?: (options?: { batchLabel?: string }) => { removedTradeCount: number; batch?: ScoutLabBatchInfo } | void;
+  onClearScoutRadar?: () => void;
+  scoutAlertCount?: number;
 }
 
 function csvCell(val: unknown): string {
@@ -53,6 +61,7 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   strategies,
   labAccountId,
   summary,
+  batchInfo,
   autoLogAllEnabled,
   onToggleAutoLogAll,
   trackerFeedStatus,
@@ -70,6 +79,9 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   onEditTrade,
   onDeleteTrade,
   onAutoLogOutcome,
+  onResetLab,
+  onClearScoutRadar,
+  scoutAlertCount = 0,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'WIN' | 'LOSS' | 'BREAKEVEN'>('ALL');
@@ -78,6 +90,9 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [sendingMt5Id, setSendingMt5Id] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Trade | null>(null);
+  const [confirmResetLab, setConfirmResetLab] = useState(false);
+  const [alsoClearRadar, setAlsoClearRadar] = useState(false);
+  const [nextBatchLabel, setNextBatchLabel] = useState('');
 
   const strategyNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -205,8 +220,24 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
     <div className="space-y-4" data-testid="scout-journal-tab">
       <ScoutResearchLabPanel
         summary={summary}
+        batchInfo={batchInfo}
         autoLogAllEnabled={autoLogAllEnabled}
         onToggleAutoLogAll={onToggleAutoLogAll}
+        onResetLab={
+          onResetLab
+            ? () => {
+                setAlsoClearRadar(false);
+                setNextBatchLabel('');
+                setConfirmResetLab(true);
+              }
+            : undefined
+        }
+        canResetLab={
+          summary.total > 0 ||
+          summary.balance !== SCOUT_TEST_DEMO_INITIAL_BALANCE ||
+          (summary.account?.transactions?.length ?? 0) > 0 ||
+          (Boolean(onClearScoutRadar) && scoutAlertCount > 0)
+        }
         trackerFeedStatus={trackerFeedStatus}
         labFeedStatus={labFeedStatus}
         labKeySlot={labKeySlot}
@@ -558,6 +589,76 @@ export const ScoutJournalTab: React.FC<ScoutJournalTabProps> = ({
         }}
         onCancel={() => setConfirmDelete(null)}
       />
+
+      <ConfirmDialog
+        isOpen={confirmResetLab}
+        title="Reset Scout Lab Data"
+        variant="danger"
+        confirmLabel="Reset Lab Data"
+        message={`Remove all ${summary.total} Scout Research Lab ${summary.total === 1 ? 'trade' : 'trades'}, clear Lab effectiveness metrics & chart history, and reset the separate Demo Lab balance to $${SCOUT_TEST_DEMO_INITIAL_BALANCE.toLocaleString()} so you can start a fresh test batch${batchInfo ? ` (Batch #${batchInfo.batchNumber + 1})` : ''}? Your active trading accounts, regular Trade Journal, and Scout scanner settings will not be affected.`}
+        onConfirm={() => {
+          const trimmedLabel = nextBatchLabel.trim();
+          const result = onResetLab?.(trimmedLabel ? { batchLabel: trimmedLabel } : undefined);
+          const clearedRadar = alsoClearRadar && Boolean(onClearScoutRadar);
+          if (clearedRadar) {
+            onClearScoutRadar?.();
+          }
+          setSearchQuery('');
+          setStatusFilter('ALL');
+          setPairFilter('ALL');
+          setStrategyFilter('ALL');
+          setConfirmResetLab(false);
+          setAlsoClearRadar(false);
+          setNextBatchLabel('');
+          const removed =
+            result && typeof result.removedTradeCount === 'number'
+              ? result.removedTradeCount
+              : summary.total;
+          const startedBatch = result?.batch;
+          const batchSuffix = startedBatch
+            ? ` Started Batch #${startedBatch.batchNumber}${startedBatch.label ? ` (${startedBatch.label})` : ''}.`
+            : trimmedLabel
+              ? ` Started fresh test batch (${trimmedLabel}).`
+              : '';
+          setNotice(
+            `Scout Lab reset: cleared ${removed} ${removed === 1 ? 'trade' : 'trades'}, restored balance to $${SCOUT_TEST_DEMO_INITIAL_BALANCE.toLocaleString()}${clearedRadar ? ', and cleared Radar alerts & cooldowns' : ''}.${batchSuffix}`
+          );
+          setTimeout(() => setNotice(null), 5000);
+        }}
+        onCancel={() => {
+          setConfirmResetLab(false);
+          setAlsoClearRadar(false);
+          setNextBatchLabel('');
+        }}
+      >
+        <div className="space-y-2.5">
+          <label className="block space-y-1 text-xs text-slate-300">
+            <span className="font-medium text-slate-200">New test batch name (optional)</span>
+            <input
+              type="text"
+              maxLength={64}
+              value={nextBatchLabel}
+              onChange={(e) => setNextBatchLabel(e.target.value)}
+              placeholder="e.g., Strict Sweep · London Session"
+              aria-label="New test batch name"
+              className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/60"
+            />
+          </label>
+          {onClearScoutRadar && scoutAlertCount > 0 && (
+            <label className="flex items-start gap-2.5 rounded-xl bg-black/40 border border-white/10 px-3 py-2.5 text-xs text-slate-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={alsoClearRadar}
+                onChange={(e) => setAlsoClearRadar(e.target.checked)}
+                className="mt-0.5 rounded border-white/25 bg-black/50 text-sky-400 focus:ring-sky-400"
+              />
+              <span className="leading-snug">
+                Also clear {scoutAlertCount} Scout Radar {scoutAlertCount === 1 ? 'alert' : 'alerts'} &amp; cooldowns so the next scan starts completely fresh.
+              </span>
+            </label>
+          )}
+        </div>
+      </ConfirmDialog>
     </div>
   );
 };

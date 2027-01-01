@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useTrading } from '../context/TradingContext';
 import { CustomStrategy, StrategyRule, StrategyAttachment } from '../types/trade';
 import {
@@ -34,6 +34,8 @@ export const StrategyBuilderModal: React.FC = () => {
     settings,
     isStrategyBuilderOpen,
     closeStrategyBuilder,
+    pendingStrategyBuilderEditId,
+    clearPendingStrategyBuilderEditId,
     strategies,
     activeStrategyId,
     setActiveStrategyId,
@@ -64,6 +66,24 @@ export const StrategyBuilderModal: React.FC = () => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useFocusTrap(dialogRef, isStrategyBuilderOpen, closeStrategyBuilder);
+
+  useEffect(() => {
+    if (!isStrategyBuilderOpen || !pendingStrategyBuilderEditId) return;
+    const target = strategies.find((s) => s.id === pendingStrategyBuilderEditId);
+    if (target) {
+      setSelectedStratId(target.id);
+      setName(target.name);
+      setCategory(target.category);
+      setDescription(target.description);
+      setMinTargetRR(target.minTargetRR);
+      setPreferredTimeframesStr(target.preferredTimeframes.join(', '));
+      setRules(target.rules || []);
+      setAttachments(target.attachments || []);
+      setExtractStatusMsg(null);
+      setMode('EDIT');
+    }
+    clearPendingStrategyBuilderEditId?.();
+  }, [isStrategyBuilderOpen, pendingStrategyBuilderEditId, strategies, clearPendingStrategyBuilderEditId]);
 
   if (!isStrategyBuilderOpen) return null;
 

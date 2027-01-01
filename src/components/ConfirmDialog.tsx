@@ -11,6 +11,7 @@ interface ConfirmDialogProps {
   variant?: 'danger' | 'warning';
   onConfirm: () => void;
   onCancel: () => void;
+  children?: React.ReactNode;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -22,6 +23,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   variant = 'danger',
   onConfirm,
   onCancel,
+  children,
 }) => {
   const titleId = useId();
   const descId = useId();
@@ -74,6 +76,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <p id={descId} className="text-xs text-slate-300 leading-relaxed font-mono">
           {message}
         </p>
+
+        {children}
 
         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
           <button

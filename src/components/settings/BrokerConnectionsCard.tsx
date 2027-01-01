@@ -33,6 +33,9 @@ import { isScoutTestDemoAccount } from '../../lib/scout/scoutAutoLog';
 
 interface BrokerConnectionsCardProps {
   accounts: TradingAccount[];
+  filterAccountId?: string;
+  compact?: boolean;
+  defaultShowForm?: boolean;
   onOpenTradeTicket?: (connection: BrokerConnectionPublic) => void;
   onSyncDeals?: (connection: BrokerConnectionPublic, snapshot: BrokerAccountSnapshot) => void;
 }
@@ -60,10 +63,25 @@ function statusBadgeStyle(status: BrokerConnectionPublic['status']): string {
 
 export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
   accounts,
+  filterAccountId,
+  compact = false,
+  defaultShowForm = false,
   onOpenTradeTicket,
   onSyncDeals,
 }) => {
   const linkableAccounts = accounts.filter((acc) => !isScoutTestDemoAccount(acc));
+  const scopedAccount = filterAccountId
+    ? linkableAccounts.find((acc) => acc.id === filterAccountId)
+    : undefined;
+  const initialAccount = scopedAccount || linkableAccounts[0];
+  const initialMode: BrokerAccountMode =
+    initialAccount?.type === 'PROP_FIRM'
+      ? 'PROP_FIRM'
+      : initialAccount?.type === 'LIVE'
+        ? 'LIVE'
+        : initialAccount?.type === 'DEMO'
+          ? 'DEMO'
+          : 'PROP_FIRM';
 
   const [connections, setConnections] = useState<BrokerConnectionPublic[]>([]);
   const [snapshots, setSnapshots] = useState<Record<string, BrokerAccountSnapshot>>({});
@@ -71,11 +89,11 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
   const [banner, setBanner] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const [oneTimeToken, setOneTimeToken] = useState<{ connectionLabel: string; token: string } | null>(null);
 
-  const [showForm, setShowForm] = useState(false);
-  const [selectedAccountId, setSelectedAccountId] = useState(linkableAccounts[0]?.id || '');
+  const [showForm, setShowForm] = useState(defaultShowForm);
+  const [selectedAccountId, setSelectedAccountId] = useState(filterAccountId || linkableAccounts[0]?.id || '');
   const [label, setLabel] = useState('');
   const [platform, setPlatform] = useState<BrokerPlatformKind>('MT5_EA');
-  const [accountMode, setAccountMode] = useState<BrokerAccountMode>('PROP_FIRM');
+  const [accountMode, setAccountMode] = useState<BrokerAccountMode>(initialMode);
   const [brokerName, setBrokerName] = useState('FTMO');
   const [brokerAccountId, setBrokerAccountId] = useState('');
   const [serverName, setServerName] = useState('');
@@ -86,12 +104,16 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
   const [executionEnabled, setExecutionEnabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const visibleConnections = filterAccountId
+    ? connections.filter((c) => c.accountId === filterAccountId)
+    : connections;
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       const res = await listBrokerConnections();
-      setConnections(res.connections || []);
-      setSnapshots(res.snapshots || {});
+      setConnections(Array.isArray(res?.connections) ? res.connections : []);
+      setSnapshots(res?.snapshots && typeof res.snapshots === 'object' ? res.snapshots : {});
     } catch (err: any) {
       setBanner({ kind: 'info', text: err?.message || 'Unable to load broker connections.' });
     } finally {
@@ -104,12 +126,20 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
   }, [refresh]);
 
   useEffect(() => {
+    if (filterAccountId) {
+      setSelectedAccountId(filterAccountId);
+      const target = linkableAccounts.find((a) => a.id === filterAccountId);
+      if (target) {
+        setAccountMode(target.type === 'PROP_FIRM' ? 'PROP_FIRM' : target.type === 'LIVE' ? 'LIVE' : 'DEMO');
+      }
+      return;
+    }
     if (!selectedAccountId && linkableAccounts[0]?.id) {
       setSelectedAccountId(linkableAccounts[0].id);
       const t = linkableAccounts[0].type;
       setAccountMode(t === 'PROP_FIRM' ? 'PROP_FIRM' : t === 'LIVE' ? 'LIVE' : 'DEMO');
     }
-  }, [linkableAccounts, selectedAccountId]);
+  }, [filterAccountId, linkableAccounts, selectedAccountId]);
 
   const handleAccountSelect = (accId: string) => {
     setSelectedAccountId(accId);
@@ -240,7 +270,7 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
   };
 
   return (
-    <section className="pt-5 border-t border-white/10 space-y-4">
+    <section className={`${compact ? 'pt-4' : 'pt-5'} border-t border-white/10 space-y-4`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className="text-xs font-bold text-sky-300 uppercase tracking-wider font-mono flex items-center gap-1.5">
@@ -248,7 +278,9 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
             <span>Broker &amp; MetaTrader (MT4/MT5) Connections</span>
           </h4>
           <p className="text-[11px] text-slate-400">
-            Connect Live &amp; Prop Firm accounts for native execution, real-time tracking, and broker-confirmed fill sync
+            {scopedAccount
+              ? `Link ${scopedAccount.name} to MT4/MT5 EA Bridge, MetaApi Cloud, OANDA v20, or Custom REST. Connections save immediately to the server bridge.`
+              : 'Connect Live & Prop Firm accounts for native execution, real-time tracking, and broker-confirmed fill sync'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -327,17 +359,23 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="text-slate-400 block mb-1">Link to ODIN Account</label>
-              <select
-                value={selectedAccountId}
-                onChange={(e) => handleAccountSelect(e.target.value)}
-                className="w-full p-2 rounded-xl bg-black/50 border border-white/10 text-white"
-              >
-                {linkableAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.type})
-                  </option>
-                ))}
-              </select>
+              {scopedAccount ? (
+                <div className="w-full p-2 rounded-xl bg-black/35 border border-white/10 text-amber-200 truncate">
+                  {scopedAccount.name} ({scopedAccount.type})
+                </div>
+              ) : (
+                <select
+                  value={selectedAccountId}
+                  onChange={(e) => handleAccountSelect(e.target.value)}
+                  className="w-full p-2 rounded-xl bg-black/50 border border-white/10 text-white"
+                >
+                  {linkableAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({acc.type})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <div>
               <label className="text-slate-400 block mb-1">Connector Platform</label>
@@ -533,13 +571,22 @@ export const BrokerConnectionsCard: React.FC<BrokerConnectionsCardProps> = ({
         </form>
       )}
 
-      {connections.length === 0 ? (
+      {visibleConnections.length === 0 ? (
         <div className="p-4 rounded-2xl bg-black/30 border border-white/10 text-xs text-slate-400">
-          No broker or MetaTrader terminals connected yet. Click <strong className="text-slate-200">Connect Broker / MT</strong> to link a Live or Prop Firm account via MT5/MT4 EA Bridge, MetaApi Cloud, OANDA v20, or Custom REST.
+          {scopedAccount ? (
+            <>
+              No broker or MetaTrader terminal linked to <strong className="text-slate-200">{scopedAccount.name}</strong> yet. Click{' '}
+              <strong className="text-slate-200">Connect Broker / MT</strong> to link it via MT5/MT4 EA Bridge, MetaApi Cloud, OANDA v20, or Custom REST.
+            </>
+          ) : (
+            <>
+              No broker or MetaTrader terminals connected yet. Click <strong className="text-slate-200">Connect Broker / MT</strong> to link a Live or Prop Firm account via MT5/MT4 EA Bridge, MetaApi Cloud, OANDA v20, or Custom REST.
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
-          {connections.map((conn) => {
+          {visibleConnections.map((conn) => {
             const snap = snapshots[conn.id];
             const linkedAcc = accounts.find((a) => a.id === conn.accountId);
             const isEa = conn.platform === 'MT5_EA' || conn.platform === 'MT4_EA';

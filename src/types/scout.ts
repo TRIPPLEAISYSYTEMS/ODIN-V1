@@ -304,3 +304,22 @@ export interface ScoutScanSummary {
   blockedBySession: number;
   blockedByCooldown: number;
 }
+
+export interface ScoutLabBatchSummarySnapshot {
+  batchNumber: number;
+  label?: string;
+  total: number;
+  wins: number;
+  losses: number;
+  breakevens: number;
+  netR: number;
+  netPnlUSD: number;
+  endedAt: number;
+}
+
+export interface ScoutLabBatchInfo {
+  batchNumber: number;
+  label?: string;
+  startedAt: number;
+  previousBatchSummary?: ScoutLabBatchSummarySnapshot;
+}

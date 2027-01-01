@@ -19,6 +19,12 @@ import {
   isScoutTestDemoAccount,
   isScoutTestTrade,
 } from '../scout/scoutAutoLog';
+import {
+  advanceScoutLabBatch,
+  createDefaultScoutLabBatch,
+  loadScoutLabBatch,
+  saveScoutLabBatch,
+} from '../scout/scoutStorage';
 import { ScoutAutoLogButton } from '../../components/scout/ScoutAutoLogButton';
 import { ScoutSetupDrawer } from '../../components/scout/ScoutSetupDrawer';
 import { ScoutResearchLabPanel } from '../../components/scout/ScoutResearchLabPanel';
@@ -873,5 +879,188 @@ describe('Scout Auto-Log Trade (Test Demo & Actual)', () => {
 
     expect(screen.getByRole('button', { name: /Auto-Log Trade/i })).toBeTruthy();
     expect(screen.getByText(/Test Demo: OPEN \(auto-tracking\)/i)).toBeTruthy();
+  });
+
+  it('renders Reset Lab button in ScoutResearchLabPanel and disables it when already fresh', () => {
+    const freshAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const freshSummary = computeScoutTestDemoSummary([], [freshAcc], []);
+    const onReset = vi.fn();
+
+    const { rerender } = render(
+      <ScoutResearchLabPanel
+        summary={freshSummary}
+        autoLogAllEnabled={true}
+        onToggleAutoLogAll={vi.fn()}
+        onResetLab={onReset}
+      />
+    );
+
+    const resetBtn = screen.getByRole('button', { name: /Reset Lab/i });
+    expect((resetBtn as HTMLButtonElement).disabled).toBe(true);
+
+    const modifiedAcc: TradingAccount = { ...freshAcc, currentBalance: 10_400 };
+    const populatedSummary = computeScoutTestDemoSummary(
+      [makeTrade({ id: 'rl-1', accountId: freshAcc.id, source: SCOUT_TRADE_SOURCE_TEST, status: 'WIN', realizedR: 2, pnlUSD: 200 })],
+      [modifiedAcc],
+      []
+    );
+    rerender(
+      <ScoutResearchLabPanel
+        summary={populatedSummary}
+        autoLogAllEnabled={true}
+        onToggleAutoLogAll={vi.fn()}
+        onResetLab={onReset}
+      />
+    );
+
+    const enabledBtn = screen.getByRole('button', { name: /Reset Lab/i });
+    expect((enabledBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(enabledBtn);
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms Reset Lab in ScoutJournalTab, preserves data on cancel, clears filters, and supports optional radar clear', () => {
+    window.localStorage.clear();
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const labTrade = makeTrade({
+      id: 'lab-reset-1',
+      pair: 'EUR/USD',
+      accountId: demoAcc.id,
+      source: SCOUT_TRADE_SOURCE_TEST,
+      status: 'WIN',
+      realizedR: 2,
+      pnlUSD: 200,
+    });
+    const summary = computeScoutTestDemoSummary([labTrade], [demoAcc], []);
+    const onResetLab = vi.fn(() => ({ removedTradeCount: 1 }));
+    const onClearScoutRadar = vi.fn();
+
+    render(
+      <TradingProvider>
+        <ScoutJournalTab
+          trades={[labTrade]}
+          strategies={[]}
+          labAccountId={demoAcc.id}
+          summary={summary}
+          autoLogAllEnabled={true}
+          onToggleAutoLogAll={vi.fn()}
+          onEditTrade={vi.fn()}
+          onDeleteTrade={vi.fn()}
+          onAutoLogOutcome={vi.fn()}
+          onResetLab={onResetLab}
+          onClearScoutRadar={onClearScoutRadar}
+          scoutAlertCount={3}
+        />
+      </TradingProvider>
+    );
+
+    // Apply a filter first to verify reset clears it
+    fireEvent.change(screen.getByLabelText('Search Scout Journal'), { target: { value: 'EUR' } });
+
+    // Open confirm dialog and cancel safely
+    fireEvent.click(screen.getByRole('button', { name: /Reset Lab/i }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Reset Scout Lab Data/i)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cancel/i }));
+    expect(onResetLab).not.toHaveBeenCalled();
+    expect(onClearScoutRadar).not.toHaveBeenCalled();
+
+    // Open again, confirm WITHOUT radar clear
+    fireEvent.click(screen.getByRole('button', { name: /Reset Lab/i }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Reset Lab Data/i }));
+    expect(onResetLab).toHaveBeenCalledTimes(1);
+    expect(onClearScoutRadar).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Search Scout Journal') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(/Scout Lab reset: cleared 1 trade, restored balance to \$10,000\./i)).toBeTruthy();
+
+    // Open again, check optional radar clear checkbox, and confirm
+    fireEvent.click(screen.getByRole('button', { name: /Reset Lab/i }));
+    const radarDialog = screen.getByRole('dialog');
+    fireEvent.click(within(radarDialog).getByRole('checkbox'));
+    fireEvent.click(within(radarDialog).getByRole('button', { name: /Reset Lab Data/i }));
+    expect(onResetLab).toHaveBeenCalledTimes(2);
+    expect(onClearScoutRadar).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/cleared Radar alerts & cooldowns/i)).toBeTruthy();
+  });
+
+  it('tracks Scout Lab test batches across resets, captures previous batch snapshot, and passes optional batch label', () => {
+    window.localStorage.clear();
+
+    // Corrupt localStorage safely falls back to Batch #1
+    window.localStorage.setItem('odin_scout_lab_batch_v1', '{bad-json');
+    expect(loadScoutLabBatch().batchNumber).toBe(1);
+
+    const b1 = createDefaultScoutLabBatch(1_700_000_000_000);
+    const b2 = advanceScoutLabBatch(
+      b1,
+      { total: 4, wins: 3, losses: 1, breakevens: 0, netR: 5.5, netPnlUSD: 550 },
+      '  London Strict  ',
+      1_700_003_600_000
+    );
+    expect(b2.batchNumber).toBe(2);
+    expect(b2.label).toBe('London Strict');
+    expect(b2.previousBatchSummary).toEqual({
+      batchNumber: 1,
+      label: undefined,
+      total: 4,
+      wins: 3,
+      losses: 1,
+      breakevens: 0,
+      netR: 5.5,
+      netPnlUSD: 550,
+      endedAt: 1_700_003_600_000,
+    });
+
+    saveScoutLabBatch(b2);
+    expect(loadScoutLabBatch()).toEqual(b2);
+
+    const demoAcc = createScoutTestDemoAccount({ nowMs: 1 });
+    const labTrade = makeTrade({
+      id: 'lab-batch-1',
+      pair: 'GBP/USD',
+      accountId: demoAcc.id,
+      source: SCOUT_TRADE_SOURCE_TEST,
+      status: 'WIN',
+      realizedR: 2,
+      pnlUSD: 200,
+    });
+    const summary = computeScoutTestDemoSummary([labTrade], [demoAcc], []);
+    const onResetLab = vi.fn((opts?: { batchLabel?: string }) => ({
+      removedTradeCount: 1,
+      batch: advanceScoutLabBatch(b2, summary, opts?.batchLabel, 1_700_007_200_000),
+    }));
+
+    render(
+      <TradingProvider>
+        <ScoutJournalTab
+          trades={[labTrade]}
+          strategies={[]}
+          labAccountId={demoAcc.id}
+          summary={summary}
+          batchInfo={b2}
+          autoLogAllEnabled={true}
+          onToggleAutoLogAll={vi.fn()}
+          onEditTrade={vi.fn()}
+          onDeleteTrade={vi.fn()}
+          onAutoLogOutcome={vi.fn()}
+          onResetLab={onResetLab}
+        />
+      </TradingProvider>
+    );
+
+    expect(screen.getByTestId('scout-lab-batch-badge').textContent).toContain('Batch #2 · London Strict');
+    expect(screen.getByTestId('scout-lab-prev-batch').textContent).toContain('Prev: #1 · 4T · 3W/1L · +5.5R');
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset Lab & New Batch/i }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Batch #3/i)).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText('New test batch name'), {
+      target: { value: 'NY OB Only' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Reset Lab Data/i }));
+
+    expect(onResetLab).toHaveBeenCalledWith({ batchLabel: 'NY OB Only' });
+    expect(screen.getByText(/Started Batch #3 \(NY OB Only\)\./i)).toBeTruthy();
   });
 });

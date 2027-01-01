@@ -41,12 +41,16 @@ import {
   resolveStrategyIndicatorKeys,
 } from '../lib/scout/strategyIndicators';
 import {
+  advanceScoutLabBatch,
+  createDefaultScoutLabBatch,
   loadScoutAlerts,
   loadScoutConfig,
   loadScoutCooldowns,
+  loadScoutLabBatch,
   saveScoutAlerts,
   saveScoutConfig,
   saveScoutCooldowns,
+  saveScoutLabBatch,
 } from '../lib/scout/scoutStorage';
 import type {
   ScoutAiBrief,
@@ -55,6 +59,7 @@ import type {
   ScoutCooldownMap,
   ScoutDetectorConfig,
   ScoutDetectorFamily,
+  ScoutLabBatchInfo,
   ScoutScanSummary,
   ScoutTimeframePreset,
 } from '../types/scout';
@@ -116,6 +121,7 @@ export const ScoutAgentView: React.FC = () => {
     activeAccount,
     autoLogScoutTrade,
     autoLogScoutBatchToLab,
+    resetScoutLabData,
     pendingScoutTab,
     clearPendingScoutTab,
     openEditTradeModal,
@@ -160,6 +166,7 @@ export const ScoutAgentView: React.FC = () => {
   const [config, setConfig] = useState<ScoutDetectorConfig>(() => loadScoutConfig(pairPool));
   const [alerts, setAlerts] = useState<ScoutAlert[]>(() => loadScoutAlerts());
   const [cooldowns, setCooldowns] = useState<ScoutCooldownMap>(() => loadScoutCooldowns());
+  const [labBatch, setLabBatch] = useState<ScoutLabBatchInfo>(() => loadScoutLabBatch());
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
 
   const [isScanning, setIsScanning] = useState(false);
@@ -228,11 +235,16 @@ export const ScoutAgentView: React.FC = () => {
   }, [cooldowns]);
 
   useEffect(() => {
+    saveScoutLabBatch(labBatch);
+  }, [labBatch]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleReset = () => {
       setConfig(loadScoutConfig(pairPool));
       setAlerts([]);
       setCooldowns({});
+      setLabBatch(createDefaultScoutLabBatch());
       setSelectedAlertId(null);
       setScanSummary(null);
       setScanError(null);
@@ -866,6 +878,7 @@ export const ScoutAgentView: React.FC = () => {
           strategies={Array.isArray(strategies) ? strategies : []}
           labAccountId={scoutTestSummary.account?.id ?? null}
           summary={scoutTestSummary}
+          batchInfo={labBatch}
           autoLogAllEnabled={autoLogAllToLab}
           onToggleAutoLogAll={() => {
             setConfig((prev) => {
@@ -893,6 +906,35 @@ export const ScoutAgentView: React.FC = () => {
           onEditTrade={(trade) => openEditTradeModal?.(trade)}
           onDeleteTrade={(tradeId) => deleteTrade?.(tradeId)}
           onAutoLogOutcome={(tradeId, outcome) => autoLogTradeOutcome?.(tradeId, outcome)}
+          scoutAlertCount={alerts.length}
+          onResetLab={(options) => {
+            const res = resetScoutLabData?.();
+            const nextBatch = advanceScoutLabBatch(
+              labBatch,
+              scoutTestSummary,
+              options?.batchLabel
+            );
+            setLabBatch(nextBatch);
+            saveScoutLabBatch(nextBatch);
+            // Keep existing alert IDs marked so Auto-Log All does not immediately re-log them
+            for (const a of alertsRef.current) {
+              autoLoggedAttemptedIdsRef.current.add(a.id);
+            }
+            return {
+              removedTradeCount: res?.removedTradeCount ?? scoutTestSummary.total,
+              batch: nextBatch,
+            };
+          }}
+          onClearScoutRadar={() => {
+            setAlerts([]);
+            setCooldowns({});
+            setSelectedAlertId(null);
+            setScanSummary(null);
+            setScanError(null);
+            setBriefError(null);
+            scannedCandlesRef.current.clear();
+            autoLoggedAttemptedIdsRef.current.clear();
+          }}
         />
       ) : (
       <>

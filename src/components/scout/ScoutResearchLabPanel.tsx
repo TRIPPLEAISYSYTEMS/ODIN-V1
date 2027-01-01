@@ -7,14 +7,23 @@ import {
   PauseCircle,
   PlayCircle,
   ExternalLink,
+  RotateCcw,
 } from 'lucide-react';
-import type { ScoutLabBreakdownRow, ScoutTestDemoSummary } from '../../lib/scout/scoutAutoLog';
+import {
+  SCOUT_TEST_DEMO_INITIAL_BALANCE,
+  type ScoutLabBreakdownRow,
+  type ScoutTestDemoSummary,
+} from '../../lib/scout/scoutAutoLog';
+import type { ScoutLabBatchInfo } from '../../types/scout';
 
 export interface ScoutResearchLabPanelProps {
   summary: ScoutTestDemoSummary;
+  batchInfo?: ScoutLabBatchInfo;
   autoLogAllEnabled: boolean;
   onToggleAutoLogAll: () => void;
   onViewLabInJournal?: () => void;
+  onResetLab?: () => void;
+  canResetLab?: boolean;
   trackerFeedStatus?: string;
   labFeedStatus?: string;
   labKeySlot?: 'PRIMARY' | 'BACKUP' | null;
@@ -27,9 +36,12 @@ type BreakdownTab = 'pair' | 'strategy' | 'session' | 'poi';
 
 export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
   summary,
+  batchInfo,
   autoLogAllEnabled,
   onToggleAutoLogAll,
   onViewLabInJournal,
+  onResetLab,
+  canResetLab,
   trackerFeedStatus,
   labFeedStatus,
   labKeySlot,
@@ -37,6 +49,11 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
   isLabPolling,
   onSyncLabNow,
 }) => {
+  const hasResettableState =
+    canResetLab ??
+    (summary.total > 0 ||
+      summary.balance !== SCOUT_TEST_DEMO_INITIAL_BALANCE ||
+      (summary.account?.transactions?.length ?? 0) > 0);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [activeTab, setActiveTab] = useState<BreakdownTab>('pair');
 
@@ -78,6 +95,27 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
             <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-[10px] font-mono font-semibold text-sky-200 uppercase tracking-wider">
               Separate Demo Ledger
             </span>
+            {batchInfo && (
+              <span
+                data-testid="scout-lab-batch-badge"
+                title={`Started ${new Date(batchInfo.startedAt).toISOString().replace('T', ' ').slice(0, 19)} UTC`}
+                className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[10px] font-mono font-semibold text-amber-200"
+              >
+                Batch #{batchInfo.batchNumber}
+                {batchInfo.label ? ` · ${batchInfo.label}` : ''}
+              </span>
+            )}
+            {batchInfo?.previousBatchSummary && (
+              <span
+                data-testid="scout-lab-prev-batch"
+                className="text-[10px] font-mono text-slate-400 tabular-nums"
+              >
+                Prev: #{batchInfo.previousBatchSummary.batchNumber}
+                {batchInfo.previousBatchSummary.label ? ` (${batchInfo.previousBatchSummary.label})` : ''}
+                {' · '}
+                {batchInfo.previousBatchSummary.total}T · {batchInfo.previousBatchSummary.wins}W/{batchInfo.previousBatchSummary.losses}L · {batchInfo.previousBatchSummary.netR > 0 ? '+' : ''}{batchInfo.previousBatchSummary.netR}R
+              </span>
+            )}
             {labKeySlot && (
               <span
                 data-testid="scout-lab-key-badge"
@@ -153,6 +191,23 @@ export const ScoutResearchLabPanel: React.FC<ScoutResearchLabPanelProps> = ({
             >
               <span>Scout Lab</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          )}
+
+          {onResetLab && (
+            <button
+              type="button"
+              disabled={!hasResettableState}
+              onClick={onResetLab}
+              title={
+                hasResettableState
+                  ? 'Reset Scout Lab data and start a fresh test batch'
+                  : 'No Scout Lab data to reset'
+              }
+              className="px-3 py-1.5 min-h-[34px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 hover:border-rose-400/60 text-xs font-semibold text-rose-200 hover:text-rose-100 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:bg-white/[0.04] disabled:border-white/15 disabled:text-slate-400"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Reset Lab &amp; New Batch</span>
             </button>
           )}
         </div>
