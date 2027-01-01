@@ -55,6 +55,10 @@ These rules reflect explicit decisions by the repository owner (`givenarori77@gm
 
 ## 2. Work Completed Log (Reverse Chronological)
 
+### 2027-01-01 — CI Lockfile Verification & Test Typecheck Fixes
+- **Lockfile check (`package-lock.json`)**: Verified all 8 `three` / `@types/three` entries reported missing in GitHub Actions run #51 (`commit 3878702`) are present in this workspace's `package-lock.json` and `npm ci --dry-run` exits `0`. The GitHub branch's `package-lock.json` just needs to be synced with this workspace (or regenerated via `npm install`).
+- **Test Typecheck & Theme Assertion Fixes (`src/lib/__tests__/accountBrokerAndUpdates.test.tsx`, `src/lib/__tests__/strategyPlaybookAndThemes.test.tsx`)**: Added missing required fixture fields (`currency`, `transactions`, `updatedAt` on `TradingAccount`; `credentialLast4` on `BrokerConnectionPublic`; `source` on `BrokerAccountSnapshot`), removed invalid `accountId` from `BrokerAccountSnapshot`, and aligned theme assertions with `'light-prism'`, `'dark-glacial'`, and `'God Mode (Default)'`. Verified `npm run lint`, `npm run build` (`PUBLIC_BASE_PATH="/ODIN-V1/"`), `npm ci --dry-run`, and both test files pass (`5/5`).
+
 ### 2026-12-31 — Dedicated TwelveData Dual-Key Routing (1m Parallel Scout Scan & Lab Performance)
 - **Pure Routing Helper & Defaults (`src/lib/marketData/keyRouting.ts`, `src/types/trade.ts`, `src/lib/settingsMigration.ts`, `src/lib/tradeMappers.ts`)**:
   - Added `SCOUT_DUAL_KEY_INTERVAL_MS = 60_000`, non-secret routing headers (`x-market-key-role`, `x-market-key-slot`, `x-market-key-strict`, response `x-odin-market-key-slot`), and strict slot helpers (`normalizeMarketKeyRole`, `normalizeMarketKeySlot`, `getScoutKeyRoutingMode`, `getScoutScanKeySlot`, `getScoutLabKeySlot`, `isTwelveDataDedicatedDualKeyActive`, `resolveTwelveDataKeySlotForRole`, `pickTwelveDataKeyForDirective`, `formatMarketKeySlotLabel`).

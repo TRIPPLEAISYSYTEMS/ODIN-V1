@@ -118,15 +118,15 @@ describe('StrategyPlaybookCard inline editor and God/Light/Dark themes', () => {
 
   it('registers God Mode (infinity-gold), Light Mode, and Dark Mode while preserving existing themes', () => {
     const byId = new Map(THEME_OPTIONS.map((t) => [t.id, t]));
-    expect(byId.get('infinity-gold')?.name).toBe('God Mode');
-    expect(byId.get('light-mode')?.name).toBe('Light Mode');
-    expect(byId.get('dark-mode')?.name).toBe('Dark Mode');
+    expect(byId.get('infinity-gold')?.name).toBe('God Mode (Default)');
+    expect(byId.get('light-prism')?.name).toBe('Light Mode');
+    expect(byId.get('dark-glacial')?.name).toBe('Dark Mode');
     expect(byId.has('obsidian-amber')).toBe(true);
     expect(byId.has('cyber-gold')).toBe(true);
     expect(byId.has('titanium-slate')).toBe(true);
 
     expect(SETTINGS_THEME_VALUES).toContain('infinity-gold');
-    expect(SETTINGS_THEME_VALUES).toContain('light-mode');
-    expect(SETTINGS_THEME_VALUES).toContain('dark-mode');
+    expect(SETTINGS_THEME_VALUES).toContain('light-prism');
+    expect(SETTINGS_THEME_VALUES).toContain('dark-glacial');
   });
 });

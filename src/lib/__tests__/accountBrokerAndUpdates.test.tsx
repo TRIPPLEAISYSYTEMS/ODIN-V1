@@ -43,8 +43,11 @@ const liveAccount: TradingAccount = {
   type: 'LIVE',
   initialBalance: 25000,
   currentBalance: 25000,
+  currency: 'USD',
   strategyId: 'strat-ict',
+  transactions: [],
   createdAt: Date.now(),
+  updatedAt: Date.now(),
 };
 
 const propAccount: TradingAccount = {
@@ -53,8 +56,11 @@ const propAccount: TradingAccount = {
   type: 'PROP_FIRM',
   initialBalance: 100000,
   currentBalance: 100000,
+  currency: 'USD',
   strategyId: 'strat-ict',
+  transactions: [],
   createdAt: Date.now(),
+  updatedAt: Date.now(),
 };
 
 const scoutLabAccount: TradingAccount = {
@@ -63,8 +69,11 @@ const scoutLabAccount: TradingAccount = {
   type: 'DEMO',
   initialBalance: 10000,
   currentBalance: 10000,
+  currency: 'USD',
   strategyId: 'strat-ict',
+  transactions: [],
   createdAt: Date.now(),
+  updatedAt: Date.now(),
 };
 
 const liveConnection: BrokerConnectionPublic = {
@@ -80,6 +89,7 @@ const liveConnection: BrokerConnectionPublic = {
   status: 'CONNECTED',
   executionEnabled: true,
   autoSyncEnabled: true,
+  credentialLast4: '8a9b',
   bridgeTokenLast4: '8a9b',
   createdAt: '2026-12-31T00:00:00.000Z',
   updatedAt: '2026-12-31T00:00:00.000Z',
@@ -98,6 +108,7 @@ const propConnection: BrokerConnectionPublic = {
   status: 'AWAITING_EA',
   executionEnabled: false,
   autoSyncEnabled: true,
+  credentialLast4: '1c2d',
   bridgeTokenLast4: '1c2d',
   createdAt: '2026-12-31T00:00:00.000Z',
   updatedAt: '2026-12-31T00:00:00.000Z',
@@ -105,7 +116,6 @@ const propConnection: BrokerConnectionPublic = {
 
 const syncSnapshot: BrokerAccountSnapshot = {
   connectionId: 'brk-live-1',
-  accountId: 'acc-live-1',
   balance: 25150,
   equity: 25150,
   currency: 'USD',
@@ -129,6 +139,7 @@ const syncSnapshot: BrokerAccountSnapshot = {
     },
   ],
   capturedAt: '2026-12-31T09:01:00.000Z',
+  source: 'MT5_EA',
 };
 
 function makeJsonResponse(data: unknown, status = 200): Response {
